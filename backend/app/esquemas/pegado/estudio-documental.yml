@@ -1,0 +1,219 @@
+# backend/app/esquemas/pegado/estudio-documental.yml — contrato de pegado: el estudio de un documento que no es una norma
+# Contrato de pegado: el estudio de un documento (un informe o reporte institucional del INEI, el BCRP, el MEF, la Contraloría,
+# un ministerio; un artículo, un libro, un documento administrativo o legal) que el asesor escribe con su chat a partir del
+# paquete de fuentes de Inteligencia Legislativa (Yachay, 2026-11-03; Edison: «que el módulo no solo analice normas sino que
+# amplíe su capacidad a todo tipo de documentos»). Veintiocho miradas (el motor, seis miradas válidas para todo documento,
+# seis perfiles por clase, nueve por género y las seis transversales, 2026-11-16) con un solo formato y las mismas siete
+# partes del estudio normativo. Lo producen los
+# prompts de prompts/06 legislativo/documentos (el 00 es el motor; cada mirada es una variante). Lo lee
+# `POST /api/inteligencia/notas/pegar` como el `estudio-normativo`: cada afirmación queda como un párrafo con su clase, su
+# asunto y su cita en la parte que dice su `seccion`, y el verificador (sin IA) comprueba el texto citado en la unidad.
+tipo: estudio-documental
+version: 1
+titulo: Estudio de un documento
+modulo: inteligencia
+prompt: "prompts/06 legislativo/documentos/prompt_00_estudio_documental_integral.md"
+variantes:
+  doc_critica: "prompts/06 legislativo/documentos/prompt_01_lectura_critica.md"
+  doc_metodologia: "prompts/06 legislativo/documentos/prompt_02_metodologia_y_calidad_de_datos.md"
+  doc_cifras: "prompts/06 legislativo/documentos/prompt_03_cifras_y_series.md"
+  doc_hallazgos: "prompts/06 legislativo/documentos/prompt_04_hallazgos_y_recomendaciones.md"
+  doc_politica: "prompts/06 legislativo/documentos/prompt_05_implicancias_de_politica.md"
+  doc_parlamentario: "prompts/06 legislativo/documentos/prompt_06_uso_parlamentario.md"
+  doc_estadistico: "prompts/06 legislativo/documentos/prompt_07_perfil_informe_estadistico.md"
+  doc_economico: "prompts/06 legislativo/documentos/prompt_08_perfil_informe_economico_y_financiero.md"
+  doc_control: "prompts/06 legislativo/documentos/prompt_09_perfil_informe_de_control.md"
+  doc_gestion: "prompts/06 legislativo/documentos/prompt_10_perfil_informe_de_gestion_y_evaluacion.md"
+  doc_academico: "prompts/06 legislativo/documentos/prompt_11_perfil_documento_academico.md"
+  doc_administrativo: "prompts/06 legislativo/documentos/prompt_12_perfil_documento_administrativo_y_legal.md"
+  doc_presupuestal: "prompts/06 legislativo/documentos/prompt_13_perfil_presupuesto_y_finanzas_publicas.md"
+  doc_estados_financieros: "prompts/06 legislativo/documentos/prompt_14_perfil_estados_financieros.md"
+  doc_articulo: "prompts/06 legislativo/documentos/prompt_15_perfil_articulo_cientifico.md"
+  doc_libro: "prompts/06 legislativo/documentos/prompt_16_perfil_libro_y_ensayo_teorico.md"
+  doc_revision: "prompts/06 legislativo/documentos/prompt_17_perfil_revision_de_literatura.md"
+  doc_inversion: "prompts/06 legislativo/documentos/prompt_18_perfil_proyecto_de_inversion_y_costo_beneficio.md"
+  doc_impacto: "prompts/06 legislativo/documentos/prompt_19_perfil_evaluacion_de_impacto.md"
+  doc_discurso: "prompts/06 legislativo/documentos/prompt_20_perfil_discurso_y_programa_politico.md"
+  doc_prensa: "prompts/06 legislativo/documentos/prompt_21_perfil_prensa_y_verificacion.md"
+  doc_argumentacion: "prompts/06 legislativo/transversales/prompt_01_argumentacion_y_falacias.md"
+  doc_economia_politica: "prompts/06 legislativo/transversales/prompt_02_economia_politica.md"
+  doc_modelo_economico: "prompts/06 legislativo/transversales/prompt_03_modelo_economico_en_debate.md"
+  doc_justicia: "prompts/06 legislativo/transversales/prompt_04_justicia_distributiva.md"
+  doc_historica: "prompts/06 legislativo/transversales/prompt_05_historia_y_contexto.md"
+  doc_encuadre: "prompts/06 legislativo/transversales/prompt_06_encuadre_y_comunicacion.md"
+campos:
+  dimension:
+    etiqueta: Mirada
+    tipo: opcion
+    valores: [doc_integral, doc_critica, doc_metodologia, doc_cifras, doc_hallazgos, doc_politica, doc_parlamentario, doc_estadistico, doc_economico, doc_control, doc_gestion, doc_academico, doc_administrativo, doc_presupuestal, doc_estados_financieros, doc_articulo, doc_libro, doc_revision, doc_inversion, doc_impacto, doc_discurso, doc_prensa, doc_argumentacion, doc_economia_politica, doc_modelo_economico, doc_justicia, doc_historica, doc_encuadre]
+    sinonimos: {doc_integral: [integral, estudio integral, estudio documental integral], doc_critica: [critica, crítica, lectura critica, lectura crítica], doc_metodologia: [metodologia, metodología, calidad de datos, metodologia y calidad de datos], doc_cifras: [cifras, series, cifras y series], doc_hallazgos: [hallazgos, hallazgos y recomendaciones], doc_politica: [politica, política, implicancias de politica, implicancias de política], doc_parlamentario: [parlamentario, uso parlamentario], doc_estadistico: [estadistico, estadístico, informe estadistico, informe estadístico], doc_economico: [economico, económico, financiero, economico y financiero, económico y financiero], doc_control: [control, auditoria, auditoría, informe de control], doc_gestion: [gestion, gestión, evaluacion, evaluación, gestion y evaluacion, gestión y evaluación], doc_academico: [academico, académico, documento academico, documento académico], doc_administrativo: [administrativo, legal, administrativo y legal], doc_presupuestal: [presupuesto, presupuestal, finanzas públicas, finanzas publicas, presupuesto y finanzas públicas], doc_estados_financieros: [estados financieros, estados financieros de una empresa, balance], doc_articulo: [artículo, articulo, artículo científico, articulo cientifico, paper], doc_libro: [libro, ensayo, libro o ensayo, ensayo teórico], doc_revision: [revisión, revision, revisión de literatura, estado del arte], doc_inversion: [inversión, inversion, proyecto de inversión, costo-beneficio, costo beneficio], doc_impacto: [impacto, evaluación de impacto, evaluacion de impacto, evaluación de programa], doc_discurso: [discurso, discurso político, plan de gobierno, programa de gobierno, programa político], doc_prensa: [prensa, verificación, verificacion, verificación de datos, fact-checking], doc_argumentacion: [argumentación, falacias, argumentacion y falacias], doc_economia_politica: [economía política, economia politica, actores e intereses], doc_modelo_economico: [modelo económico, modelo economico, neoliberalismo, el modelo económico en debate], doc_justicia: [justicia distributiva, equidad, capacidades], doc_historica: [histórica, historia, historia y contexto, contexto], doc_encuadre: [encuadre, framing, comunicación, comunicacion, encuadre y comunicación]}
+    obligatorio: true
+    destino: dimension
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  documento:
+    etiqueta: Documento estudiado
+    tipo: texto
+    obligatorio: true
+    destino: documento
+    ayuda: "el título y el número del documento, literales («Informe de Auditoría N.° 014-2026-2-0712-AC», «Perú: evolución de la pobreza monetaria 2016-2025»)"
+  clase_documento:
+    etiqueta: Clase de documento
+    tipo: opcion
+    valores: [estadistico, economico_financiero, control, gestion_evaluacion, academico, administrativo_legal, otro]
+    sinonimos: {estadistico: [estadístico, informe estadístico, informe tecnico, informe técnico, encuesta, censo], economico_financiero: [económico, financiero, economico, económico y financiero, reporte macroeconómico, estados financieros], control: [auditoría, auditoria, informe de control, servicio de control, contraloría], gestion_evaluacion: [gestión, gestion, evaluación, evaluacion, memoria, rendición de cuentas, informe de gestión], academico: [académico, articulo, artículo, libro, tesis, working paper, documento de trabajo], administrativo_legal: [administrativo, legal, informe legal, opinión legal, informe técnico administrativo]}
+    obligatorio: true
+    destino: clase_documento
+    ayuda: "la clase que elige el perfil y el tipo de informe de escritura: estadistico (INEI y encuestas), economico_financiero (BCRP, MEF, SBS, estados financieros), control (Contraloría y OCI), gestion_evaluacion (memorias, evaluaciones, rendiciones de un ministerio o programa), academico (artículos, libros, tesis), administrativo_legal (informes de la LPAG, opiniones legales)"
+  genero:
+    etiqueta: Género documental
+    tipo: texto
+    destino: genero
+    ayuda: el género según el catálogo de géneros documentales («informe técnico», «informe de auditoría de cumplimiento», «artículo científico original»)
+  emisor:
+    etiqueta: Emisor
+    tipo: texto
+    destino: emisor
+    cruza: institucion
+  autores:
+    etiqueta: Autores
+    tipo: texto
+    destino: autores
+  fecha:
+    etiqueta: Fecha de publicación
+    tipo: fecha
+    destino: fecha
+  periodo:
+    etiqueta: Periodo de referencia
+    tipo: texto
+    destino: periodo
+    ayuda: el periodo que cubren los datos o los hechos («2016-2025», «primer trimestre de 2026»)
+  fecha_corte:
+    etiqueta: Fecha de corte
+    tipo: fecha
+    destino: fecha_corte
+  serie:
+    etiqueta: Serie o edición
+    tipo: texto
+    destino: serie
+  metodo_documento:
+    etiqueta: Cómo produjo el documento sus datos
+    tipo: texto_largo
+    destino: metodo_documento
+    ayuda: encuesta, censo, registro administrativo, muestra auditada, revisión de literatura, experimento…; con su unidad o [VERIFICAR]
+  pregunta:
+    etiqueta: Problema examinado
+    tipo: texto_largo
+    destino: pregunta
+  resumen:
+    etiqueta: Resumen ejecutivo
+    tipo: texto_largo
+    destino: resumen
+  metodologia:
+    etiqueta: Metodología del estudio
+    tipo: texto_largo
+    destino: metodologia
+  afirmaciones:
+    etiqueta: Afirmaciones
+    tipo: lista_bloques
+    esquema: afirmacion
+    obligatorio: true
+  limitaciones:
+    etiqueta: Lo que el documento no prueba
+    tipo: lista
+    destino: limitaciones
+  opciones:
+    etiqueta: Opciones de actuación
+    tipo: lista_bloques
+    esquema: opcion
+  usos:
+    etiqueta: Uso parlamentario
+    tipo: lista_bloques
+    esquema: uso
+  recomendaciones:
+    etiqueta: Recomendaciones
+    tipo: lista
+    destino: recomendaciones
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  afirmacion:
+    seccion:
+      etiqueta: Parte del estudio
+      tipo: opcion
+      valores: [identificacion, problema, hallazgos, evidencia, implicaciones, opciones, anexos]
+      sinonimos: {identificacion: [identificación], hallazgos: [hallazgo], evidencia: [evidencia y fuentes, fuentes], implicaciones: [implicación, riesgos], opciones: [opciones de actuación, recomendación]}
+      destino: seccion
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+      destino: asunto
+      ayuda: el capítulo, el cuadro, la cifra, el hallazgo o la dimensión que trata («cuadro 3.1», «pobreza rural», «hallazgo 2»)
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [H, D, I, E, Hi, P]
+      sinonimos: {H: [hecho, hecho comprobado], D: [dato, dato oficial], I: [interpretacion, interpretación], E: [estimacion, estimación], Hi: [hipotesis, hipótesis, HI], P: [propuesta, recomendación]}
+      obligatorio: true
+      destino: clase
+    texto:
+      etiqueta: Afirmación
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+      destino: cita
+      ayuda: el código de la unidad del paquete («u123»); null si la afirmación no se apoya en una fuente del paquete
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+      ayuda: el pasaje LITERAL de la unidad que sostiene la afirmación (el verificador lo busca en ella)
+    confianza:
+      etiqueta: Confianza
+      tipo: opcion
+      valores: [alta, media, baja]
+      destino: confianza
+  opcion:
+    opcion:
+      etiqueta: Opción
+      tipo: texto_largo
+      obligatorio: true
+      destino: opcion
+    ventajas:
+      etiqueta: Ventajas
+      tipo: texto_largo
+      destino: ventajas
+    limitaciones:
+      etiqueta: Limitaciones
+      tipo: texto_largo
+      destino: limitaciones
+    costo:
+      etiqueta: Costo
+      tipo: texto_largo
+      destino: costo
+  uso:
+    instrumento:
+      etiqueta: Instrumento
+      tipo: opcion
+      valores: [pedido_informacion, fiscalizacion, proyecto_de_ley, mocion, intervencion, seguimiento, difusion]
+      sinonimos: {pedido_informacion: [pedido de información, pedido de informacion, oficio], fiscalizacion: [fiscalización, control político, control politico], proyecto_de_ley: [proyecto de ley, iniciativa], mocion: [moción, mocion de orden del dia, moción de orden del día], intervencion: [intervención, discurso], seguimiento: [seguimiento de recomendaciones], difusion: [difusión, prensa, nota de prensa]}
+      obligatorio: true
+      destino: instrumento
+    detalle:
+      etiqueta: Qué se haría
+      tipo: texto_largo
+      obligatorio: true
+      destino: detalle
+    prompt:
+      etiqueta: Prompt que lo produce
+      tipo: texto
+      destino: prompt
+      ayuda: el prompt de 06 legislativo que lo redacta («prompt_09_instrumentos_de_control»)

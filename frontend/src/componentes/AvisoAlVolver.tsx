@@ -14,7 +14,7 @@ import { EVENTO_CACHE, leyendoDeCache } from '../api'
 import { accionesAlVolver, EVENTO_AL_VOLVER, POR_QUE, quitarAccion, recordarAlVolver, type TipoAlVolver } from '../alvolver'
 import { avisoBreve } from '../avisoBreve'
 import { confirmar } from './Dialogos'
-import { PALETA } from '../paleta'
+import { usarPaleta } from '@qillqa/tiqsi'
 
 /** Sin servidor: «Numerar necesita el servidor…» + «Hacerlo al volver». true si se recordó. */
 export async function ofrecerAlVolver(tipo: TipoAlVolver, rotulo: string, rutaWeb: string): Promise<boolean> {
@@ -34,6 +34,7 @@ export async function ofrecerAlVolver(tipo: TipoAlVolver, rotulo: string, rutaWe
 }
 
 export default function AvisoAlVolver() {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const navegar = useNavigate()
   const calcular = () => (navigator.onLine && !leyendoDeCache() ? accionesAlVolver() : [])
   const [lista, setLista] = useState(calcular)

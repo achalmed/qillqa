@@ -22,7 +22,7 @@ export function ModuloApagado({ id }: { id: IdModulo }) {
     <Box sx={{ display: 'flex', justifyContent: 'center', px: 2, py: { xs: 4, sm: 8 } }}>
       <Paper variant="outlined" sx={{ maxWidth: 440, width: '100%', p: { xs: 2.5, sm: 3 }, textAlign: 'center', borderColor: PALETA.borde }}>
         <Icono sx={{ fontSize: 40, color: PALETA.apagado }} />
-        <Typography component="h2" sx={{ fontWeight: 600, fontSize: 17, mt: 1 }}>{m.nombre}</Typography>
+        <Typography component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 1 }}>{m.nombre}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{mensajeModulo(id)}</Typography>
         <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', flexWrap: 'wrap', mt: 2 }}>
           <Button variant="contained" onClick={() => navegar('/', DESDE_MENU)}>Ir al inicio</Button>

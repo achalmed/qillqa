@@ -4,7 +4,10 @@ institucional del Poder Judicial en gob.pe. Transcrito del organigrama oficial.
 """
 import json, os, urllib.request
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — Poder Judicial: Estructura orgánica"
 URL_FUENTE = "https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NTcxMDEyLCJwdXIiOiJibG9iX2lkIn19--775d35f0fcd71cf21ab66db38cb727d6acc76698/Organigrama%20del%20Poder%20Judicial%20(Primer%20tramo%20de%20implementaci%C3%B3n,%20aprobado%20por%20R.A.%20N.%C2%B0%20302-2024-CE-PJ%20y%20modificado%20por%20R.A.%20N.%C2%B0%20420-2024-CE-PJ).pdf"
 FECHA = "2026-08-24"
@@ -111,7 +114,7 @@ def req(method, path, tok=None, body=None):
 
 
 def main():
-    tok = req("POST", "/api/auth/login", body={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     pj = next(i for i in todas if i["nombre"] == "Poder Judicial" or i["siglas"] == "PJ")
     print(f"Poder Judicial: id={pj['id']} «{pj['nombre']}»")

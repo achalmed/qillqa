@@ -10,28 +10,35 @@
  * imágenes del chat se guardan igual, con un límite.
  *
  * Por qué aquí y no en el service worker: funciona en cualquier navegador (con o sin worker, en
- * el servidor de desarrollo también), sabe de QUIÉN es cada dato y puede borrarlo al cerrar sesión.
+ * el servidor de desarrollo también) y sabe de QUIÉN es cada dato.
+ *
+ * Edison (2026-11-13, tras un día de trabajo solo con el celular): «siempre dije que los datos estén en el teléfono y
+ * la laptop, que no se borren al cerrar la sesión, justamente para que sea liviano». Desde entonces la copia es
+ * PRIMERO LO GUARDADO: api.ts la muestra en cuanto el servidor tarda un poco (no a los 6 s) y la pone al día por
+ * detrás; cerrar sesión ya no la borra y otra cuenta en el mismo equipo no borra la de las demás (cada una lee solo
+ * la suya). Borrarla es un acto aparte: «Borrar los datos de este equipo» en Mi perfil (`borrarDatosDeEsteEquipo`).
  *
  * Reglas:
  *   · IndexedDB (cabe mucho más que en localStorage, que queda para la cola de cambios y lo
  *     pequeño), con un respaldo en memoria si el navegador no lo da (modo privado, pruebas).
- *   · Separado POR CUENTA: la clave lleva la cuenta; al usar el sistema con otra cuenta se borra lo
- *     de las demás, y al cerrar sesión se borra todo. Un equipo puede ser compartido.
+ *   · Separado POR CUENTA: la clave lleva la cuenta y cada cuenta lee solo lo suyo. Nada se borra al cerrar
+ *     sesión ni al entrar con otra cuenta (2026-11-13); solo «Borrar los datos de este equipo».
  *   · NUNCA: la mesa de partes pública (/api/publico/), tokens, sesiones, claves ni accesos
  *     (contraseñas, agenda/token, colab/acceso, prensa/sesion), la presencia ni el pulso
  *     (mostrarían «en línea» a quien no lo está), ni los sondeos incrementales del chat.
  *   · Límites: LIMITE_JSON lecturas y LIMITE_ARCHIVOS archivos (o LIMITE_BYTES_ARCHIVOS); al
  *     pasarse, se va lo usado hace más tiempo.
  */
+import { enEspacioPersonal } from './contextoEmisor.ts'
 
 // --- reglas puras (probadas en pruebas/sinconexion.test.ts) -----------------------------------
 
 /** Lecturas JSON que se guardan como mucho, y tamaño máximo de cada una. */
-export const LIMITE_JSON = 600
-export const LIMITE_ENTRADA = 3 * 1024 * 1024
+export const LIMITE_JSON = 2500
+export const LIMITE_ENTRADA = 8 * 1024 * 1024
 /** Archivos (PDF, imágenes del chat): cuántos y cuánto en total; uno solo no pasa de LIMITE_ARCHIVO. */
-export const LIMITE_ARCHIVOS = 40
-export const LIMITE_BYTES_ARCHIVOS = 120 * 1024 * 1024
+export const LIMITE_ARCHIVOS = 200
+export const LIMITE_BYTES_ARCHIVOS = 500 * 1024 * 1024
 export const LIMITE_ARCHIVO = 30 * 1024 * 1024
 
 const NUNCA = [
@@ -51,14 +58,15 @@ const NUNCA = [
 
 /** ¿Se guarda esta lectura JSON? */
 export function cacheable(ruta: string): boolean {
-  if (!ruta.startsWith('/api/')) return false
+  // Nada de lo que se mira desde el emisor personal se guarda en el equipo (2026-11-18; contextoEmisor.ts).
+  if (!ruta.startsWith('/api/') || enEspacioPersonal()) return false
   if (/\/pdf(\/|\?|$)/.test(ruta) || ruta.includes('/adjuntos/') || ruta.includes('/expediente')) return false
   return !NUNCA.some((re) => re.test(ruta))
 }
 
 /** ¿Se guarda este archivo? PDF de documentos, proyectos y semanas, e imágenes del chat. */
 export function archivoGuardable(ruta: string): boolean {
-  if (!ruta.startsWith('/api/') || ruta.startsWith('/api/publico/')) return false
+  if (!ruta.startsWith('/api/') || ruta.startsWith('/api/publico/') || enEspacioPersonal()) return false
   return !NUNCA.slice(1).some((re) => re.test(ruta))
 }
 
@@ -246,11 +254,11 @@ export function configurar(a: Almacen, cuenta: () => string): void {
 let depurada = ''
 let escrituras = 0
 
-/** Una vez por cuenta y carga: lo de otras cuentas, fuera. */
+/** Antes borraba lo de otras cuentas; desde el 2026-11-13 cada cuenta conserva lo suyo (se lee solo lo propio, y
+ *  `podar` cuida el espacio). Queda como punto único por si un día se quiere depurar algo por cuenta. */
 async function depurarAjenas(cuenta: string): Promise<void> {
   if (depurada === cuenta) return
   depurada = cuenta
-  await usar(async (a) => a.borrar((await a.indice()).filter((e) => e.cuenta !== cuenta).map((e) => e.clave)))
 }
 
 async function podar(): Promise<void> {

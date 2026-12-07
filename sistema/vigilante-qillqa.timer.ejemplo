@@ -1,0 +1,12 @@
+# sistema/vigilante-qillqa.timer.ejemplo — cada minuto, desde tres minutos después de encender (el arranque automático
+# va primero). Instalación: sistema/README.md.
+[Unit]
+Description=Timer: vigilante de Qillqa cada minuto
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

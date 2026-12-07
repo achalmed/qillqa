@@ -24,10 +24,27 @@ CASOS = [
     (LEGISLATIVO / "prompt_13_registro_de_recibido.md", "documento-recibido"),
     (LEGISLATIVO / "prompt_14_agenda_de_actividades.md", "agenda-actividades"),
     (LEGISLATIVO / "prompt_15_seguimiento_de_tramite.md", "seguimiento-documento"),
+    (LEGISLATIVO / "prompt_29_seguimiento_de_recibido.md", "seguimiento-recibido"),
     (LEGISLATIVO / "prompt_11_representacion_y_demandas.md", "registro-representacion"),
     (LEGISLATIVO / "prompt_08_proyecto_de_ley.md", "proyecto-de-ley"),
     (LEGISLATIVO / "prompt_16_pieza_de_prensa.md", "pieza-de-prensa"),
+    (LEGISLATIVO / "prompt_30_noticia.md", "noticia"),
+    (LEGISLATIVO / "prompt_20_revision_documento_administrativo.md", "documento-administrativo"),
+    # Inteligencia Legislativa (Yachay Y3, 2026-10-28): lo que el asesor trae de su chat al cuaderno del tema.
+    (LEGISLATIVO / "prompt_22_ayuda_memoria.md", "ayuda-memoria"),
+    (LEGISLATIVO / "prompt_23_analisis_proyecto_de_ley.md", "analisis-proyecto-de-ley"),
+    # Ideas de ley (2026-11-15): la idea que el asesor trae de su chat con el contexto de Inteligencia Legislativa.
+    (LEGISLATIVO / "prompt_31_idea_de_ley.md", "idea-de-ley"),
+    # El texto de una norma corregido del OCR (2026-11-15): la ficha de la norma lo pega artículo por artículo.
+    (LEGISLATIVO / "prompt_32_texto_de_norma.md", "texto-de-norma"),
+    # Las láminas de una presentación desde el documento (2026-11-16): Yachay las verifica y las escribe en escritura.
+    (PROMPTS / "04 presentaciones" / "prompt_08_laminas_desde_el_documento.md", "laminas"),
+    # La revisión académica de un escrito (2026-11-15, fase F de la escritura en Yachay): «Revisar y entregar».
+    (PROMPTS / "03 escritura" / "prompt_02_revision_de_escrito.md", "revision-de-escrito"),
     (SKILL / "oficio.md", "documento-administrativo"),
+    # La Mesa de Partes como laboratorio (2026-11-07): el motor y los veintiséis prompts especializados devuelven el mismo bloque.
+    (LEGISLATIVO / "prompt_26_analisis_documental.md", "analisis-documental"),
+    *[(ruta, "analisis-documental") for ruta in sorted((LEGISLATIVO / "analisis").glob("prompt_*.md"))],
 ]
 _CERCA = re.compile(r"```(?:yaml|yml)[ \t]*\n(.*?)\n```", re.S)
 

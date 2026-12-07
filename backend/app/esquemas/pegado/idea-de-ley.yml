@@ -1,0 +1,60 @@
+# backend/app/esquemas/pegado/idea-de-ley.yml — contrato de pegado: una idea de ley para Inteligencia Legislativa
+# Contrato de pegado: la idea de ley que el asesor trae de su chat a Ideas de ley (Yachay, 2026-11-15; propuesta de
+# Inteligencia Legislativa §9.13). Lo produce prompts/06 legislativo/prompt_31_idea_de_ley con el contexto que arma
+# `POST /api/inteligencia/ideas/contexto`. Lo lee `POST /api/inteligencia/ideas/pegar`: cada clave llena una sección de la
+# nota «Idea de ley» (El problema, La idea, Normas que tocaría, Antecedentes, Viabilidad, Costo y financiamiento,
+# Siguiente paso); la fórmula legal no viaja por aquí (la redacta el prompt 08 en Proyectos de ley).
+tipo: idea-de-ley
+version: 1
+titulo: Idea de ley
+modulo: inteligencia
+prompt: "prompts/06 legislativo/prompt_31_idea_de_ley.md"
+campos:
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+    ayuda: el título tentativo de la ley («Ley que…»)
+  problema:
+    etiqueta: El problema
+    tipo: texto_largo
+    obligatorio: true
+    destino: problema
+  propuesta:
+    etiqueta: La idea
+    tipo: texto_largo
+    obligatorio: true
+    destino: propuesta
+    ayuda: en una oración, qué cambiaría la ley
+  normas:
+    etiqueta: Normas que tocaría
+    tipo: lista
+    destino: normas
+    ayuda: una por línea, con su denominación, número y artículo
+  antecedentes:
+    etiqueta: Antecedentes
+    tipo: lista
+    destino: antecedentes
+    ayuda: los proyectos del Congreso con su número y su estado
+  viabilidad:
+    etiqueta: Viabilidad
+    tipo: texto_largo
+    destino: viabilidad
+    ayuda: competencia, reserva de ley, iniciativa de gasto (art. 79), apoyos y resistencias
+  costo:
+    etiqueta: Costo y financiamiento
+    tipo: texto_largo
+    destino: costo
+  demanda_recursos:
+    etiqueta: Demanda recursos del Tesoro
+    tipo: booleano
+    destino: demanda_recursos
+  siguiente_paso:
+    etiqueta: Siguiente paso
+    tipo: lista
+    destino: siguiente_paso
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null

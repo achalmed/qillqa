@@ -121,6 +121,103 @@ class Ajuste(Base):
     valor: Mapped[dict] = mapped_column(JSONB, default=dict)
 
 
+class Consolidado(Base):
+    """Una CONFIGURACIÓN de consolidado guardada con nombre (2026-11-08; servicios/consolidados.py): la fuente, las columnas,
+    los filtros, el orden, la agrupación y el cruce, tal como el motor la ejecuta con datos frescos cada vez. `predefinido`
+    recuerda de cuál nació; `compartido` la deja ver a todo el despacho (si no, solo a quien la guardó)."""
+
+    __tablename__ = "consolidados"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(200))
+    descripcion: Mapped[str] = mapped_column(Text, default="")
+    configuracion: Mapped[dict] = mapped_column(JSONB, default=dict)
+    predefinido: Mapped[str] = mapped_column(String(60), default="")
+    compartido: Mapped[bool] = mapped_column(default=True)
+    creado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ConsolidadoDocumento(Base):
+    """El CONSOLIDADO DE UNA TABLA DE UN DOCUMENTO (2026-11-12; servicios/consolidados_documento.py). Edison: «los documentos
+    que usan consolidados quedan vinculados al consolidado que los generó… en los dos sentidos». Uno por tabla: nace copiado de
+    una plantilla (`origen`: «predefinido:<clave>» o «guardado:<id>») y desde entonces es solo de ese documento. La
+    CONFIGURACIÓN es la única verdad; la tabla del documento (nodo `table` con `consolidado` = id y `consolidado_version`) es
+    su salida. `excluidos`: las filas quitadas a mano desde el documento; `tabla`: rótulos de columna, total y numeración.
+    `version` sube con cada cambio, venga de Consolidados o del documento. `congelado`: el documento se firmó y su tabla es
+    ya una foto."""
+
+    __tablename__ = "consolidados_documento"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    documento: Mapped[str] = mapped_column(String(40), index=True)
+    nombre: Mapped[str] = mapped_column(String(200))
+    configuracion: Mapped[dict] = mapped_column(JSONB, default=dict)
+    tabla: Mapped[dict] = mapped_column(JSONB, default=dict)
+    excluidos: Mapped[list] = mapped_column(JSONB, default=list)
+    origen: Mapped[str] = mapped_column(String(80), default="")
+    # El TEMA del laboratorio en que se ve (el `caso` de esquemas/consolidados.yml: «1» proyectos de inversión, «5» proyectos de ley).
+    tema: Mapped[str] = mapped_column(String(20), default="", index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    congelado: Mapped[bool] = mapped_column(default=False)
+    creado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    actualizado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ConsultaGuardada(Base):
+    """Una CONSULTA del panel común de filtros guardada con nombre (2026-11-10; fase 2 del plan de los filtros; api/consultas.py):
+    lo elegido en las facetas de una `vista` («oficio_varios_cui», «recibidos»…), tal como `@qillqa/tiqsi` lo arma
+    (`Seleccion` de web/src/facetas.ts). Se vuelve a aplicar sobre los datos de ese momento; `compartido` la deja ver a todo el
+    despacho (si no, solo a quien la guardó)."""
+
+    __tablename__ = "consultas_guardadas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vista: Mapped[str] = mapped_column(String(80), index=True)
+    nombre: Mapped[str] = mapped_column(String(200))
+    seleccion: Mapped[dict] = mapped_column(JSONB, default=dict)
+    compartido: Mapped[bool] = mapped_column(default=True)
+    creado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PromptFavorito(Base):
+    """Los FAVORITOS de cada cuenta en el Generador de prompts (2026-11-10; fase 6 del plan de los filtros; api/pegar.py), como
+    la estrella del directorio (`contactos_favoritos`): `clave` es la de la entrada del catálogo («analisis-documental:pedido»).
+    Cada persona tiene los suyos; un favorito cuyo prompt ya no está en el catálogo simplemente no se ve."""
+
+    __tablename__ = "prompts_favoritos"
+
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
+    clave: Mapped[str] = mapped_column(String(120), primary_key=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PromptPropio(Base):
+    """Un PROMPT DEL EQUIPO agregado desde el Generador de prompts (2026-11-10; fase 6 del plan de los filtros; api/pegar.py).
+    Edison eligió guardarlo en la base de Qillqa y no en el repositorio de prompts: entra al catálogo como «Del equipo»
+    (clave `propio:<id>`) con su categoría, su finalidad y la pantalla donde se usa (`ruta`), y se copia como los demás.
+    `version` sube cada vez que se cambia el texto. Lo cambia o lo quita quien lo agregó o un administrador."""
+
+    __tablename__ = "prompts_propios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    categoria: Mapped[str] = mapped_column(String(40))
+    nombre: Mapped[str] = mapped_column(String(200))
+    finalidad: Mapped[str] = mapped_column(Text, default="")
+    texto: Mapped[str] = mapped_column(Text)
+    ruta: Mapped[str] = mapped_column(String(200), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    creado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    actualizado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class Credencial(Base):
     """Usuario y clave de una cuenta (mesas de partes y otros sitios; módulo Contraseñas, 2026-10-08): la clave va CIFRADA
     (servicios/boveda.py) y solo se descifra a pedido, con registro en AccesoCredencial."""
@@ -201,8 +298,25 @@ class Institucion(Base):
     # Norma que aprueba la estructura (ROF/resolución), cuando corresponda.
     norma: Mapped[str] = mapped_column(String(300), default="")
     region: Mapped[str] = mapped_column(String(80), default="")
+    # Lugar por ubigeo (2026-10-27, servicios/ubigeo.py): departamento, provincia y distrito del catálogo INEI, el centro
+    # poblado si aplica y el código del nivel conocido (`050000`, `050100`, `050101`). `region` queda como el departamento
+    # (lo que leen el buscador y los organigramas); `direccion`, más abajo, es la dirección exacta.
+    departamento: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    provincia: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    distrito: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    centro_poblado: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    ubigeo: Mapped[str] = mapped_column(String(6), default="", server_default="")
     url_oficial: Mapped[str] = mapped_column(Text, default="")
     url_mesa_partes: Mapped[str] = mapped_column(Text, default="")
+    # Para el directorio completo de las entidades (2026-10-28, Edison: «agregar los cuatro»; todo vive en el Directorio,
+    # nada en Excel): el HORARIO de atención de la sede y de su mesa de partes presencial; el CORREO de la mesa de partes
+    # virtual, aparte del `email` general; la PROCEDENCIA de cada dato (lista de {campo, url, fecha, confirmar}: de
+    # dónde salió y cuándo, y si falta confirmarlo; `fuente`, `url_fuente` y `fecha_consulta` siguen siendo la general) y
+    # los PENDIENTES de la entidad ({falta: [campos], confirmar: [campos], nota}). Los dos últimos llegan por la API.
+    horario: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    email_mesa_partes: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    procedencia: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    pendientes: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     # Cómo RECIBE documentos la entidad cuando no tiene mesa de partes virtual (2026-10-10,
     # Edison: «algunos solo tienen WhatsApp, un correo o atención presencial»):
     # canal = virtual | correo | whatsapp | presencial | otro; dato = el correo, el número, la
@@ -263,6 +377,41 @@ class Persona(Base):
     # («Prensa», «Comisión de Educación», «Gobierno regional»), que sirven para filtrar y exportar.
     foto: Mapped[str] = mapped_column(String(200), default="", server_default="")
     etiquetas: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    # Registro de visitas y gremios (2026-10-22, la secretaria: «un registro de visitas con nombre, número y otros datos;
+    # uno o dos celulares de cada gremio, barriada, sindicato o persona sola»): de DÓNDE es (provincia o distrito, para
+    # agrupar por lugar) y la ORGANIZACIÓN que no está en el directorio de instituciones (el sindicato, el consejo
+    # estudiantil, la junta vecinal). Las visitas, en `visitas_contacto`.
+    lugar: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    organizacion: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # Lugar por ubigeo (2026-10-27, servicios/ubigeo.py; Edison: «departamento, provincia, distrito, centro poblado si aplica y
+    # dirección exacta si aplica»): los campos de verdad, con el código INEI del nivel conocido. `lugar` pasa a ser el texto
+    # DERIVADO «Departamento, Provincia, Distrito[, Centro poblado][, dirección]», recalculado al guardar, que siguen leyendo
+    # la bandeja, los filtros, la búsqueda y las exportaciones.
+    departamento: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    provincia: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    distrito: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    centro_poblado: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    direccion: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    ubigeo: Mapped[str] = mapped_column(String(6), default="", server_default="")
+    # Ficha de contacto más fina (2026-10-23, Edison: «dos campos, uno nombre y otro apellido; puede tener dos números;
+    # lo que estudia es distinto de su cargo»): NOMBRES y APELLIDOS por separado (`nombre` sigue siendo el nombre completo
+    # que usan los documentos: se arma con los dos), un SEGUNDO CELULAR y la FORMACIÓN (la carrera o escuela profesional:
+    # Economía, Administración, Educación secundaria). La organización (el consejo estudiantil, el sindicato) va aparte de
+    # la institución donde está (la UNSCH, el pedagógico).
+    nombres: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    apellidos: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    celular2: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    formacion: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # Las SIGLAS de la organización aparte de su nombre completo (2026-10-27, Edison: «nombre completo y su sigla en otro
+    # campo; no podemos combinar esos datos»), como `siglas` de la institución.
+    organizacion_siglas: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    # El CARGO en la organización aparte del cargo en la institución (2026-10-27, Edison: «en la institución puede tener un
+    # cargo y en la organización otro»): `cargo` es el de la institución (lo que leen los oficios y las reglas de copia);
+    # este, el del sindicato, frente o asociación («Secretario general»).
+    organizacion_cargo: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # Repetidos (2026-10-23, servicios/repetidos.py): la ficha que se unió a otra queda inactiva y apunta a la que quedó
+    # (lo que la cita por número la sigue encontrando).
+    unido_a: Mapped[int | None] = mapped_column(Integer, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -279,6 +428,34 @@ class ContactoFavorito(Base):
 
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
     persona_id: Mapped[int] = mapped_column(ForeignKey("personas.id", ondelete="CASCADE"), primary_key=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContactoDestacado(Base):
+    """Los DESTACADOS de cada cuenta (2026-10-27, Edison: «resaltar un contacto respecto de su grupo, sin que suba a
+    Favoritos ni se mueva del orden A–Z»): un favorito de segundo nivel que solo se ve dentro de su grupo. Cada
+    persona del equipo tiene los suyos."""
+
+    __tablename__ = "contactos_destacados"
+
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
+    persona_id: Mapped[int] = mapped_column(ForeignKey("personas.id", ondelete="CASCADE"), primary_key=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VisitaContacto(Base):
+    """Una VISITA a la entidad (2026-10-22): quién vino, cuándo, a qué y dónde se le atendió («Oficina de la región»,
+    «Semana de representación»…). El registro de visitas del Directorio y la ficha de cada contacto la leen; se exporta
+    a Excel."""
+
+    __tablename__ = "visitas_contacto"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    persona_id: Mapped[int] = mapped_column(ForeignKey("personas.id", ondelete="CASCADE"), index=True)
+    fecha: Mapped[str] = mapped_column(String(10))  # AAAA-MM-DD, como el resto de la plataforma
+    motivo: Mapped[str] = mapped_column(Text, default="")
+    donde: Mapped[str] = mapped_column(String(120), default="")
+    registrado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -488,3 +665,96 @@ class Uso(Base):
     version: Mapped[str] = mapped_column(String(24), default="")
     # Solo en los errores: mensaje y pila recortados.
     detalle: Mapped[str] = mapped_column(String(700), default="")
+
+
+class TokenCarga(Base):
+    """Un TOKEN DE CARGA (2026-10-28, docs/decisiones.md §Tokens de carga): lo que un script de la entidad
+    presenta en vez de usuario y clave para cargar el Directorio. Lo genera un administrador en
+    Administración → Integraciones y se ve UNA sola vez: aquí queda su `jti`, no el token. Sirve solo
+    para su `alcance` (hoy, «directorio»: las rutas `/api/directorio/*`), vence en `vence_en` (horas,
+    nunca días) y se revoca poniendo `revocado_en`; no se borra, para que el registro de usos quede."""
+
+    __tablename__ = "tokens_carga"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    jti: Mapped[str] = mapped_column(String(40), unique=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(120), default="")
+    alcance: Mapped[str] = mapped_column(String(30), default="directorio")
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revocado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revocado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+    usos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    ultimo_uso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UsoTokenCarga(Base):
+    """Cada petición atendida con un token de carga: método y ruta, sin consulta ni cuerpo (solo se agrega).
+    Lo que la petición cambió queda además en la bitácora, a nombre de quien generó el token."""
+
+    __tablename__ = "usos_token_carga"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_id: Mapped[int] = mapped_column(ForeignKey("tokens_carga.id", ondelete="CASCADE"), index=True)
+    momento: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    metodo: Mapped[str] = mapped_column(String(8), default="")
+    ruta: Mapped[str] = mapped_column(String(200), default="")
+
+
+class TokenStudio(Base):
+    """Un TOKEN PERSONAL DE LOS STUDIOS (2026-11-17, docs/decisiones.md §Tokens de los studios): lo que Biblioteca Studio,
+    LaTeX Studio y Datafw Studio presentan para hablar con Yachay a nombre de una persona. Lo emite y lo revoca la propia
+    persona en Mi perfil; se ve UNA vez, al crearlo, y aquí queda solo su huella (SHA-256 del token, que es aleatorio y
+    largo: no hace falta sal). Vale solo en las rutas de su `alcance` (hoy «yachay»: `/api/inteligencia/*`), con el rol y
+    la privacidad de su dueño de HOY; dura meses (`vence_en`), no horas como el de carga, y deja de valer si se revoca,
+    si la cuenta se desactiva o si cambia la clave (`cv`, la misma huella que llevan las sesiones)."""
+
+    __tablename__ = "tokens_studios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    nombre: Mapped[str] = mapped_column(String(120), default="")
+    alcance: Mapped[str] = mapped_column(String(30), default="yachay")
+    escritura: Mapped[bool] = mapped_column(default=True, server_default="true")   # False: solo lectura (GET)
+    huella: Mapped[str] = mapped_column(String(64), unique=True)       # sha256 hex del token
+    prefijo: Mapped[str] = mapped_column(String(16), default="")        # «qst_ab12cd…»: para reconocerlo en la lista
+    cv: Mapped[str] = mapped_column(String(16), default="")             # huella de la clave al emitirlo (seguridad.huella_clave)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revocado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    usos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    ultimo_uso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Palabra(Base):
+    """Una PALABRA DEL DICCIONARIO COMPARTIDO (2026-11-28, pedido de Edison sobre el editor: «que me ayude Qinti
+    mostrándome las palabras a corregir o para agregar al diccionario, y que ese diccionario esté en nuestra base de
+    datos»). Es lo que el corrector acepta aunque Hunspell no lo conozca: siglas (UGEL, NEXUS), nombres propios,
+    lugares del Perú, términos científicos y jurídicos. Una sola base para Qillqa y para los programas de escritorio
+    (KDE, LibreOffice, TeXstudio, LaTeX Studio), que reciben esto mismo como su diccionario personal: se agrega una
+    vez y la ven todos.
+
+    `clave` es la forma comparable (minúsculas y sin tildes) y es única: la misma palabra no entra dos veces aunque
+    se escriba con otra caja. `retirada_en` marca lo que alguien quitó a propósito, para que la vuelta desde el
+    escritorio no lo reviva (la sincronización importa primero y exporta después)."""
+
+    __tablename__ = "palabras"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    texto: Mapped[str] = mapped_column(String(120))                 # tal como se escribe: «UGEL», «Ayacucho»
+    clave: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    # general | siglas | nombres | lugares | cientifico | juridico | despacho
+    ambito: Mapped[str] = mapped_column(String(20), default="general")
+    # De qué lengua es la palabra: «es», «en»… y VACÍO cuando vale para cualquiera, que es el caso de las siglas,
+    # los nombres propios y los lugares (2026-11-28, al traer terminología científica en español y en inglés: una
+    # palabra inglesa no debe darse por buena en un documento en español, pero «UGEL» vale en los dos).
+    idioma: Mapped[str] = mapped_column(String(5), default="", server_default="")
+    nota: Mapped[str] = mapped_column(String(300), default="")      # qué es, cuando no se adivina
+    # persona | directorio | ubigeo | escritorio | lote
+    origen: Mapped[str] = mapped_column(String(20), default="persona")
+    agregada_por: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True
+    )
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    retirada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -11,34 +11,38 @@ import { descargarDirecto } from '../api'
 import { extensionInstalada } from '../mesaExtension'
 import { PALETA } from '../paleta'
 
-const esFirefox = () => /firefox|zen/i.test(navigator.userAgent)
+export const esFirefox = () => /firefox|zen/i.test(navigator.userAgent)
 
+// Dos líneas por navegador (2026-10-28): instalar la primera vez y actualizar después. Chrome reconoce la extensión
+// descomprimida por la ruta de su carpeta: actualizar es reemplazarla en el mismo lugar, o quedan dos.
 const PASOS = {
   chrome: [
-    'Descomprima el archivo descargado en una carpeta que no vaya a borrar.',
-    'Abra chrome://extensions (en Edge, edge://extensions) y active «Modo de desarrollador».',
-    'Pulse «Cargar descomprimida» y elija la carpeta qillqa-mesa-de-partes.',
-    'Vuelva aquí y pulse «Ya la instalé».',
+    ['Instalar', 'descomprima el archivo en una carpeta fija; en chrome://extensions (edge://extensions) active «Modo de desarrollador» y pulse «Cargar descomprimida» sobre qillqa-mesa-de-partes.'],
+    ['Actualizar', 'descomprima el nuevo encima de esa misma carpeta (reemplazar), pulse ↻ en la extensión y recargue Qillqa (F5).'],
   ],
   firefox: [
-    'Abra about:config y ponga xpinstall.signatures.required en false.',
-    'Abra about:addons, pulse ⚙ → «Instalar complemento desde archivo» y elija el archivo descargado.',
-    'En los permisos de la extensión, permita el acceso a todos los sitios.',
-    'Vuelva aquí y pulse «Ya la instalé». (Si el paso 1 no existe: about:debugging → «Cargar complemento temporal».)',
+    ['Instalar', 'en about:config ponga xpinstall.signatures.required en false; en about:addons, ⚙ → «Instalar complemento desde archivo», y permita el acceso a todos los sitios.'],
+    ['Actualizar', 'instale el archivo nuevo de la misma forma, encima del anterior, y recargue Qillqa (F5).'],
   ],
 }
 
+/** Baja la extensión para Chrome o Edge (.zip) o para Zen o Firefox (.xpi); devuelve el nombre del archivo.
+ * Directo a Descargas (2026-10-18): la cascada de carpetas de los PDF fallaba con el mensaje crudo del navegador si
+ * la carpeta recordada ya no existía, y Chrome descomprime el zip desde Descargas. */
+export const descargarExtension = (firefox: boolean) =>
+  descargarDirecto(
+    firefox ? '/api/mesa/extension.zip?navegador=firefox' : '/api/mesa/extension.zip',
+    firefox ? 'qillqa-mesa-de-partes.xpi' : 'qillqa-mesa-de-partes.zip',
+  )
+
 /** Botón de descarga para este navegador, el enlace para el otro y los pasos. */
-export function InstalarExtension({ alError }: { alError?: (texto: string) => void }) {
+export function InstalarExtension({ alError, alDescargar }: { alError?: (texto: string) => void; alDescargar?: (nombre: string) => void }) {
   const [otro, setOtro] = useState(false)
   const ff = esFirefox() !== otro
-  // Directo a Descargas (2026-10-18): la cascada de carpetas de los PDF fallaba con el mensaje crudo del
-  // navegador si la carpeta recordada ya no existía, y Chrome descomprime el zip desde Descargas.
   const descargar = () =>
-    void descargarDirecto(
-      ff ? '/api/mesa/extension.zip?navegador=firefox' : '/api/mesa/extension.zip',
-      ff ? 'qillqa-mesa-de-partes.xpi' : 'qillqa-mesa-de-partes.zip',
-    ).catch((e) => alError?.(e instanceof Error ? e.message : 'No se pudo descargar.'))
+    void descargarExtension(ff)
+      .then((nombre) => alDescargar?.(nombre))
+      .catch((e) => alError?.(e instanceof Error ? e.message : 'No se pudo descargar.'))
   return (
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
@@ -49,8 +53,10 @@ export function InstalarExtension({ alError }: { alError?: (texto: string) => vo
           ¿Usa {ff ? 'Chrome o Edge' : 'Zen o Firefox'}?
         </Link>
       </Box>
-      <Box component="ol" sx={{ pl: 2.5, mt: 1.5, mb: 0, color: PALETA.textoSecundario, fontSize: 14, '& li': { mb: 0.5 } }}>
-        {(ff ? PASOS.firefox : PASOS.chrome).map((p) => <li key={p}>{p}</li>)}
+      <Box sx={{ mt: 1.5, color: PALETA.textoSecundario, fontSize: 14, display: 'grid', gap: 0.5 }}>
+        {(ff ? PASOS.firefox : PASOS.chrome).map(([accion, texto]) => (
+          <Box key={accion}><Box component="b" sx={{ color: 'text.primary', fontWeight: 600 }}>{accion}:</Box> {texto}</Box>
+        ))}
       </Box>
     </Box>
   )
@@ -67,8 +73,7 @@ export function DialogoInstalarExtension({ abierto, alCerrar, alUsarVentana }: {
       </DialogTitle>
       <DialogContent>
         <Typography sx={{ mb: 2 }}>
-          Con ella, al abrir una mesa de partes, los datos del documento y el usuario y la contraseña de esa mesa
-          aparecen <b>dentro de la página de la mesa</b>, listos para autocompletar o copiar con un clic.
+          Con ella, los datos y el acceso aparecen <b>dentro de la página de la mesa</b>, listos para usar.
         </Typography>
         <InstalarExtension alError={setError} />
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}

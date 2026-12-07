@@ -15,7 +15,9 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "preserveSymlinks": true
+    "preserveSymlinks": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/qillqa-tsc.tsbuildinfo"
   },
   "include": ["src"]
 }

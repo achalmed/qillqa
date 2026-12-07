@@ -5,7 +5,10 @@ PROMPERÚ es organismo público adscrito al MINCETUR: si no existe en el
 directorio, este script lo crea bajo MINCETUR antes de cargar su organigrama.
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — PROMPERÚ: Organigrama estructural oficial (ROF)"
 URL_FUENTE = 'https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6MTc0MTIsInB1ciI6ImJsb2JfaWQifX0=--9b84c3ec1e50492507d5005b75de09dab8de905e/OrganigramaPromperu.pdf'
 FECHA = "2026-08-24"
@@ -65,7 +68,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     prom = next((i for i in todas if i["siglas"] == "PROMPERU"), None)
     if prom is None:

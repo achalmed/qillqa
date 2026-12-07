@@ -1,0 +1,553 @@
+# backend/app/esquemas/consolidados.yml — los CONSOLIDADOS PREDEFINIDOS (2026-11-08; servicios/consolidados.py, página /consolidados).
+#
+# Edison: «siete casos de uso que deben quedar implementados… proyectos de inversión para el Presupuesto 2027, oficios
+# enviados, pedidos de información y sus respuestas, la Semana de representación, proyectos de ley, documentos recibidos por
+# entidad, pendientes de respuesta y seguimiento». Cada predefinido es una CONFIGURACIÓN del motor (la misma forma que se
+# guarda con nombre): la fuente (de la capacidad que la aporta), las columnas, los filtros, el orden, la agrupación y el
+# cruce. Nada aquí trae datos: se ejecuta con lo registrado en el momento. `caso` numera el caso de uso del encargo.
+version: 1
+
+predefinidos:
+  # El pedido del asesor (2026-11-08, por Edison): los CUI más urgentes y viables de la región, con su semáforo (verde =
+  # viable), y al final los de otras regiones marcados «de interés de la entidad». El criterio lo calcula la Mesa de Partes
+  # (punku/priorizacion.py; docs/decisiones.md «Priorización de los CUI»); `prioridad` vacía = otra región sin marca.
+  cui_priorizados:
+    caso: 1
+    nombre: CUI priorizados, los viables y urgentes primero
+    descripcion: Los proyectos de inversión de la región, los listos primero (activos, viables o aprobados, con expediente técnico) y de más a menos urgente, y al final los de otras regiones de interés, con los términos del MEF. Desde cada fila se genera su oficio.
+    fuente: casos
+    presentacion: tabla
+    configuracion:
+      # Sin la columna `prioridad`: el orden ya la dice y un número de puesto no se suma en las cifras.
+      # Los términos del MEF, no los colores del semáforo (2026-11-10, Edison: «con las palabras técnicas y precisas que usa
+      # el sistema del MEF»): el orden sigue la prioridad calculada.
+      columnas: [clave, titulo, datos_estado_inversion, datos_situacion_viabilidad, datos_fase_ciclo, datos_expediente_tecnico, urgencia_motivo, distrito, provincia, datos_monto_despacho, datos_pim_anio, datos_avance_financiero_pct, n_pendientes, bloque]
+      filtros:
+        - {campo: tipo, op: igual, valor: proyecto_inversion}
+        - {campo: prioridad, op: no_vacio}
+      orden: [{campo: prioridad}]
+      agrupar: {campo: datos_fase_ciclo, sumar: [datos_monto_despacho]}
+  proyectos_inversion_2027:
+    caso: 1
+    nombre: Proyectos de inversión propuestos para el Presupuesto 2027
+    descripcion: Las fichas de proyecto de inversión (CUI) marcadas para el Presupuesto 2027, con distrito, provincia, monto según la relación de la entidad, lo que dice el MEF, su situación y sus documentos.
+    fuente: casos
+    presentacion: tabla
+    configuracion:
+      columnas: [distrito, titulo, clave, datos_monto_despacho, provincia, entidad, datos_situacion_invierte, situacion, datos_estado_expediente, datos_pim, datos_devengado, documentos, oficios, datos_observaciones, datos_presupuesto_propuesto]
+      filtros:
+        - {campo: tipo, op: igual, valor: proyecto_inversion}
+        - {campo: datos_presupuesto_propuesto, op: contiene, valor: "2027"}
+      orden: [{campo: distrito}, {campo: titulo}]
+      agrupar: {campo: distrito, sumar: [datos_monto_despacho]}
+  proyectos_inversion_todos:
+    caso: 1
+    nombre: Todos los proyectos de inversión (cuadro de los CUI)
+    descripcion: Todas las fichas de proyecto de inversión, con su semáforo, su situación en Invierte.pe, el PIM y el devengado del MEF y sus documentos.
+    fuente: casos
+    presentacion: tabla
+    configuracion:
+      columnas: [clave, titulo, distrito, provincia, semaforo, estado, datos_situacion_invierte, datos_monto_inversion, datos_monto_despacho, datos_pim, datos_devengado, datos_avance_financiero, datos_consulta_mef, n_documentos, n_pendientes]
+      filtros:
+        - {campo: tipo, op: igual, valor: proyecto_inversion}
+      orden: [{campo: provincia}, {campo: distrito}]
+      agrupar: {campo: provincia, sumar: [datos_monto_despacho]}
+  oficios_enviados:
+    caso: 2
+    nombre: Oficios generados y enviados por el despacho
+    descripcion: Los documentos firmados, enviados y archivados, por fecha, entidad destinataria, responsable y asunto, con o sin respuesta y con los CUI que citan.
+    fuente: documentos
+    presentacion: tabla
+    configuracion:
+      columnas: [numero, fecha, tipo_nombre, institucion, destinatario, asunto, responsable_id, estado_etiqueta, situacion_etiqueta, n_respuestas, con_respuesta, cui]
+      filtros:
+        - {campo: estado, op: en, valor: [FIRMADO, ENVIADO, ARCHIVADO]}
+      orden: [{campo: fecha, descendente: true}]
+      agrupar: {campo: institucion}
+  oficios_por_mes:
+    caso: 2
+    nombre: Oficios enviados por mes
+    descripcion: Cuántos documentos salieron cada mes y cuántos tienen respuesta.
+    fuente: documentos
+    presentacion: grupos
+    configuracion:
+      columnas: [numero, fecha, institucion, asunto, con_respuesta]
+      filtros:
+        - {campo: estado, op: en, valor: [ENVIADO, ARCHIVADO]}
+      agrupar: {campo: fecha, granularidad: mes}
+      cruce: {filas: fecha, columnas: con_respuesta, granularidad: mes}
+  pedidos_informacion:
+    caso: 3
+    nombre: Pedidos de información y sus respuestas
+    descripcion: Los oficios enviados que esperan respuesta, con la entidad, lo pedido, la fecha de vencimiento, la situación, las respuestas que llegaron y lo pendiente.
+    fuente: enviados_seguimiento
+    presentacion: tabla
+    configuracion:
+      columnas: [numero, asunto, entidad, vence, situacion_etiqueta, n_respuestas, primera_respuesta, ultima_respuesta_tipo, respuestas, casos]
+      orden: [{campo: vence}]
+      agrupar: {campo: situacion_etiqueta}
+      cruce: {filas: entidad, columnas: situacion_etiqueta}
+  pedidos_informacion_fichas:
+    caso: 3
+    nombre: Fichas de pedidos de información
+    descripcion: Las fichas de caso de tipo pedido de información, con qué se pidió, a qué entidad, qué se respondió y qué quedó pendiente.
+    fuente: casos
+    presentacion: tabla
+    configuracion:
+      columnas: [clave, titulo, datos_entidad_requerida, datos_fecha_pedido, datos_solicitado, datos_respondido, datos_pendiente, estado, n_documentos, n_pendientes, acciones_pendientes]
+      filtros:
+        - {campo: tipo, op: igual, valor: pedido_informacion}
+      orden: [{campo: datos_fecha_pedido, descendente: true}]
+  semana_actividades:
+    caso: 4
+    nombre: Actividades de la Semana de representación
+    descripcion: Cada actividad con su fecha, provincia y distrito, sector, instituciones y participantes, hallazgos y los pedidos que dejó.
+    fuente: actividades_sr
+    presentacion: tabla
+    configuracion:
+      columnas: [semana, codigo, fecha, titulo, provincia, distrito, sector, instituciones, n_hallazgos, pedidos, documentos]
+      orden: [{campo: fecha}]
+      agrupar: {campo: provincia}
+      cruce: {filas: semana, columnas: sector}
+  semana_pedidos:
+    caso: 4
+    nombre: Pedidos y compromisos de la Semana de representación
+    descripcion: Lo que cada actividad dejó por hacer, con las entidades, el estado, la prioridad y el oficio con que se derivó.
+    fuente: pedidos_sr
+    presentacion: tabla
+    configuracion:
+      columnas: [semana, codigo, actividad, fecha, provincia, distrito, pedido, actuacion, entidades, estado_etiqueta, prioridad, documento_salida]
+      orden: [{campo: semana}, {campo: codigo}]
+      agrupar: {campo: estado_etiqueta}
+      cruce: {filas: provincia, columnas: con_oficio}
+  proyectos_ley_despacho:
+    caso: 5
+    nombre: Proyectos de ley de la entidad
+    descripcion: Las iniciativas legislativas que elabora el despacho, con su estado, número oficial, materia, comisiones y lo que reúnen.
+    fuente: proyectos_ley
+    presentacion: tabla
+    configuracion:
+      columnas: [codigo, titulo, estado_etiqueta, numero_oficial, fecha_presentacion, materia, comisiones, responsable_id, n_documentos, n_fuentes, n_tareas_pendientes]
+      orden: [{campo: codigo}]
+      agrupar: {campo: estado_etiqueta}
+  proyectos_ley_recibidos:
+    caso: 5
+    nombre: Proyectos de ley e iniciativas que llegaron a la Mesa de Partes
+    descripcion: Los recibidos que traen un número de proyecto de ley o son proposiciones, con la entidad, el tipo documental, el caso y las acciones pendientes.
+    fuente: recibidos
+    presentacion: tabla
+    configuracion:
+      columnas: [registro, fecha_recepcion, entidad, documento, asunto, tipo_documental_etiqueta, pl, casos, estado_etiqueta, acciones_pendientes]
+      filtros:
+        - {campo: categoria_etiqueta, op: igual, valor: Proyecto de ley}
+      orden: [{campo: fecha_recepcion, descendente: true}]
+  solicitudes_legislativas:
+    caso: 5
+    nombre: Solicitudes de modificación, archivo o continuidad
+    descripcion: Las acciones de los casos que piden modificar, archivar o dar continuidad a una iniciativa, con quién lo pide y su estado.
+    fuente: acciones_caso
+    presentacion: tabla
+    configuracion:
+      columnas: [caso_titulo, caso_clave, tipo_etiqueta, descripcion, quien, estado, plazo, fuente_ref]
+      filtros:
+        - {campo: tipo, op: en, valor: [solicitud_modificacion, solicitud_archivo, solicitud_continuidad]}
+      agrupar: {campo: tipo_etiqueta}
+  # Las proposiciones del Congreso por bancada (2026-11-16, Edison: «esos cuadros ¿ya están registrados en nuestros
+  # consolidados para su posterior consulta o actualización?»). Del periodo parlamentario en curso; al cambiar de periodo
+  # (julio de 2031) se cambia aquí el valor. «Bancada u origen» pone, en vez de «(sin dato)», quién presentó lo que no trae
+  # bancada (Poder Ejecutivo, colegios profesionales, iniciativa ciudadana…): no es un dato que falte.
+  congreso_por_bancada:
+    caso: 5
+    nombre: Proposiciones del Congreso por bancada u origen
+    descripcion: Las proposiciones del periodo 2026-2031 por bancada (o por quién las presentó, si no la tienen), con su etapa y su cámara. Se lee del portal del Congreso.
+    fuente: proyectos_congreso
+    presentacion: grupos
+    configuracion:
+      columnas: [numero, titulo, fecha, camara, bancada_u_origen, comisiones, etapa]
+      filtros:
+        - {campo: periodo, op: igual, valor: 2026-2031}
+      orden: [{campo: fecha, descendente: true}]
+      agrupar: {campo: bancada_u_origen}
+      cruce: {filas: bancada_u_origen, columnas: etapa}
+      limite: 1000
+  congreso_comision_bancada:
+    caso: 5
+    nombre: Proposiciones del Congreso por comisión y bancada
+    descripcion: Cuántas proposiciones del periodo 2026-2031 estudia cada comisión (el sector), por bancada; las que no tienen comisión dicen por qué (archivadas de plano, recién presentadas…). Las comisiones del Senado llevan «(Senado)»; la columna «(sin dato)» son las que no presentó un parlamentario.
+    fuente: proyectos_congreso
+    presentacion: cruce
+    configuracion:
+      columnas: [numero, titulo, fecha, camara, bancadas, comision_o_situacion, etapa]
+      filtros:
+        - {campo: periodo, op: igual, valor: 2026-2031}
+      orden: [{campo: fecha, descendente: true}]
+      agrupar: {campo: comision_o_situacion}
+      cruce: {filas: comision_o_situacion, columnas: bancadas}
+      limite: 1000
+  # Los pedidos de ARTICULADO para la Ley de Presupuesto (2026-11-12, Edison: «un consolidado del presupuesto 2027 como un
+  # verdadero laboratorio, igual que el de inversión: reúne esos pedidos (entidad, artículo propuesto, monto, sustento, oficio
+  # de origen) y genera el oficio a la Comisión de Presupuesto»). Cada fila es un artículo que una entidad pide incluir
+  # (punku/presupuesto.py; las fichas las crea la Mesa de Partes al registrar). En «Tablero», el laboratorio: indicadores,
+  # el oficio con el articulado y la ayuda memoria para oralizar. Va con los proyectos de ley (caso 5; 2026-11-12, Edison:
+  # «esto debería ir a proyectos de ley y no en proyectos de inversión»): un artículo de la ley es materia legislativa.
+  presupuesto_2027_articulos:
+    caso: 5
+    nombre: Artículos pedidos para el Presupuesto 2027
+    descripcion: Los artículos que las entidades piden incluir en la Ley de Presupuesto 2027 (o en un crédito suplementario), con quién lo pide, el pliego, el monto, el sustento, el oficio de origen y su estado. Desde aquí se generan el oficio a la Comisión de Presupuesto y la ayuda memoria.
+    fuente: casos
+    presentacion: tabla
+    configuracion:
+      columnas: [datos_entidad_solicitante, datos_titulo_articulo, datos_pliego, datos_monto_pedido, datos_cui_relacionado, datos_oficio_origen, datos_recibido_origen, datos_estado_pedido, datos_instrumento, datos_sustento]
+      filtros:
+        - {campo: tipo, op: igual, valor: articulo_presupuesto}
+        - {campo: datos_anio_fiscal_pedido, op: contiene, valor: "2027"}
+      orden: [{campo: datos_entidad_solicitante}, {campo: clave}]
+      agrupar: {campo: datos_entidad_solicitante, sumar: [datos_monto_pedido]}
+  recibidos_por_entidad:
+    caso: 6
+    nombre: Documentos recibidos por entidad
+    descripcion: Quién remite más, con qué tipos documentales y qué asuntos; los casos que requieren atención.
+    fuente: recibidos
+    presentacion: grupos
+    configuracion:
+      columnas: [registro, fecha_recepcion, entidad, documento, asunto, tipo_documental_etiqueta, estado_etiqueta, casos, acciones_pendientes]
+      orden: [{campo: entidad}, {campo: fecha_recepcion, descendente: true}]
+      agrupar: {campo: entidad}
+      cruce: {filas: entidad, columnas: tipo_documental_etiqueta}
+  recibidos_por_mes:
+    caso: 6
+    nombre: Documentos recibidos por mes
+    descripcion: Cuántos documentos llegaron cada mes y por qué vía.
+    fuente: recibidos
+    presentacion: grupos
+    configuracion:
+      columnas: [registro, fecha_recepcion, entidad, asunto, via_etiqueta]
+      agrupar: {campo: fecha_recepcion, granularidad: mes}
+      cruce: {filas: fecha_recepcion, columnas: via_etiqueta, granularidad: mes}
+  pendientes_respuesta:
+    caso: 7
+    nombre: Documentos enviados pendientes de respuesta
+    descripcion: Lo enviado que sigue sin respuesta, por vencer o vencido, por entidad, con los días para vencer y los casos.
+    fuente: enviados_seguimiento
+    presentacion: tabla
+    configuracion:
+      columnas: [numero, asunto, entidad, vence, dias_para_vencer, situacion_etiqueta, n_respuestas, casos]
+      filtros:
+        - {campo: situacion, op: en, valor: [vencido, por_vencer, en_plazo]}
+      orden: [{campo: vence}]
+      agrupar: {campo: entidad}
+  recibidos_abiertos:
+    caso: 7
+    nombre: Documentos recibidos abiertos y vencidos
+    descripcion: Lo recibido que sigue sin atender o en atención, con su plazo, su responsable y los días que lleva abierto.
+    fuente: recibidos
+    presentacion: tabla
+    configuracion:
+      columnas: [registro, fecha_recepcion, entidad, asunto, estado_etiqueta, atencion_etiqueta, responsable, plazo, vencida, dias_abierta, casos]
+      filtros:
+        - {campo: abierta, op: igual, valor: "sí"}
+      orden: [{campo: plazo}]
+      agrupar: {campo: responsable}
+  tiempo_respuesta_entidad:
+    caso: 7
+    nombre: Tiempo de atención por entidad
+    descripcion: Cuántos días tardó el despacho en atender lo que cada entidad remitió (promedio de los atendidos) y cuántos quedan abiertos.
+    fuente: recibidos
+    presentacion: grupos
+    configuracion:
+      columnas: [registro, fecha_recepcion, entidad, asunto, estado_etiqueta, dias_atencion, dias_abierta]
+      agrupar: {campo: entidad, sumar: [dias_atencion]}
+      cruce: {filas: entidad, columnas: estado_etiqueta}
+  casos_por_estado:
+    caso: 7
+    nombre: Casos abiertos, en seguimiento y cerrados
+    descripcion: Las fichas de caso por tipo y estado, con sus acciones pendientes.
+    fuente: casos
+    presentacion: grupos
+    configuracion:
+      columnas: [tipo_etiqueta, clave, titulo, estado, semaforo, n_documentos, n_pendientes, actualizado_en]
+      agrupar: {campo: estado}
+      cruce: {filas: tipo_etiqueta, columnas: estado}
+  acciones_pendientes:
+    caso: 7
+    nombre: Acciones pendientes de los casos
+    descripcion: Lo que falta hacer en cada caso (reiterar, oficiar, verificar), con su plazo y su responsable.
+    fuente: acciones_caso
+    presentacion: tabla
+    configuracion:
+      columnas: [caso_titulo, caso_clave, tipo_etiqueta, descripcion, plazo, responsable_id, entidad, distrito]
+      filtros:
+        - {campo: estado, op: igual, valor: pendiente}
+      orden: [{campo: plazo}]
+      agrupar: {campo: tipo_etiqueta}
+
+  # La educación pública (2026-11-18, Edison: «tablas en PDF y gráficos… que Qillqa lo genere solo»; y después: «que el
+  # consolidado tenga esas capacidades… y mejor todavía»): cada predefinido es una figura y un cuadro del informe de la
+  # educación pública 1990-2027, hecho con las mismas piezas que ofrece el Generador (paso «Presentación»): el cruce por año,
+  # sin totales que sumen años, con nombres cortos, y el gráfico (`grafico`: su tipo es una clase de figura de datafw, el idioma de
+  # Data Studio; series, ejes, referencias; `mas`: otro).
+  # Las cifras las publica datafw (`locales-educativos-serie`, `educacion-publica-serie`) y las sirve el Observatorio.
+  educacion_locales_gestion:
+    caso: 8
+    nombre: Locales educativos según gestión, 2008-2024
+    descripcion: Los locales educativos (inmuebles) del Perú por gestión pública y privada, año por año, según el censo educativo del MINEDU.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [nombre, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: locales-educativos-serie}
+        - {campo: territorio_clave, op: igual, valor: "00"}
+        - {campo: nombre, op: en, valor: ["Locales educativos (inmuebles en que funcionan servicios escolarizados) — Pública", "Locales educativos (inmuebles en que funcionan servicios escolarizados) — Privada"]}
+        - {campo: periodo, op: menor_igual, valor: "2024"}
+      orden: [{campo: periodo}]
+      cruce:
+        filas: periodo
+        columnas: nombre
+        sumar: valor
+        totales: filas
+        titulo: Locales educativos según gestión, Perú, 2008-2024
+        nombres: {"Locales educativos (inmuebles en que funcionan servicios escolarizados) — Pública": Pública, "Locales educativos (inmuebles en que funcionan servicios escolarizados) — Privada": Privada}
+      grafico: {tipo: barras_apiladas, eje: columnas, series: ["Locales educativos (inmuebles en que funcionan servicios escolarizados) — Pública", "Locales educativos (inmuebles en que funcionan servicios escolarizados) — Privada"], titulo: "Locales educativos según gestión, Perú, 2008-2024"}
+      limite: 500
+  educacion_locales:
+    caso: 8
+    nombre: Locales educativos por departamento, 2008-2024
+    descripcion: Los locales educativos (inmuebles) del Perú y de cada departamento, año por año, según el censo educativo del MINEDU.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [territorio, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: locales-educativos-serie}
+        - {campo: nombre, op: igual, valor: "Locales educativos (inmuebles en que funcionan servicios escolarizados) — Total"}
+        - {campo: nivel, op: en, valor: [País, Departamento]}
+        - {campo: periodo, op: menor_igual, valor: "2024"}
+      orden: [{campo: territorio}, {campo: periodo}]
+      cruce: {filas: territorio, columnas: periodo, sumar: valor, totales: ninguno, limite: 30, titulo: "Locales educativos por departamento, 2008-2024"}
+      grafico: {tipo: barras_h, eje: columnas, series: ["2024"], excluir: [Perú], titulo: "Locales educativos por departamento, 2024"}
+      limite: 2000
+  educacion_presupuesto:
+    caso: 8
+    nombre: Presupuesto de la función Educación por año fiscal, 2004-2027
+    descripcion: El PIA, el PIM y el gasto devengado de la función Educación, todos los niveles de gobierno, de 2004 a 2026, y lo que el proyecto de ley asigna para 2027 (MEF). Millones de soles corrientes; 2004-2008, función «Educación y Cultura»; 2026, en ejecución.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [nombre, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: territorio_clave, op: igual, valor: "00"}
+        - {campo: nombre, op: en, valor: ["Presupuesto institucional de apertura (PIA) de la función Educación", "Presupuesto institucional modificado (PIM) de la función Educación", "Gasto devengado de la función Educación", "Presupuesto de la función Educación en el proyecto de ley"]}
+      orden: [{campo: periodo}, {campo: nombre}]
+      cruce:
+        filas: periodo
+        columnas: nombre
+        sumar: valor
+        totales: ninguno
+        titulo: Presupuesto y ejecución de la función Educación por año fiscal, 2004-2027
+        nombres: {"Presupuesto institucional de apertura (PIA) de la función Educación": PIA, "Presupuesto institucional modificado (PIM) de la función Educación": PIM, "Gasto devengado de la función Educación": Devengado, "Presupuesto de la función Educación en el proyecto de ley": "Proyecto 2027"}
+      grafico: {tipo: combinado, eje: columnas, series: ["Gasto devengado de la función Educación", "Presupuesto institucional modificado (PIM) de la función Educación", "Presupuesto institucional de apertura (PIA) de la función Educación"], titulo: "Presupuesto institucional y gasto devengado de la función Educación, 2004-2026"}
+      limite: 500
+  educacion_pbi:
+    caso: 8
+    nombre: Gasto público en educación como porcentaje del PBI, 1996-2027
+    descripcion: El devengado de la función Educación entre el PBI nominal del BCRP (2004-2025), junto al indicador de gasto público en educación de la UNESCO (1996-2024), que mide con otra metodología, y la meta legal del 6 % del PBI.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [nombre, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: territorio_clave, op: igual, valor: "00"}
+        - {campo: nombre, op: en, valor: ["Gasto devengado de la función Educación, % del PBI", "Gasto público en educación, UNESCO-UIS, % del PBI"]}
+      orden: [{campo: periodo}]
+      cruce:
+        filas: periodo
+        columnas: nombre
+        sumar: valor
+        totales: ninguno
+        titulo: Gasto público en educación como porcentaje del PBI, 1996-2025
+        nombres: {"Gasto devengado de la función Educación, % del PBI": "Devengado de la función Educación", "Gasto público en educación, UNESCO-UIS, % del PBI": "UNESCO-UIS"}
+      grafico:
+        tipo: linea
+        eje: columnas
+        series: ["Gasto devengado de la función Educación, % del PBI", "Gasto público en educación, UNESCO-UIS, % del PBI"]
+        referencias: [{valor: 6, etiqueta: "Meta legal: 6 % del PBI (Ley 28044, art. 83)"}]
+        titulo: Gasto público en educación como porcentaje del PBI, 1996-2025
+      limite: 500
+  educacion_departamentos:
+    caso: 8
+    nombre: Gasto devengado en educación por departamento, 2007-2026
+    descripcion: El gasto devengado de la función Educación de cada departamento (departamento de la meta, todos los niveles), año por año; 2026, en ejecución. Millones de soles corrientes.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [territorio, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: nombre, op: igual, valor: "Gasto devengado de la función Educación"}
+        - {campo: nivel, op: igual, valor: Departamento}
+      orden: [{campo: territorio}, {campo: periodo}]
+      cruce: {filas: territorio, columnas: periodo, sumar: valor, totales: columnas, limite: 30, titulo: "Gasto devengado de la función Educación por departamento, 2007-2026"}
+      grafico: {tipo: barras_h, eje: columnas, series: ["2025"], titulo: "Gasto devengado de la función Educación por departamento, 2025"}
+      limite: 2000
+  educacion_inversion:
+    caso: 8
+    nombre: Inversión en infraestructura educativa por año fiscal, 2004-2026
+    descripcion: El PIA, el PIM y el devengado de la inversión de la función Educación (adquisición de activos no financieros, genérica 2.6; antes de 2009, la genérica Inversiones), todos los niveles de gobierno. Millones de soles corrientes; 2026, en ejecución.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [nombre, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: territorio_clave, op: igual, valor: "00"}
+        - {campo: nombre, op: en, valor: ["Inversión de la función Educación (activos no financieros), PIA", "Inversión de la función Educación (activos no financieros), PIM", "Inversión de la función Educación (activos no financieros), Devengado", "Avance de la inversión de la función Educación"]}
+      orden: [{campo: periodo}, {campo: nombre}]
+      cruce:
+        filas: periodo
+        columnas: nombre
+        sumar: valor
+        totales: ninguno
+        titulo: Inversión de la función Educación por año fiscal, 2004-2026
+        nombres: {"Inversión de la función Educación (activos no financieros), PIA": PIA, "Inversión de la función Educación (activos no financieros), PIM": PIM, "Inversión de la función Educación (activos no financieros), Devengado": Devengado, "Avance de la inversión de la función Educación": "Avance (% del PIM)"}
+      grafico:
+        tipo: combinado
+        eje: columnas
+        series: ["Inversión de la función Educación (activos no financieros), Devengado", "Inversión de la función Educación (activos no financieros), PIM", "Avance de la inversión de la función Educación"]
+        segundo_eje: ["Avance de la inversión de la función Educación"]
+        unidad2: "% del PIM"
+        titulo: "Inversión en la función Educación: presupuesto modificado, devengado y avance, 2004-2026"
+      limite: 500
+  educacion_inversion_departamentos:
+    caso: 8
+    nombre: Inversión en infraestructura educativa por departamento, 2009-2026
+    descripcion: El devengado de la genérica 2.6 de la función Educación en cada departamento (departamento de la meta, todos los niveles), año por año. Lima incluye la inversión del gobierno nacional con meta en la capital.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [territorio, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: nombre, op: igual, valor: "Inversión de la función Educación (activos no financieros), Devengado"}
+        - {campo: nivel, op: igual, valor: Departamento}
+      orden: [{campo: territorio}, {campo: periodo}]
+      cruce: {filas: territorio, columnas: periodo, sumar: valor, totales: columnas, limite: 30, titulo: "Inversión de la función Educación por departamento, 2009-2026"}
+      grafico: {tipo: barras_h, eje: columnas, series: ["2025"], titulo: "Inversión de la función Educación por departamento, 2025"}
+      limite: 2000
+  educacion_internet:
+    caso: 8
+    nombre: Locales educativos con internet por departamento, 2019-2024
+    descripcion: El porcentaje de los locales educativos que declaran servicio de internet en el censo educativo, para el Perú y cada departamento.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [territorio, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: nombre, op: igual, valor: "Locales educativos con servicio de internet"}
+        - {campo: nivel, op: en, valor: [País, Departamento]}
+      orden: [{campo: territorio}, {campo: periodo}]
+      cruce: {filas: territorio, columnas: periodo, sumar: valor, totales: ninguno, limite: 30, titulo: "Locales educativos con servicio de internet por departamento, 2019-2024"}
+      grafico:
+        tipo: barras_h
+        eje: columnas
+        series: ["2024"]
+        excluir: [Perú]
+        titulo: Locales educativos con servicio de internet por departamento, 2024
+        mas:
+          - {tipo: barras, eje: filas, series: [Perú], titulo: "Locales educativos con servicio de internet, Perú, 2019-2024"}
+      limite: 500
+  educacion_internet_gestion:
+    caso: 8
+    nombre: Locales educativos con internet según gestión, 2019-2024
+    descripcion: El porcentaje de los locales educativos públicos y privados que declaran servicio de internet, Perú.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [nombre, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: territorio_clave, op: igual, valor: "00"}
+        - {campo: nombre, op: en, valor: ["Locales educativos con servicio de internet", "Locales educativos públicos con servicio de internet", "Locales educativos privados con servicio de internet"]}
+      orden: [{campo: periodo}]
+      cruce:
+        filas: periodo
+        columnas: nombre
+        sumar: valor
+        totales: ninguno
+        titulo: Locales educativos con servicio de internet según gestión, Perú, 2019-2024
+        nombres: {"Locales educativos con servicio de internet": Total, "Locales educativos públicos con servicio de internet": Públicos, "Locales educativos privados con servicio de internet": Privados}
+      grafico: {tipo: linea, eje: columnas, titulo: "Locales educativos con servicio de internet según gestión, Perú, 2019-2024"}
+      limite: 500
+  educacion_internet_gasto:
+    caso: 8
+    nombre: Gasto en el servicio de internet de la función Educación, 2009-2027
+    descripcion: El PIM y el devengado de la específica «Servicio de internet» de la función Educación (2009-2024, sin 2016 y 2017) y lo que el proyecto 2027 asigna a la conectividad de 5 220 instituciones educativas. Millones de soles corrientes.
+    fuente: observatorio_series
+    presentacion: cruce
+    configuracion:
+      columnas: [nombre, periodo, valor, unidad]
+      filtros:
+        - {campo: estudio, op: igual, valor: educacion-publica-serie}
+        - {campo: territorio_clave, op: igual, valor: "00"}
+        - {campo: nombre, op: en, valor: ["Gasto en servicio de internet de la función Educación, PIM", "Gasto en servicio de internet de la función Educación, Devengado", "Conectividad de instituciones educativas en el proyecto de ley"]}
+      orden: [{campo: periodo}, {campo: nombre}]
+      cruce:
+        filas: periodo
+        columnas: nombre
+        sumar: valor
+        totales: ninguno
+        titulo: Gasto en el servicio de internet de la función Educación, 2009-2027
+        nombres: {"Gasto en servicio de internet de la función Educación, PIM": PIM, "Gasto en servicio de internet de la función Educación, Devengado": Devengado, "Conectividad de instituciones educativas en el proyecto de ley": "Proyecto 2027"}
+      grafico: {tipo: combinado, eje: columnas, series: ["Gasto en servicio de internet de la función Educación, Devengado", "Gasto en servicio de internet de la función Educación, PIM"], titulo: "Gasto en el servicio de internet de la función Educación, 2009-2024"}
+      limite: 500
+
+  # Los PEDIDOS CIUDADANOS y lo que dicen de ellos las AUTORIDADES (2026-11-18, Edison: «un consolidado de todos los tipos de
+  # pedido relacionados al presupuesto público 2027 de todos los gremios u organizaciones que nos mandaron a Mesa de Partes,
+  # para luego contrastar con la oralización que están haciendo los ministros y altos funcionarios de organismos autónomos»).
+  # La Mesa de Partes reconoce los pedidos de cada agenda (punku/agendas.py: palabras, año, ventana y tipos de pedido) y
+  # parte en pronunciamientos lo que dicen las autoridades (transcripciones y documentos cargados); el contraste lo calcula
+  # ella. Otra agenda (un crédito suplementario, una reforma) se consolida igual: basta cambiar el filtro «Agenda».
+  agenda_presupuesto_pedidos:
+    caso: 9
+    nombre: Pedidos para el Presupuesto 2027, por tipo y por quién pide
+    descripcion: Lo que piden gremios, sindicatos, municipalidades, entidades y ciudadanos para la Ley de Presupuesto 2027 (los recibidos de la Mesa de Partes), por tipo de pedido y por clase de remitente.
+    fuente: agenda_pedidos
+    presentacion: cruce
+    configuracion:
+      columnas: [registro, fecha, institucion, remitente, clase_remitente, asunto, tipos, departamento]
+      filtros:
+        - {campo: agenda, op: igual, valor: Presupuesto 2027}
+        - {campo: estado, op: igual, valor: Incluido}
+      orden: [{campo: tipo_principal}, {campo: fecha, descendente: true}]
+      agrupar: {campo: tipo_principal}
+      cruce: {filas: tipo_principal, columnas: clase_remitente, titulo: "Pedidos para el Presupuesto 2027 según tipo de pedido y quién pide"}
+  agenda_presupuesto_contraste:
+    caso: 9
+    nombre: Pedidos para el Presupuesto 2027 frente a lo que dijeron las autoridades
+    descripcion: Cada pedido con lo que dijo la autoridad que lo nombró (ministros, viceministros, titulares de organismos autónomos), y por tipo de pedido cuántos se incluyen, se condicionan, se descartan o no tienen pronunciamiento.
+    fuente: agenda_pedidos
+    presentacion: cruce
+    configuracion:
+      columnas: [registro, fecha, institucion, clase_remitente, asunto, tipos, contraste, autoridad, postura, cita]
+      filtros:
+        - {campo: agenda, op: igual, valor: Presupuesto 2027}
+        - {campo: estado, op: igual, valor: Incluido}
+      orden: [{campo: tipo_principal}, {campo: contraste}]
+      agrupar: {campo: contraste}
+      cruce: {filas: tipo_principal, columnas: contraste, titulo: "Pedidos para el Presupuesto 2027 según lo que dijeron las autoridades"}
+  agenda_presupuesto_autoridades:
+    caso: 9
+    nombre: Lo que dijeron las autoridades sobre el Presupuesto 2027
+    descripcion: Los pronunciamientos de ministros, viceministros y titulares de organismos autónomos (de las transcripciones y documentos cargados), por tipo de pedido y postura, con su fuente en APA 7.
+    fuente: agenda_pronunciamientos
+    presentacion: cruce
+    configuracion:
+      columnas: [fecha, autoridad, cargo, evento, minuto, tipos, postura, monto, texto, referencia]
+      filtros:
+        - {campo: agenda, op: igual, valor: Presupuesto 2027}
+      orden: [{campo: fecha, descendente: true}, {campo: autoridad}]
+      agrupar: {campo: autoridad}
+      cruce: {filas: tipo_principal, columnas: postura, titulo: "Lo que dijeron las autoridades según tipo de pedido y postura"}

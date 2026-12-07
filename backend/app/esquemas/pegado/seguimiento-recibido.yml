@@ -1,0 +1,90 @@
+# backend/app/esquemas/pegado/seguimiento-recibido.yml — contrato de pegado: el seguimiento de un documento RECIBIDO
+# Lo produce prompts/06 legislativo/prompt_29_seguimiento_de_recibido (2026-11-13, Edison: la pestaña Seguimiento de un
+# recibido «debe tener su prompt, como la de Gestión documental»). Es lo que el despacho hizo para atender lo que pidió quien
+# escribió (llamadas, oficios, gestiones ante otras entidades, reuniones, compromisos, la respuesta) y qué falta.
+# Las actuaciones van a la tabla común `actuaciones` con la entidad `entrada:M` (qillqasqa/api/actuaciones.py:
+# `POST /api/actuaciones/pegar` y `/aplicar`); su bloque `actuacion` lleva las mismas claves que el de seguimiento-documento.
+# version 1 (2026-11-13).
+tipo: seguimiento-recibido
+version: 1
+titulo: Seguimiento de un recibido
+modulo: entradas
+prompt: "prompts/06 legislativo/prompt_29_seguimiento_de_recibido.md"
+campos:
+  recibido:
+    etiqueta: Recibido
+    tipo: texto
+    destino: null
+    ayuda: el número de registro de la Mesa de Partes (REC-AAAA-NNNNN) o el número del documento recibido; Qillqa avisa si no es el que está abierto
+  estado_propuesto:
+    etiqueta: Situación según la fuente
+    tipo: opcion
+    valores: [en_atencion, gestionado, atendido, atendido_parcial, sin_gestion, archivado, desconocido]
+    sinonimos: {en_atencion: [en atención, en trámite, en proceso], gestionado: [derivado, oficiado, en gestión], atendido: [resuelto, respondido, cumplido], atendido_parcial: [parcial, parcialmente atendido], sin_gestion: [pendiente, sin atender, sin gestión]}
+    destino: null
+    ayuda: solo se muestra; el estado del recibido lo cambia una persona
+  actuaciones:
+    etiqueta: Actuaciones
+    tipo: lista_bloques
+    esquema: actuacion
+    destino: actuaciones
+  pendientes:
+    etiqueta: Qué falta
+    tipo: lista
+    destino: null
+  resumen:
+    etiqueta: En resumen
+    tipo: texto
+    destino: null
+    ayuda: una frase en lenguaje simple (qué se hizo y qué falta)
+  proxima_revision:
+    etiqueta: Próxima revisión
+    tipo: fecha
+    destino: null
+    ayuda: Qillqa propone una tarea con ese plazo
+  descartados:
+    etiqueta: Lo que no entró
+    tipo: lista
+    destino: null
+    ayuda: lo que la fuente contaba y no se registra y por qué (ya registrado, es de otro recibido, no es de la entidad)
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  actuacion:
+    fecha:
+      etiqueta: Fecha
+      tipo: fecha
+      obligatorio: true
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [envio, recepcion, registro, derivacion, atencion, consulta, reiteracion, llamada, reunion, respuesta, compromiso, nota]
+      sinonimos: {envio: [envío, oficio, oficiado, se envió], recepcion: [recepción, recibido], registro: [registrado, expediente asignado], atencion: [en atención, en trámite, en evaluación], consulta: [consulta del estado, consultado], reiteracion: [reiteración, reitera, insistencia], llamada: [teléfono, llamada telefónica, whatsapp], reunion: [reunión, visita, cita], respuesta: [contestación, respondió, se respondió], compromiso: [se comprometió, ofreció], derivacion: [derivación, derivado, trasladado, remitido]}
+      obligatorio: true
+    texto:
+      etiqueta: Qué pasó
+      tipo: texto
+      obligatorio: true
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      ayuda: de dónde consta (llamada del día X, correo, mensaje de WhatsApp, oficio N.º…, reunión)
+    oficina:
+      etiqueta: Oficina o unidad
+      tipo: texto
+    funcionario:
+      etiqueta: Funcionario o persona
+      tipo: texto
+    codigo:
+      etiqueta: Código o número
+      tipo: texto
+      ayuda: el número del oficio de la entidad o el expediente que dio la entidad
+    enlace:
+      etiqueta: Enlace de consulta
+      tipo: texto
+    destino:
+      etiqueta: Ante quién
+      tipo: texto
+      ayuda: la entidad o la persona ante quien se hizo la gestión (o quien escribió, si se le respondió); null si es del recibido entero

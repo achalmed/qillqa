@@ -27,7 +27,7 @@ cp .env.example .env                 # claves y rutas; MDD_RUTA obligatoria
 docker compose up -d db              # solo PostgreSQL
 python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements.txt \
   -r backend/requirements-dev.txt
-backend/.venv/bin/pip install --no-deps -e ../tiqsi -e ../rikchay -e ../wayra -e ../ruray -e ../tullpu -e ../kuyuy -e ../awana -e ../qhawana -e ../yupay -e ../minka -e ../rimay -e ../punku -e ../qillqasqa   # los proyectos de la plataforma, desde su carpeta hermana
+backend/.venv/bin/pip install --no-deps -e ../tiqsi -e ../rikchay -e ../wayra -e ../ruray -e ../tullpu -e ../kuyuy -e ../awana -e ../qhawana -e ../yupay -e ../minka -e ../rimay -e ../punku -e ../qillqasqa -e ../yachay   # los proyectos de la plataforma, desde su carpeta hermana
 cd backend && DATABASE_URL="postgresql+asyncpg://qillqa:<clave>@127.0.0.1:5432/qillqa" \
   .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 cd frontend && npm install && VITE_API_PROXY=http://127.0.0.1:8000 npm run dev
@@ -59,7 +59,8 @@ las del workspace vía `core/env.py`; `CALIBRE_DB` alimenta además la búsqueda
 `/api/biblioteca`, que sin base queda apagada), `VITE_NOMBRE_DESPACHO` (título de la interfaz), `ADMIN_USUARIO`/`ADMIN_CLAVE` (cuenta
 administradora que la siembra crea si no existe; sin clave, la inicial es el usuario y se cambia al
 primer ingreso), `SIGLAS`/`PERIODO`/`LUGAR` (identidad del número oficial; hoy con valor por defecto en
-`config.py`), `OPENPROJECT_URL`/`OPENPROJECT_TOKEN`/`OPENPROJECT_URL_PUBLICA`/`QILLQA_URL_PUBLICA`/
+`config.py`), `UBIGEO_DEFECTO` (el distrito que proponen los selectores de lugar del Directorio y el departamento que
+gana ante un nombre repetido; de fábrica `050101`), `OPENPROJECT_URL`/`OPENPROJECT_TOKEN`/`OPENPROJECT_URL_PUBLICA`/`QILLQA_URL_PUBLICA`/
 `OPENPROJECT_INTERVALO` (reflejo en OpenProject; sin URL o sin token, apagado), `VITE_URL_TAREAS`/
 `VITE_URL_IDENTIDAD` (tarjetas de Inicio hacia OpenProject e Identidad Visual; la de tareas la da la
 API si falta; no están en `.env.example`), `TELEGRAM_TOKEN`/`TELEGRAM_CHAT` (aviso del
@@ -111,25 +112,12 @@ La red de seguridad de la separación en proyectos (fase 0 de `docs/plataforma/p
   `( cd backend && .venv/bin/python -m tests.recorrido )` (`--solo barrido|flujos`,
   `--flujos documentos,chat`).
 
-### Lo que llega de producción hasta el corte
+### Lo que llegaba de producción hasta el corte
 
-Mientras dure la migración, producción sigue recibiendo arreglos y el verde no puede perder ninguno
-(`docs/plataforma/propuesta-repositorios.md` §7.2). `produccion` es el remoto de solo lectura de esta copia;
-`scripts/portar_produccion.py` lo trae y lista los commits que faltan, con el destino de cada archivo: lo que sigue en
-Qillqa (con sus renombres del verde) y lo que salió a un proyecto hermano, según la tabla «De Qillqa a X: dónde quedó
-cada archivo» de su README. Un commit cuenta como portado si está en la historia del verde o si un commit del verde o
-de un hermano lleva la línea `Porta: produccion <hash>`.
-
-1. `python3 scripts/portar_produccion.py` (simula; avisa si producción tiene cambios sin commit: no se tocan, se portan
-   cuando se confirmen).
-2. Si todo cae en Qillqa: `git merge produccion/main`, con una línea `Porta: produccion <hash>` por commit en el mensaje.
-3. Si toca archivos movidos (desde el 2026-10-22 el marco, el generador del informe de la semana y Gestión documental
-   están en Qillqasqa): `python3 scripts/portar_produccion.py <hash>` ensaya el parche con las rutas traducidas en
-   cada repo y `--aplicar` lo deja en sus copias de trabajo (lo que no entra, en `.rej`); se prueba y se hace un commit
-   por repo con `Porta: produccion <hash>`. Lo de negocio manda producción; lo de estructura (rutas, imports a paquetes), el
-   verde.
-4. Se verifica como cualquier cambio (pruebas, recorrido) y, si toca el informe de la semana, compilando uno en el
-   verde.
+Mientras el verde se armaba aparte, cada arreglo de producción se portaba el mismo día con
+el guion de portado (retirado; en la historia de git) y la marca `Porta: produccion <hash>`. Desde el corte (2026-10-22) esta carpeta es
+producción y ese guion se retiró, como el del corte; la historia entera del sistema
+anterior está aquí (etiquetas `sgdp/*`, `sgdp-ultima-version`).
 
 ## Migraciones de esquema
 
@@ -152,9 +140,12 @@ sobre un respaldo (`./respaldar.sh`) y se anota en `docs/decisiones.md`; modelo:
 ## Llevar un cambio al despacho
 
 1. Confirmar en git y traer los cambios en la laptop-servidor (`git pull`).
-2. Fuera de horario de trabajo, o avisando: `./detener.sh` y `./iniciar.sh` (recompila la web y
-   reinicia la API; el esquema se migra solo al arrancar). Pedir a quien tenga pestañas abiertas que
-   recargue (F5): las pestañas viejas no mandan `version_base`.
+2. Fuera de horario de trabajo, o avisando: `./iniciar.sh` (reinicia la API, que migra el esquema al arrancar, y
+   compila la web EN PARALELO mientras sigue sirviendo la anterior: la web no se interrumpe y lo nuevo se sirve al
+   terminar; si la interfaz no cambió desde la última compilación, no se compila, y `QILLQA_COMPILAR=1 ./iniciar.sh`
+   obliga). Con `tsc` incremental, una publicación tarda entre medio minuto (sin cambios en la web) y minuto y medio.
+   Si la compilación falla, la web anterior sigue en pie y `iniciar.sh` termina con error (`logs/web-build.log`).
+   Pedir a quien tenga pestañas abiertas que recargue (F5): las pestañas viejas no mandan `version_base`.
 3. Si cambió `frontend/package.json`, `iniciar.sh` reinstala; en modo Docker,
    `docker compose up -d --build -V web` (la `-V` renueva el volumen de `node_modules`).
 4. Comprobar `curl -s http://127.0.0.1:8000/api/health` y, desde otro dispositivo, el enlace público.

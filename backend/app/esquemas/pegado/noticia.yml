@@ -1,0 +1,73 @@
+# backend/app/esquemas/pegado/noticia.yml — contrato de pegado: una noticia o un comunicado para los temas de noticias del chat
+# Lo produce prompts/06 legislativo/prompt_30_noticia (2026-11-14, Edison, con la captura de un comunicado pegado a mano en
+# «Noticias · Locales y regionales»: «implementemos un prompt y subamos todas las noticias desde Qillqa, y que el bot ya
+# reconozca a dónde debe mandar… y que se envíen las noticias de manera más elegante»). Pegado en cualquier tema del chat
+# (en la web o en el grupo de Telegram), «Registrar» lo deja constando (el pegado y su evento «noticia.registrada») y las
+# reglas de fábrica lo publican por su `ambito`: internacional y nacional, en «Noticias · Nacionales e internacionales»
+# (`noticias-internacionales`); regional y local, en «Noticias · Locales y regionales» (`noticias`). Compartir no es
+# registrar una pieza en Prensa: para trabajarla (pronunciamiento, pedido, agenda de medios) está `pieza-de-prensa`.
+tipo: noticia
+version: 1
+titulo: Noticia
+modulo: chat
+prompt: "prompts/06 legislativo/prompt_30_noticia.md"
+campos:
+  titular:
+    etiqueta: Titular
+    tipo: texto
+    obligatorio: true
+    destino: titular
+    ayuda: una oración breve con el hecho, sin adjetivos ni mayúsculas sostenidas
+  genero:
+    etiqueta: Género
+    tipo: opcion
+    valores: [noticia, comunicado, pronunciamiento, entrevista, reportaje, opinion]
+    sinonimos: {noticia: [nota, nota informativa], comunicado: [comunicado institucional, comunicado oficial], pronunciamiento: [declaración], reportaje: [informe periodístico, crónica], opinion: [opinión, columna, editorial]}
+    destino: genero
+  medio:
+    etiqueta: Medio o fuente
+    tipo: texto
+    destino: medio
+    ayuda: el medio, la página o la entidad que publica (no quien lo reenvió)
+  fecha:
+    etiqueta: Fecha
+    tipo: fecha
+    destino: fecha
+    ayuda: la de publicación
+  ambito:
+    etiqueta: Ámbito
+    tipo: opcion
+    valores: [internacional, nacional, regional, local]
+    sinonimos: {internacional: [mundo, extranjero, exterior, global], nacional: [país, perú, peru], regional: [región, departamental, departamento], local: [provincial, distrital, municipal, comunal]}
+    obligatorio: true
+    destino: ambito
+    ayuda: decide el tema; internacional y nacional van a «Noticias · Nacionales e internacionales», regional y local a «Noticias · Locales y regionales»
+  lugar:
+    etiqueta: Lugar
+    tipo: texto
+    destino: lugar
+    ayuda: país, región, provincia o distrito de lo que pasó
+  resumen:
+    etiqueta: Resumen
+    tipo: lista
+    obligatorio: true
+    destino: resumen
+    ayuda: de dos a cuatro viñetas, lo más importante primero
+  por_que_importa:
+    etiqueta: Por qué importa a la entidad
+    tipo: texto
+    destino: por_que_importa
+    ayuda: una línea
+  enlace:
+    etiqueta: Enlace
+    tipo: texto
+    destino: enlace
+  temas:
+    etiqueta: Temas
+    tipo: lista
+    destino: temas
+    ayuda: etiquetas de tema en minúsculas (educación, salud, agua y saneamiento…)
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null

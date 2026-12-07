@@ -9,7 +9,7 @@ texto de las citas del editor. Su formateador APA 7 queda solo para esas fuentes
 `servicios/zotero.py` reutiliza su normalización y su puntuación de búsqueda.
 
 Reglas:
-- La base se abre con `mode=ro` y NUNCA se escribe (escribir es de `scripts-biblioteca`,
+- La base se abre con `mode=ro` y NUNCA se escribe (escribir es de `biblioteca-studio`,
   por su puerta única). Si no está (Docker, otra máquina) o está bloqueada, la función
   queda apagada: `estado()` lo dice y `buscar()` devuelve [].
 - La ruta: `CALIBRE_DB` (config) o la del workspace (`core/env.py`), igual que las fuentes
@@ -70,12 +70,24 @@ _INSTITUCION = {
     "bank", "institute", "ministry", "university", "organization", "organisation",
     "fund", "council", "association", "agency", "office", "commission",
     "foundation", "society", "department", "settlements", "nations",
+    # 2026-11-23: «Jurado Nacional de Elecciones» se partía. Ninguna que también sea apellido.
+    "jurado", "municipalidad", "organismo", "autoridad", "biblioteca", "comite", "hospital",
+    "programa", "servicio", "unidad", "movimiento", "partido", "despacho", "vicerrectorado",
+    "academia", "union", "univ", "compania", "comunidad", "peruano",
+    "library", "libraries", "committee", "consortium", "coalition", "community", "network",
+    "corporation", "congress", "center", "centre", "group", "team", "editors", "inc",
 }
+# Solo como PRIMERA palabra de un nombre sin coma: después de un nombre de pila son apellido («Carlos Mesa»).
+_INSTITUCION_INICIAL = {"mesa", "red"}
+# Palabras de enlace, en minúscula, que ninguna persona lleva («Write the Docs»); «de», «of» e «y» no entran.
+_ENLACES = {"para", "por", "contra", "en", "for", "on", "the", "and"}
+# Instituciones que ninguna palabra delata, enteras y normalizadas.
+_INSTITUCION_NOMBRE = {"citation style language"}
 
 
 def es_corporativo(nombre: str | None) -> bool:
     """¿Institución y no persona? Criterio conservador del ecosistema: sigla, palabra de
-    institución o sigla entre sus palabras; ante la duda, persona."""
+    institución, sigla entre sus palabras, palabra de enlace («para», «the») o cifra; ante la duda, persona."""
     a = (nombre or "").replace("|", ",").strip()
     if not a:
         return False
@@ -86,7 +98,9 @@ def es_corporativo(nombre: str | None) -> bool:
     partes = a.split()
     if len(partes) == 1:
         return a.isupper() and len(a) >= 2
-    if any(norm(x) in _INSTITUCION for x in partes):
+    if any(norm(x) in _INSTITUCION for x in partes) or norm(partes[0]) in _INSTITUCION_INICIAL:
+        return True
+    if norm(a) in _INSTITUCION_NOMBRE or any(x in _ENLACES or any(c.isdigit() for c in x) for x in partes):
         return True
     siglas = (re.sub(r"[()]", "", x) for x in partes)
     return not a.isupper() and any(len(s) >= 3 and s.isupper() and s.isalpha() for s in siglas)
@@ -167,7 +181,9 @@ def cita_apa(d: dict, cursiva: bool = False) -> str:
     La editorial no se repite cuando es el mismo autor (informe institucional)."""
     firma = _firma(d.get("autores") or [])
     titulo = d.get("titulo") or ""
-    ref = f"{firma} ({d.get('anio') or 's. f.'}). {f'*{titulo}*' if cursiva else titulo}."
+    # APA 7 cierra el autor con punto («Congreso de la República. (2026).»); una persona ya termina en su inicial con punto.
+    cabeza = firma if firma.endswith(".") else f"{firma}."
+    ref = f"{cabeza} ({d.get('anio') or 's. f.'}). {f'*{titulo}*' if cursiva else titulo}."
     editorial = d.get("editorial") or ""
     if editorial and norm(editorial) != norm(firma):
         ref += f" {editorial}."
@@ -390,6 +406,119 @@ def buscar(q: str, limite: int = LIMITE_DEFECTO) -> list[dict]:
     return buscar_en(_cache.obtener(), q, limite)
 
 
+# --- las normas publicadas: la que llega como anexo de un recibido, ¿ya está en la biblioteca? (2026-11-18) ----------
+# Edison: un envío de EsSalud traía la Ley 32568 de El Peruano como anexo; si la biblioteca ya la tiene, la Mesa de Partes
+# la enlaza (un enlace duro, cero espacio) en vez de guardar otra copia. Aquí solo se BUSCA, en solo lectura: por la huella
+# del archivo (el mismo PDF), por el identificador `norma:` que pone la ingesta (core/py-common/biblioteca.py, `norma_id`)
+# y por el título que empieza con la norma. Enlazar es de Punku (punku/archivo.py, `enlazar_a`); Calibre nunca se toca.
+
+# Las grafías abreviadas que hay en los identificadores de la biblioteca («ds_012-2021-vivienda»).
+_ABREVIADAS = {"ds": "decreto supremo", "dl": "decreto legislativo", "dleg": "decreto legislativo",
+               "du": "decreto de urgencia", "rm": "resolucion ministerial", "rs": "resolucion suprema",
+               "rl": "resolucion legislativa"}
+_SIN_NUMERO = {"n", "no", "nro", "num", "numero"}
+
+
+def clave_norma(valor: str | None) -> str:
+    """La forma con que se comparan las normas (pura): «Decreto Supremo N.° 040-2014-PCM», «decreto_supremo_040-2014-pcm»
+    y «ds_040_2014_pcm» dan «decreto supremo 40 2014 pcm»; «Ley N.º 32568» y «ley_32568», «ley 32568»."""
+    # «N.º» queda «n o» y «Nº», «no»: se quitan solo delante de la cifra (un «o» suelto en un título sigue ahí).
+    palabras: list[str] = []
+    for p in reversed(norm(valor).split()):
+        if not (p in _SIN_NUMERO | {"o"} and palabras and (palabras[-1].isdigit() or palabras[-1] in _SIN_NUMERO | {"o"})):
+            palabras.append(p)
+    palabras.reverse()
+    if palabras and palabras[0] in _ABREVIADAS:
+        palabras = _ABREVIADAS[palabras[0]].split() + palabras[1:]
+    return " ".join(str(int(p)) if p.isdigit() else p for p in palabras)
+
+
+def _sha256(ruta: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with ruta.open("rb") as fh:
+        for trozo in iter(lambda: fh.read(1 << 20), b""):
+            h.update(trozo)
+    return h.hexdigest()
+
+
+def _pdfs(con: sqlite3.Connection, base: Path, ids) -> dict[int, tuple[str, Path]]:
+    """{id: (título, ruta del PDF)} de los libros pedidos que tienen su PDF en el disco."""
+    ids = [int(i) for i in ids]
+    if not ids:
+        return {}
+    marcas = ",".join("?" * len(ids))
+    salida: dict[int, tuple[str, Path]] = {}
+    for bid, titulo, carpeta, nombre in con.execute(
+            f"SELECT b.id, b.title, b.path, d.name FROM books b JOIN data d ON d.book = b.id "
+            f"WHERE b.id IN ({marcas}) AND upper(d.format) = 'PDF'", ids):
+        ruta = base.parent / carpeta / f"{nombre}.pdf"
+        if ruta.is_file():
+            salida[bid] = (titulo or "", ruta)
+    return salida
+
+
+def norma(clave: str = "", sha256: str = "", tamano: int = 0, limite: int = 5) -> list[dict]:
+    """Los libros de la biblioteca que son la norma `clave` o el mismo archivo (`sha256`; `tamano`, sus bytes, para leer
+    solo los del mismo tamaño): [{calibre_id, titulo, ruta, identico, por}], el idéntico primero. `por`: «huella» (el mismo
+    PDF), «identificador» (`norma:` de la ingesta) o «título». [] sin biblioteca o si no se puede leer."""
+    base = ruta_base()
+    buscada = clave_norma(clave)
+    sha256 = (sha256 or "").strip().lower()
+    if base is None or not base.is_file() or not (buscada or (sha256 and tamano)):
+        return []
+    hallados: dict[int, str] = {}
+    try:
+        con = _abrir(base)
+        try:
+            if sha256 and tamano:
+                mismos = [b for (b,) in con.execute(
+                    "SELECT book FROM data WHERE upper(format) = 'PDF' AND uncompressed_size = ?", (int(tamano),))]
+                for bid, (_, ruta) in _pdfs(con, base, mismos).items():
+                    if _sha256(ruta) == sha256:
+                        hallados.setdefault(bid, "huella")
+            if buscada:
+                for bid, val in con.execute("SELECT book, val FROM identifiers WHERE type = 'norma'"):
+                    if clave_norma(val) == buscada:
+                        hallados.setdefault(bid, "identificador")
+                for bid, titulo in con.execute("SELECT id, title FROM books"):
+                    t = clave_norma(titulo)
+                    if t == buscada or t.startswith(buscada + " "):
+                        hallados.setdefault(bid, "título")
+            pdfs = _pdfs(con, base, hallados)
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        return []
+    salida = []
+    for bid, por in hallados.items():
+        if bid not in pdfs:
+            continue
+        titulo, ruta = pdfs[bid]
+        identico = por == "huella" or bool(sha256 and tamano and ruta.stat().st_size == int(tamano) and _sha256(ruta) == sha256)
+        salida.append({"calibre_id": bid, "titulo": titulo, "ruta": str(ruta), "identico": identico, "por": por})
+    orden = {"huella": 0, "identificador": 1, "título": 2}
+    salida.sort(key=lambda d: (not d["identico"], orden[d["por"]], d["calibre_id"]))
+    return salida[:limite]
+
+
+def pdf_de(calibre_id: int) -> dict | None:
+    """{calibre_id, titulo, ruta} del PDF de un libro de la biblioteca; None si no tiene PDF o no hay biblioteca."""
+    base = ruta_base()
+    if base is None or not base.is_file():
+        return None
+    try:
+        con = _abrir(base)
+        try:
+            hallado = _pdfs(con, base, [calibre_id]).get(int(calibre_id))
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        return None
+    return {"calibre_id": int(calibre_id), "titulo": hallado[0], "ruta": str(hallado[1])} if hallado else None
+
+
 # --- «biblioteca.v1»: la biblioteca y Zotero para quien los aprovecha (Gestión documental; Qillqasqa Q4c, 2026-10-21) --
 
 
@@ -409,7 +538,9 @@ def _biblioteca_v1():
     from tiqsi import Superficie
 
     return Superficie("biblioteca.v1", {"workspace": lambda: workspace, "libro": lambda: obtener, "obra": lambda: _obra,
-                                        "buscar_obras": lambda: _buscar_obras}, donde="servicios/biblioteca.py")
+                                        "buscar_obras": lambda: _buscar_obras,
+                                        # La norma que llega como anexo a la Mesa de Partes (2026-11-18): buscarla y su PDF.
+                                        "norma": lambda: norma, "pdf": lambda: pdf_de}, donde="servicios/biblioteca.py")
 
 
 BIBLIOTECA_V1 = _biblioteca_v1()

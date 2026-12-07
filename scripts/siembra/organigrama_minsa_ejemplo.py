@@ -4,7 +4,10 @@ Fundamento: "ORGANIGRAMA DEL MINSA" publicado en el Diario Oficial El Peruano
 Transcrito íntegro del PDF oficial (una página). Sin simplificar.
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe / El Peruano — MINSA: Organigrama oficial (Anexo del ROF)"
 URL_FUENTE = ("https://www.gob.pe/rails/active_storage/blobs/redirect/"
               "eyJfcmFpbHMiOnsiZGF0YSI6MTc0MDAsInB1ciI6ImJsb2JfaWQifX0="
@@ -140,7 +143,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     minsa = next(i for i in todas if i["siglas"] == "MINSA")
     print(f"MINSA: id={minsa['id']}")

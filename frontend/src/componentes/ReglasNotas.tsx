@@ -13,15 +13,27 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Typography from '@mui/material/Typography'
 import { api } from '../api'
 import { PALETA } from '../paleta'
+import { citaConLocalizador } from '../fuentesApa'
+import TextoApa from './TextoApa'
 
 interface Nota { clave: string; titulo: string; texto: string; fuente: { cita: string; calibre_id: number }; tipos: string[]; tipos_defecto: string[] }
 interface Tipo { codigo: string; nombre: string; externo?: boolean }
+/** La obra de la nota en la biblioteca, con su referencia APA (`GET /api/biblioteca/{id}`, servicios/biblioteca.py). */
+interface Obra { titulo: string; cita_apa_md: string; cita_corta: string }
 
 export default function ReglasNotas({ alAvisar }: { alAvisar: (tipo: 'success' | 'error', texto: string) => void }) {
   const [notas, setNotas] = useState<Nota[]>([])
   const [tipos, setTipos] = useState<Tipo[]>([])
   const [elegidos, setElegidos] = useState<Record<string, string[]>>({})
   const [guardando, setGuardando] = useState(false)
+  // La fuente de cada nota, en APA 7 (2026-11-16, docs/decisiones.md §Toda fuente, en APA 7): la referencia la da la
+  // biblioteca (la misma de las citas de Yachay) y el lugar exacto va en la cita en el texto.
+  const [obras, setObras] = useState<Record<number, Obra>>({})
+  useEffect(() => {
+    for (const id of new Set(notas.map((n) => n.fuente.calibre_id))) {
+      api<Obra>(`/api/biblioteca/${id}`).then((o) => setObras((x) => ({ ...x, [id]: o }))).catch(() => {})
+    }
+  }, [notas])
   useEffect(() => {
     api<Nota[]>('/api/ajustes/notas-normativas').then((n) => { setNotas(n); setElegidos(Object.fromEntries(n.map((x) => [x.clave, x.tipos]))) }).catch(() => {})
     api<Tipo[]>('/api/tipos').then((t) => setTipos(t.filter((x) => !x.externo))).catch(() => {})
@@ -43,12 +55,17 @@ export default function ReglasNotas({ alAvisar }: { alAvisar: (tipo: 'success' |
   if (notas.length === 0) return null
   return (
     <Box sx={{ mt: 3 }}>
-      <Typography variant="h6" sx={{ fontSize: 17, mb: 0.5 }}>Notas de sustento que el editor ofrece</Typography>
+      <Typography variant="h6" sx={{ fontSize: 16, mb: 0.5 }}>Notas de sustento que el editor ofrece</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>En estos tipos, cuando el texto lo amerita, el editor ofrece la nota al pie (nunca la inserta solo).</Typography>
       {notas.map((n) => (
         <Box key={n.clave} sx={{ p: 1.5, mb: 1.5, border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: PALETA.superficieTenue }}>
           <Typography variant="subtitle2">{n.titulo}</Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }} title={n.texto}>{n.fuente.cita} · Calibre {n.fuente.calibre_id}</Typography>
+          {obras[n.fuente.calibre_id] ? (
+            <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }} title={n.texto}>
+              {citaConLocalizador(obras[n.fuente.calibre_id].cita_corta, n.fuente.cita, obras[n.fuente.calibre_id].titulo)} · Calibre {n.fuente.calibre_id}
+              <Box><TextoApa texto={obras[n.fuente.calibre_id].cita_apa_md} /></Box>
+            </Typography>
+          ) : <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }} title={n.texto}>{n.fuente.cita} · Calibre {n.fuente.calibre_id}</Typography>}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, rowGap: 0 }}>
             {tipos.map((t) => (
               <FormControlLabel key={t.codigo} sx={{ mr: 0 }} control={<Checkbox size="small" checked={(elegidos[n.clave] ?? []).includes(t.codigo)} onChange={() => alternar(n.clave, t.codigo)} />} label={<Typography variant="body2">{t.nombre}</Typography>} />

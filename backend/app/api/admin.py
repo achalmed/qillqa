@@ -12,13 +12,17 @@ Reglas de diseño:
     administrador activo.
 """
 
+import socket
+import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import ve_generador_prompts
 from app.db import obtener_sesion
 from app.modelos import SolicitudClave, Usuario
 from app.seguridad import (
@@ -29,10 +33,98 @@ from app.seguridad import (
     usuario_actual,
     validar_clave,
 )
-from app.servicios import cuentas, modulos, perfil
+from app.servicios import companera, cuentas, fondo, modulos, pasar_a_prueba, perfil
 from app.servicios.eventos_bandeja import anotar_bitacora
 
 router = APIRouter(prefix="/api/admin", tags=["administración"])
+
+
+# Las tres piezas de Qillqa de prueba (scripts/instancia_prueba.sh). El estado se mira con un `connect`
+# a cada puerto: dura milisegundos, no arranca nada y la pantalla puede pedirlo mientras el guion trabaja.
+PIEZAS_PRUEBA = (("api", 8010), ("colab", 8011), ("web", 5198))
+GUION_PRUEBA = Path(__file__).resolve().parents[3] / "scripts" / "instancia_prueba.sh"
+# Tope del guion: el candado espera hasta 150 s y, en frío, la API, la edición simultánea y la web suman
+# otro tanto. El corte del navegador va POR ENCIMA de este, para que gane el mensaje del servidor.
+ESPERA_PRUEBA_S = 180
+# Un fallo de arranque se responde 409, NO 503: `servidorCaido()` de api.ts trata 502/503/504 como «no hay
+# servidor» (con el proxy delante, una API caída devuelve 500) y reemplaza el detalle por «la computadora que
+# hace de servidor puede estar apagada», con lo que el motivo real se perdía en pantalla. Un 4xx es el
+# servidor hablando y su mensaje llega entero.
+ESTADO_NO_ARRANCO = status.HTTP_409_CONFLICT
+
+
+def _escucha(puerto: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", puerto)) == 0
+
+
+def _estado_prueba() -> dict:
+    return {pieza: _escucha(puerto) for pieza, puerto in PIEZAS_PRUEBA}
+
+
+def _motivo(salida: str) -> str:
+    """La última línea con texto del guion: la que dice qué falló («La web de prueba no respondió.»)."""
+    lineas = [x.strip() for x in (salida or "").splitlines() if x.strip()]
+    return lineas[-1][:300] if lineas else ""
+
+
+@router.get("/entorno-prueba/estado")
+def estado_entorno_prueba(_=Depends(solo_administrador)) -> dict:
+    """Qué piezas de Qillqa de prueba responden AHORA. Sin efectos: nunca arranca ni detiene nada."""
+    return _estado_prueba()
+
+
+@router.post("/entorno-prueba/iniciar")
+def iniciar_entorno_prueba(_=Depends(solo_administrador)) -> dict:
+    """Levanta lo que falte de Qillqa de prueba y dice QUÉ falló si no pudo.
+
+    Antes se descartaba la salida del guion y la pantalla solo recibía «no se pudo»; con todo abajo el
+    arranque en frío pasa del tope y el botón se quedaba en «Iniciando…» (Edison, 2026-11-28: «no abre,
+    se quedó cargando el entorno de prueba»). Ahora el motivo del guion llega a quien pulsó.
+    """
+    try:
+        hecho = subprocess.run([str(GUION_PRUEBA), "--asegurar"], timeout=ESPERA_PRUEBA_S,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, text=True)
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(ESTADO_NO_ARRANCO, f"Qillqa de prueba no terminó de arrancar en {ESPERA_PRUEBA_S} "
+                            "segundos. Ejecute el primer comando de la lista en la terminal para ver dónde "
+                            "se detuvo.") from exc
+    except OSError as exc:
+        raise HTTPException(ESTADO_NO_ARRANCO,
+                            f"No se pudo ejecutar {GUION_PRUEBA.name}: {exc.strerror or exc}.") from exc
+    if hecho.returncode != 0:
+        raise HTTPException(ESTADO_NO_ARRANCO, "No se pudo iniciar Qillqa de prueba. "
+                            + (_motivo(hecho.stderr) or f"El guion terminó con código {hecho.returncode}."))
+    return {"listo": True, "estado": _estado_prueba()}
+
+
+def solo_su_dueno(usuario: Usuario = Depends(solo_administrador)) -> Usuario:
+    """Copiar documentos de producción a la prueba es solo para el dueño del sistema (Edison, 2026-11-28: «esa opción
+    debe ser solo para mí»): la misma cuenta que ve el generador de prompts (`ve_generador_prompts`)."""
+    if not ve_generador_prompts(usuario.nombre_usuario):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Copiar documentos a la prueba es solo para el dueño del sistema.")
+    return usuario
+
+
+@router.get("/entorno-prueba/documentos")
+async def documentos_para_prueba(q: str = "", _=Depends(solo_su_dueno)) -> list[dict]:
+    """Los documentos de producción que se pueden copiar a la prueba (servicios/pasar_a_prueba.py)."""
+    try:
+        return await pasar_a_prueba.buscar(q)
+    except pasar_a_prueba.ErrorCopia as e:
+        raise HTTPException(e.estado, e.mensaje) from e
+
+
+@router.post("/entorno-prueba/documentos/{doc_id}")
+async def pasar_documento_a_prueba(doc_id: int, _=Depends(solo_su_dueno)) -> dict:
+    """Copia el documento a Qillqa de prueba; el original de producción no cambia."""
+    try:
+        return await pasar_a_prueba.copiar(doc_id)
+    except pasar_a_prueba.ErrorCopia as e:
+        raise HTTPException(e.estado, e.mensaje) from e
+
 
 # Roles válidos (espejo del comentario en modelos.Usuario). Centralizar
 # aquí evita aceptar roles arbitrarios desde el formulario.
@@ -85,6 +177,8 @@ class CambioUsuario(BaseModel):
     activo: bool | None = None
     # Paso de bienvenida (2026-10-18): True vuelve a pedirle sus datos al entrar; False lo da por hecho.
     pedir_datos: bool | None = None
+    # Qinti, la compañera (2026-11-24): si esta cuenta la ve (servicios/companera.py, en `ajustes`).
+    qinti: bool | None = None
 
 
 class PrimerIngreso(BaseModel):
@@ -101,7 +195,7 @@ async def _cfg_ingreso(sesion: AsyncSession) -> dict:
     return perfil.normalizar_primer_ingreso(await modulos.ajuste_cacheado(sesion, perfil.CLAVE_PRIMER_INGRESO))
 
 
-def _vista(u: Usuario, cfg_ingreso: dict | None = None) -> dict:
+def _vista(u: Usuario, cfg_ingreso: dict | None = None, cfg_qinti: dict | None = None) -> dict:
     """Representación pública de una cuenta — jamás incluye clave_hash."""
     return {
         # Paso de bienvenida (2026-10-18): si al entrar se le pedirán sus datos y si está exceptuada.
@@ -126,7 +220,13 @@ def _vista(u: Usuario, cfg_ingreso: dict | None = None) -> dict:
         # panel lo marca para saber quién todavía no entró a elegir la suya.
         "debe_cambiar_clave": u.debe_cambiar_clave,
         "creado_en": u.creado_en.isoformat() if u.creado_en else None,
+        # Qinti, la compañera (2026-11-24): si esta cuenta la ve.
+        "qinti": companera.activa_para(cfg_qinti, u.id),
     }
+
+
+async def _cfg_qinti(sesion: AsyncSession) -> dict:
+    return await modulos.ajuste_cacheado(sesion, companera.CLAVE)
 
 
 def _validar_rol(rol: str) -> None:
@@ -202,8 +302,8 @@ async def listar_usuarios(
         .scalars()
         .all()
     )
-    cfg = await _cfg_ingreso(sesion)
-    return [_vista(u, cfg) for u in filas]
+    cfg, cfg_qinti = await _cfg_ingreso(sesion), await _cfg_qinti(sesion)
+    return [_vista(u, cfg, cfg_qinti) for u in filas]
 
 
 async def _usuario_libre(sesion: AsyncSession, base: str) -> str:
@@ -309,7 +409,7 @@ async def crear_usuario(
     await sesion.refresh(u)
     # `clave_entregada` es lo que el administrador le dice a la persona. Se
     # devuelve una sola vez, al crearla: después ya no se puede leer.
-    return {**_vista(u, await _cfg_ingreso(sesion)), "clave_entregada": clave}
+    return {**_vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion)), "clave_entregada": clave}
 
 
 @router.patch("/usuarios/{usuario_id}")
@@ -428,11 +528,23 @@ async def actualizar_usuario(
     if cambios.pedir_datos is not None:
         u.datos_completos_en = None if cambios.pedir_datos else (u.datos_completos_en or datetime.now(timezone.utc))
 
+    if cambios.qinti is not None:
+        from app.modelos import Ajuste
+
+        fila = await sesion.get(Ajuste, {"despacho_id": 1, "clave": companera.CLAVE})
+        valor = companera.con(fila.valor if fila else {}, u.id, cambios.qinti)
+        if fila is None:
+            sesion.add(Ajuste(despacho_id=1, clave=companera.CLAVE, valor=valor))
+        else:
+            fila.valor = valor
+
     # La ficha del directorio sigue a la cuenta (nombre, cargo, correo, activo).
     await cuentas.sincronizar_persona(sesion, u)
     await sesion.commit()
+    if cambios.qinti is not None:
+        modulos.invalidar()
     await sesion.refresh(u)
-    return _vista(u, await _cfg_ingreso(sesion))
+    return _vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion))
 
 
 # --- Compartir el acceso (2026-10-18) ---------------------------------------------------------------
@@ -443,6 +555,39 @@ async def enlace_del_sistema(_: Usuario = Depends(solo_administrador)) -> dict:
     from app.config import config
 
     return {"enlace": (config.qillqa_url_publica or "").rstrip("/")}
+
+
+# --- El fondo de Qillqa (2026-11-25) -----------------------------------------------------------------
+# En prueba: solo su dueño; para otro administrador la dirección no existe. Sin bitácora, que la ven todos los administradores.
+class CambioFondo(BaseModel):
+    fondo: str | None = Field(default=None, pattern=r"^[a-z]{3,20}$")
+    todos: bool | None = None
+
+
+async def _dueno_del_fondo(admin: Usuario = Depends(solo_administrador)) -> Usuario:
+    if not ve_generador_prompts(admin.nombre_usuario):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    return admin
+
+
+@router.get("/fondo")
+async def ver_fondo(_: Usuario = Depends(_dueno_del_fondo), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    return fondo.normalizar(await modulos.ajuste_cacheado(sesion, fondo.CLAVE))
+
+
+@router.put("/fondo")
+async def guardar_fondo(cambio: CambioFondo, _: Usuario = Depends(_dueno_del_fondo), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    from app.modelos import Ajuste
+
+    fila = await sesion.get(Ajuste, {"despacho_id": 1, "clave": fondo.CLAVE})
+    limpio = fondo.normalizar({**fondo.normalizar(fila.valor if fila else {}), **cambio.model_dump(exclude_none=True)})
+    if fila is None:
+        sesion.add(Ajuste(despacho_id=1, clave=fondo.CLAVE, valor=limpio))
+    else:
+        fila.valor = limpio
+    await sesion.commit()
+    modulos.invalidar()
+    return limpio
 
 
 # --- Datos al primer ingreso (2026-10-18) ------------------------------------------------------------

@@ -4,7 +4,10 @@ del MINEDU en gob.pe. Aprobado por D.S. N.° 001-2015-MINEDU. Transcrito íntegr
 """
 import json, os, urllib.request
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — MINEDU: Organigrama oficial"
 URL_FUENTE = "https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6MTczOTEsInB1ciI6ImJsb2JfaWQifX0=--0feac250360921b01ff703aaa1fb38125ee4e1db/organigrama-2018-minedu.pdf"
 FECHA = "2026-08-24"
@@ -154,7 +157,7 @@ def req(method, path, tok=None, body=None):
 
 
 def main():
-    tok = req("POST", "/api/auth/login", body={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=500", tok)
     minedu = next(i for i in todas if i["siglas"] == "MINEDU")
     print(f"MINEDU: id={minedu['id']}")

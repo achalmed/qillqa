@@ -12,7 +12,7 @@ from qillqasqa import config as propia  # noqa: E402
 
 CAMPOS = ("database_url", "jwt_secret", "mdd_ruta", "mdd_documentos", "mdd_perfil", "tiempo_max_compilacion", "periodo",
           "siglas", "siglas_bancada", "nombre_bancada", "lugar", "isr_raiz", "isr_python", "imagenes_cache_dir",
-          "imagenes_cache_mb", "imagenes_cache_dias", "xdg_cache_home", "zona_horaria")
+          "imagenes_cache_mb", "imagenes_cache_dias", "xdg_cache_home", "siglas_tex", "zona_horaria")
 
 
 def test_lee_las_mismas_variables_con_los_mismos_valores_por_omision():

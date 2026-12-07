@@ -10,13 +10,72 @@ const BD = 'qillqa_sync'
 const TIENDA = 'handles'
 const CLAVE = 'carpeta'
 
-function abrir(): Promise<IDBDatabase> {
+// La base de antes del 2026-10-22 (renombre a Qillqa): sin pasar lo suyo, cada equipo olvidó la carpeta que había
+// elegido y la bandeja dejó de ofrecer «Sincronizar» (2026-10-26, la secretaria: «no está guardando en el USB»).
+// Se copia una sola vez lo que la nueva no tenga; la vieja queda intacta (se puede volver atrás).
+const BD_ANTES = 'sgdp_sync'
+const MARCA_MIGRADO = 'migrado_de_sgdp'
+
+function abrirBase(nombre: string): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
-    const req = indexedDB.open(BD, 1)
+    const req = indexedDB.open(nombre, 1)
     req.onupgradeneeded = () => req.result.createObjectStore(TIENDA)
     req.onsuccess = () => res(req.result)
     req.onerror = () => rej(req.error)
   })
+}
+
+function enTransaccion<T>(db: IDBDatabase, modo: IDBTransactionMode, fn: (t: IDBObjectStore) => T): Promise<T> {
+  return new Promise((res, rej) => {
+    const tx = db.transaction(TIENDA, modo)
+    const valor = fn(tx.objectStore(TIENDA))
+    tx.oncomplete = () => res(valor)
+    tx.onerror = () => rej(tx.error)
+  })
+}
+
+async function migrarDeAntes(): Promise<void> {
+  try {
+    const nueva = await abrirBase(BD)
+    try {
+      const marca = await enTransaccion(nueva, 'readonly', (t) => t.get(MARCA_MIGRADO))
+      if (marca.result !== undefined) return
+      const hay = (await indexedDB.databases?.())?.some((d) => d.name === BD_ANTES)
+      const pares: [IDBValidKey, unknown][] = []
+      if (hay) {
+        const vieja = await abrirBase(BD_ANTES)
+        try {
+          await enTransaccion(vieja, 'readonly', (t) => {
+            const cursor = t.openCursor()
+            cursor.onsuccess = () => {
+              const c = cursor.result
+              if (c) { pares.push([c.key, c.value]); c.continue() }
+            }
+          })
+        } finally {
+          vieja.close()
+        }
+      }
+      await enTransaccion(nueva, 'readwrite', (t) => {
+        for (const [k, v] of pares) {
+          const actual = t.get(k)
+          actual.onsuccess = () => { if (actual.result === undefined) t.put(v, k) }
+        }
+        t.put(new Date().toISOString(), MARCA_MIGRADO)
+      })
+    } finally {
+      nueva.close()
+    }
+  } catch {
+    /* sin la base vieja, la carpeta se elige otra vez */
+  }
+}
+
+let migracion: Promise<void> | null = null
+
+function abrir(): Promise<IDBDatabase> {
+  migracion ??= migrarDeAntes()
+  return migracion.then(() => abrirBase(BD))
 }
 
 export async function guardarHandle(

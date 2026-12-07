@@ -1,0 +1,165 @@
+# backend/app/esquemas/pegado/estudio-normativo.yml — contrato de pegado: el estudio de una norma desde una de sus miradas
+# Contrato de pegado: el estudio normativo que el asesor escribe con su chat a partir del paquete de fuentes de Inteligencia
+# Legislativa (Yachay, 2026-10-29): treinta y una miradas (jurídica, constitucional, económica, fiscal, social, institucional,
+# histórica, las especializadas y el perfil de cada tipo de norma) con un solo formato y las nueve partes de todo estudio.
+# Lo producen los prompts de prompts/06 legislativo/estudios (el 00 es el motor; cada mirada es una variante). Lo lee
+# `POST /api/inteligencia/notas/pegar`: cada afirmación queda como un párrafo con su clase, su asunto y su cita en la parte
+# que dice su `seccion`, y el verificador (sin IA) comprueba que el texto citado esté en la unidad citada.
+tipo: estudio-normativo
+version: 1
+titulo: Estudio normativo
+modulo: inteligencia
+prompt: "prompts/06 legislativo/estudios/prompt_00_estudio_integral.md"
+variantes:
+  juridico: "prompts/06 legislativo/estudios/prompt_01_estudio_juridico_normativo.md"
+  constitucional: "prompts/06 legislativo/estudios/prompt_02_estudio_constitucional.md"
+  jerarquia: "prompts/06 legislativo/estudios/prompt_03_estudio_jerarquia_y_competencia.md"
+  economico: "prompts/06 legislativo/estudios/prompt_04_estudio_economico.md"
+  presupuestal: "prompts/06 legislativo/estudios/prompt_05_estudio_presupuestal_y_fiscal.md"
+  social: "prompts/06 legislativo/estudios/prompt_06_estudio_social_y_territorial.md"
+  implementacion: "prompts/06 legislativo/estudios/prompt_07_estudio_institucional_e_implementacion.md"
+  antecedentes: "prompts/06 legislativo/estudios/prompt_08_estudio_de_antecedentes.md"
+  jurisprudencial: "prompts/06 legislativo/estudios/prompt_09_estudio_jurisprudencial.md"
+  comparado: "prompts/06 legislativo/estudios/prompt_10_estudio_comparado.md"
+  tecnica: "prompts/06 legislativo/estudios/prompt_11_estudio_de_tecnica_legislativa.md"
+  interpretacion: "prompts/06 legislativo/estudios/prompt_12_estudio_interpretativo.md"
+  derechos_humanos: "prompts/06 legislativo/estudios/prompt_13_estudio_de_derechos_humanos.md"
+  regulatorio: "prompts/06 legislativo/estudios/prompt_14_estudio_regulatorio.md"
+  evidencia: "prompts/06 legislativo/estudios/prompt_15_estudio_de_evidencia.md"
+  riesgos: "prompts/06 legislativo/estudios/prompt_16_estudio_de_riesgos_juridicos.md"
+  cumplimiento: "prompts/06 legislativo/estudios/prompt_17_estudio_de_cumplimiento.md"
+  ambiental: "prompts/06 legislativo/estudios/prompt_18_estudio_ambiental.md"
+  intercultural: "prompts/06 legislativo/estudios/prompt_19_estudio_intercultural.md"
+  genero: "prompts/06 legislativo/estudios/prompt_20_estudio_de_genero.md"
+  integridad: "prompts/06 legislativo/estudios/prompt_21_estudio_de_integridad.md"
+  resultados: "prompts/06 legislativo/estudios/prompt_22_estudio_de_resultados.md"
+  modificacion: "prompts/06 legislativo/estudios/prompt_23_estudio_de_modificacion_y_derogacion.md"
+  impacto: "prompts/06 legislativo/estudios/prompt_24_estudio_de_impacto_legislativo.md"
+  constitucion: "prompts/06 legislativo/estudios/prompt_25_perfil_constitucion.md"
+  ley: "prompts/06 legislativo/estudios/prompt_26_perfil_ley_y_ley_organica.md"
+  decreto_legislativo: "prompts/06 legislativo/estudios/prompt_27_perfil_decreto_legislativo.md"
+  reglamento: "prompts/06 legislativo/estudios/prompt_28_perfil_decreto_supremo_y_reglamento.md"
+  resolucion: "prompts/06 legislativo/estudios/prompt_29_perfil_resolucion_directiva_y_ordenanza.md"
+  proyecto: "prompts/06 legislativo/estudios/prompt_30_perfil_proyecto_de_ley_y_reforma.md"
+  argumentacion: "prompts/06 legislativo/transversales/prompt_01_argumentacion_y_falacias.md"
+  economia_politica: "prompts/06 legislativo/transversales/prompt_02_economia_politica.md"
+  modelo_economico: "prompts/06 legislativo/transversales/prompt_03_modelo_economico_en_debate.md"
+  justicia: "prompts/06 legislativo/transversales/prompt_04_justicia_distributiva.md"
+  historica: "prompts/06 legislativo/transversales/prompt_05_historia_y_contexto.md"
+  encuadre: "prompts/06 legislativo/transversales/prompt_06_encuadre_y_comunicacion.md"
+campos:
+  dimension:
+    etiqueta: Mirada
+    tipo: opcion
+    valores: [integral, juridico, constitucional, jerarquia, economico, presupuestal, social, implementacion, antecedentes, jurisprudencial, comparado, tecnica, interpretacion, derechos_humanos, regulatorio, evidencia, riesgos, cumplimiento, ambiental, intercultural, genero, integridad, resultados, modificacion, impacto, constitucion, ley, decreto_legislativo, reglamento, resolucion, proyecto, argumentacion, economia_politica, modelo_economico, justicia, historica, encuadre]
+    sinonimos: {juridico: [juridico-normativo, jurídico, jurídico-normativo], jerarquia: [jerarquía, competencia, jerarquia y competencia], presupuestal: [presupuestario, fiscal, presupuestario y fiscal], social: [social y territorial, territorial], implementacion: [implementación, institucional], tecnica: [técnica, tecnica legislativa, técnica legislativa], interpretacion: [interpretación], derechos_humanos: [derechos humanos, ddhh], riesgos: [riesgos juridicos, riesgos jurídicos], genero: [género], integridad: [anticorrupcion, anticorrupción], resultados: [evaluacion de resultados, evaluación de resultados], modificacion: [modificación, derogacion, derogación], impacto: [impacto legislativo], constitucion: [constitución], decreto_legislativo: [decreto legislativo], reglamento: [decreto supremo], resolucion: [resolución, directiva, ordenanza], argumentacion: [argumentación, falacias, argumentacion y falacias], economia_politica: [economía política, economia politica, actores e intereses], modelo_economico: [modelo económico, modelo economico, neoliberalismo, el modelo económico en debate], justicia: [justicia distributiva, equidad, capacidades], historica: [histórica, historia, historia y contexto, contexto], encuadre: [encuadre, framing, comunicación, comunicacion, encuadre y comunicación]}
+    obligatorio: true
+    destino: dimension
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  norma:
+    etiqueta: Norma estudiada
+    tipo: texto
+    destino: norma
+    ayuda: la denominación y el número («Ley N.° 30220», «Proyecto de Ley 00005/2026-CD»)
+  tipo_norma:
+    etiqueta: Tipo de norma
+    tipo: opcion
+    valores: [constitucion, ley, ley_organica, decreto_legislativo, decreto_urgencia, decreto_supremo, resolucion, directiva, ordenanza, proyecto, otra]
+    sinonimos: {constitucion: [constitución], ley_organica: [ley orgánica, ley organica], decreto_legislativo: [decreto legislativo, dleg], decreto_urgencia: [decreto de urgencia, du], decreto_supremo: [decreto supremo, ds, reglamento], resolucion: [resolución, resolucion ministerial, resolución ministerial], proyecto: [proyecto de ley, pl]}
+    destino: tipo_norma
+  vigencia:
+    etiqueta: Vigencia
+    tipo: texto
+    destino: vigencia
+    ayuda: el estado con la unidad que lo dice, o [VERIFICAR]
+  pregunta:
+    etiqueta: Problema examinado
+    tipo: texto_largo
+    destino: pregunta
+  resumen:
+    etiqueta: Resumen ejecutivo
+    tipo: texto_largo
+    destino: resumen
+  metodologia:
+    etiqueta: Metodología
+    tipo: texto_largo
+    destino: metodologia
+  afirmaciones:
+    etiqueta: Afirmaciones
+    tipo: lista_bloques
+    esquema: afirmacion
+    obligatorio: true
+  opciones:
+    etiqueta: Opciones de actuación
+    tipo: lista_bloques
+    esquema: opcion
+  recomendaciones:
+    etiqueta: Recomendaciones
+    tipo: lista
+    destino: recomendaciones
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  afirmacion:
+    seccion:
+      etiqueta: Parte del estudio
+      tipo: opcion
+      valores: [identificacion, problema, hallazgos, evidencia, implicaciones, opciones, anexos]
+      sinonimos: {identificacion: [identificación], hallazgos: [hallazgo], evidencia: [evidencia y fuentes, fuentes], implicaciones: [implicación, riesgos], opciones: [opciones de actuación, recomendación]}
+      destino: seccion
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+      destino: asunto
+      ayuda: el artículo, el tema o la dimensión que trata («art. 5», «iniciativa de gasto», «Ayacucho»)
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [H, D, I, E, Hi, P]
+      sinonimos: {H: [hecho, hecho comprobado], D: [dato, dato oficial], I: [interpretacion, interpretación, interpretación jurídica], E: [estimacion, estimación, estimación económica], Hi: [hipotesis, hipótesis, HI], P: [propuesta, recomendación]}
+      obligatorio: true
+      destino: clase
+    texto:
+      etiqueta: Afirmación
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+      destino: cita
+      ayuda: el código de la unidad del paquete («u123»); null si la afirmación no se apoya en una fuente del paquete
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+      ayuda: el pasaje LITERAL de la unidad que sostiene la afirmación (el verificador lo busca en ella)
+    confianza:
+      etiqueta: Confianza
+      tipo: opcion
+      valores: [alta, media, baja]
+      destino: confianza
+  opcion:
+    opcion:
+      etiqueta: Opción
+      tipo: texto_largo
+      obligatorio: true
+      destino: opcion
+    ventajas:
+      etiqueta: Ventajas
+      tipo: texto_largo
+      destino: ventajas
+    limitaciones:
+      etiqueta: Limitaciones
+      tipo: texto_largo
+      destino: limitaciones
+    costo:
+      etiqueta: Costo
+      tipo: texto_largo
+      destino: costo

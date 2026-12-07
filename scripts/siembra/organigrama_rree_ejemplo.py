@@ -3,7 +3,10 @@ Fundamento: PDF publicado en gob.pe. Anexo del Texto Integrado del ROF del MRE,
 aprobado con RM N.° 0516-2025-RE. Transcrito íntegro.
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — RREE (MRE): Organigrama oficial"
 URL_FUENTE = ("https://www.gob.pe/rails/active_storage/blobs/redirect/"
               "eyJfcmFpbHMiOnsiZGF0YSI6NDgyOTQ0LCJwdXIiOiJibG9iX2lkIn19"
@@ -146,7 +149,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     rree = next(i for i in todas if i["siglas"] == "RREE")
     print(f"RREE: id={rree['id']}")

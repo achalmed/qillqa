@@ -11,6 +11,9 @@
  *
  * Opciones del módulo (navegacion.ts):
  *   /prensa?ver=piezas                   → PIEZAS registradas (del editor de piezas, Awana: su pantalla del registro)
+ *   /prensa?ver=recientes                → RECIENTES: lo último de los tres editores (2026-11-21, componentes/RecientesPrensa)
+ *   /prensa?edicion=<id>                 → el editor de piezas en esa edición (lo abre «Recientes»)
+ *   /prensa?vista=foto|media|video&proyecto=<nombre> → un proyecto guardado en su editor (lo abre «Recientes»)
  *   /prensa                              → editor de piezas (plantillas)
  *   /prensa?pieza=N                      → el editor para la pieza N: lo que se exporte se le vincula en la Mediateca
  *   /prensa?vista=foto[&imagen=<url>]    → editor de fotos («Usar en Prensa» de la Mediateca)
@@ -19,7 +22,7 @@
  *
  * Las fotos de los editores son las de la Mediateca (la única biblioteca) y lo que se exporta vuelve a ella.
  */
-import { Suspense, useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { PALETA } from '../paleta'
 import { useSearchParams } from 'react-router'
 import { Box, CircularProgress } from '@mui/material'
@@ -36,6 +39,8 @@ const EditorFotos = cargarPagina(TULLPU.cargar)
 const EditorVideos = cargarPagina(KUYUY.cargar)
 // El registro de las piezas de prensa: otra pantalla del editor de piezas (Awana E4b), por su manifiesto.
 const RegistroPiezas = cargarPagina(AWANA.pantallas!.find((p) => p.ruta === REGISTRO)!.cargar)
+// «Recientes» (2026-11-21): de Qillqa, porque junta los tres editores; pide sola la sesión del de piezas.
+const RecientesPrensa = lazy(() => import('../componentes/RecientesPrensa'))
 // Las sesiones de los editores: la del que se muestra la abre su pantalla; las otras, Prensa, porque sus páginas se
 // enlazan entre sí («Publicaciones», «Editor de video»). Abrir una limpia la caché de Prensa en la Mediateca.
 const SESIONES = { piezas: '/api/piezas/editor/sesion', fotos: '/api/fotos/sesion', videos: '/api/videos/sesion' } as const
@@ -48,24 +53,34 @@ export default function Prensa() {
   const [consulta, setConsulta] = useSearchParams()
   // La pestaña «Piezas» es del sistema (sin marco): no pide sesión a ningún editor.
   const piezas = consulta.get('ver') === 'piezas'
+  const verRecientes = consulta.get('ver') === 'recientes'
   // Con ?pieza=N lo que se exporte queda vinculado a esa pieza de prensa (2026-10-20; viaja en la cookie).
   const pieza = Number(consulta.get('pieza')) || 0
   const vista = consulta.get('vista') ?? ''
   const mostrado: Editor = vista === 'foto' || vista === 'media' ? 'fotos' : vista === 'video' ? 'videos' : 'piezas'
 
   useEffect(() => {
-    if (piezas) return
+    if (piezas || verRecientes) return
     const pedido = { method: 'POST', body: JSON.stringify(pieza ? { pieza } : {}) }
     const otras = (Object.keys(SESIONES) as Editor[]).filter((k) => k !== mostrado)
     const abrir = () => { for (const k of otras) api(SESIONES[k], pedido).catch(() => {}) }
     abrir()
     const reloj = window.setInterval(abrir, RENOVAR_MS)
     return () => window.clearInterval(reloj)
-  }, [piezas, pieza, mostrado])
+  }, [piezas, verRecientes, pieza, mostrado])
 
   const quitarPieza = () => { const c = new URLSearchParams(consulta); c.delete('pieza'); setConsulta(c) }
   // «Usar en Prensa» de la Mediateca da la foto ya en el banco del editor de fotos (/api/fotos/banco/…).
   const imagen = consulta.get('imagen')
+
+  if (verRecientes)
+    return (
+      <Marco modulo="prensa" fondo={PALETA.fondo}>
+        <Suspense fallback={<Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}><CircularProgress size={28} /></Box>}>
+          <RecientesPrensa />
+        </Suspense>
+      </Marco>
+    )
 
   if (piezas)
     return (

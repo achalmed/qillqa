@@ -19,6 +19,14 @@ export interface Institucion {
   nivel_gobierno: string
   parent_id: number | null
   region: string
+  // Lugar por ubigeo (2026-10-27, componentes/directorio/lugar.ts): `region` queda como el departamento y `lugar` es el
+  // texto derivado que manda el servidor (sin la dirección, que va aparte).
+  departamento: string
+  provincia: string
+  distrito: string
+  centro_poblado: string
+  ubigeo: string
+  lugar?: string
   url_oficial: string
   url_mesa_partes: string
   email: string
@@ -34,7 +42,37 @@ export interface Institucion {
   url_fuente: string
   fecha_consulta: string
   norma: string
+  /** El directorio completo de las entidades (2026-10-28): horario de atención (sede y mesa de partes presencial),
+   *  correo de la mesa de partes virtual, procedencia de cada dato y pendientes. Los dos últimos llegan por la API. */
+  horario?: string
+  email_mesa_partes?: string
+  procedencia?: ProcedenciaDato[]
+  pendientes?: PendientesInstitucion
 }
+
+/** De dónde salió un dato de la institución y cuándo; `confirmar` si falta confirmarlo. */
+export interface ProcedenciaDato { campo: string; url: string; fecha: string; confirmar: boolean }
+/** Lo que falta y lo que está por confirmar en la institución. */
+export interface PendientesInstitucion { falta?: string[]; confirmar?: string[]; nota?: string }
+
+/** Cómo se lee cada campo de la institución en la procedencia y en los pendientes. */
+export const ROTULO_CAMPO: Record<string, string> = {
+  direccion: 'Dirección', telefono: 'Teléfono', email: 'Correo', url_oficial: 'Portal oficial', url_mesa_partes: 'Mesa de partes virtual',
+  email_mesa_partes: 'Correo de mesa de partes', horario: 'Horario', titular: 'Titular', ruc: 'RUC', siglas: 'Siglas', nombre: 'Nombre',
+  lugar: 'Lugar', organigrama: 'Organigrama', sector: 'Sector',
+}
+export const rotuloCampo = (campo: string): string => ROTULO_CAMPO[campo] ?? (campo.charAt(0).toUpperCase() + campo.slice(1).replace(/_/g, ' '))
+
+/** Los pendientes de la institución, con listas siempre presentes. */
+export function pendientesDe(i: Pick<Institucion, 'pendientes'>): { falta: string[]; confirmar: string[]; nota: string } {
+  const p = i.pendientes ?? {}
+  return { falta: p.falta ?? [], confirmar: p.confirmar ?? [], nota: p.nota ?? '' }
+}
+/** Si la institución tiene algo que falta o por confirmar (el filtro «Con pendientes»). */
+export const tienePendientes = (i: Pick<Institucion, 'pendientes'>): boolean => { const p = pendientesDe(i); return p.falta.length + p.confirmar.length > 0 }
+
+/** «28/10/2026» desde «2026-10-28»; otra cosa, tal cual. */
+export const fechaLegible = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
 
 export interface Persona {
   id: number
@@ -60,18 +98,42 @@ export interface Persona {
   etiquetas?: string[]
   usuario_id?: number | null
   favorito?: boolean
+  /** Destacado de quien mira (2026-10-27): resalta dentro de su grupo sin subir a Favoritos ni moverse del orden. */
+  destacado?: boolean
+  // Registro de visitas y gremios (2026-10-22): de dónde es, su organización fuera del directorio y sus visitas.
+  lugar?: string
+  organizacion?: string
+  // Lugar por ubigeo (2026-10-27): los campos de verdad detrás de `lugar`, que el servidor deriva de ellos.
+  departamento?: string
+  provincia?: string
+  distrito?: string
+  centro_poblado?: string
+  direccion?: string
+  ubigeo?: string
+  // Ficha más fina (2026-10-23): nombres y apellidos aparte (`nombre` es el completo), otro celular y la formación.
+  nombres?: string
+  apellidos?: string
+  celular2?: string
+  formacion?: string
+  /** Las siglas de la organización aparte de su nombre (2026-10-27). */
+  organizacion_siglas?: string
+  /** El cargo en la organización, aparte del cargo en la institución (2026-10-27). */
+  organizacion_cargo?: string
+  visitas?: number
+  ultima_visita?: string
 }
 
 export const INST_VACIA: Institucion = {
   id: 0, nombre: '', siglas: '', tipo: 'otro', sector: '', nivel_gobierno: '',
-  parent_id: null, region: '', url_oficial: '', url_mesa_partes: '', email: '',
+  parent_id: null, region: '', departamento: '', provincia: '', distrito: '', centro_poblado: '', ubigeo: '', url_oficial: '', url_mesa_partes: '', email: '',
   telefono: '', direccion: '', ruc: '', activo: true, notas: '', origen: 'manual',
-  categoria: '', orden: 0, fuente: '', url_fuente: '', fecha_consulta: '', norma: '',
+  categoria: '', orden: 0, fuente: '', url_fuente: '', fecha_consulta: '', norma: '', horario: '', email_mesa_partes: '',
 }
 export const PERS_VACIA: Persona = {
   id: 0, nombre: '', cargo: '', tratamiento: '', institucion_id: null,
   email: '', email_alterno: '', telefono: '', celular: '', anexo: '',
-  oficina: '', area: '', activo: true, notas: '', origen: 'manual', etiquetas: [],
+  oficina: '', area: '', activo: true, notas: '', origen: 'manual', etiquetas: [], lugar: '', organizacion: '',
+  nombres: '', apellidos: '', celular2: '', formacion: '', organizacion_siglas: '', organizacion_cargo: '', departamento: '', provincia: '', distrito: '', centro_poblado: '', direccion: '', ubigeo: '',
 }
 
 /** Tipo de institución: el valor guardado (no cambia) y cómo se lee. */
@@ -106,7 +168,12 @@ export const NIVELES: Record<string, string> = { nacional: 'Nacional', regional:
  * y el formulario del documento los elige de esa lista. Se puede escribir
  * otro; `conDosPuntos` le añade los dos puntos al guardar.
  */
-export const TRATAMIENTOS = ['Señor:', 'Señora:', 'Señorita:', 'Señores:', 'Señoras:']
+export const TRATAMIENTOS = ['Señor:', 'Señora:', 'Señorita:', 'Señores:', 'Señoras:',
+  // Los mismos del oficio (`qillqasqa/tipos.py`, `_TRATAMIENTOS`, ampliados el 2026-10-26); con títulos (2026-10-27, Edison:
+  // «Mg., Doctor… van en el tratamiento, no en el nombre») y «Otro…» para escribir cualquiera.
+  'Doctor:', 'Doctora:', 'Ingeniero:', 'Ingeniera:', 'Licenciado:', 'Licenciada:', 'Magíster:', 'Abogado:', 'Abogada:',
+  'Profesor:', 'Profesora:', 'Arquitecto:', 'Arquitecta:', 'Economista:', 'Contador:', 'Contadora:', 'General:', 'Coronel:',
+  'Monseñor:', 'Padre:']
 export const conDosPuntos = (t: string) => {
   const v = t.trim().replace(/[.:;,]+$/, '')
   return v ? `${v}:` : ''
@@ -188,5 +255,69 @@ export function parecidas<T extends { id: number; nombre: string; siglas?: strin
     .slice(0, 4)
 }
 
+// Lo OBVIO de una institución por su nombre (2026-10-27): las siglas, el tipo y el nivel de gobierno se proponen al
+// escribir el nombre y se pueden corregir; nada se impone.
+const NEXOS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'el', 'en', 'para', 'por', 'al', 'a'])
+
+/** «Gobierno Regional de Ayacucho» → «GRA»; «Cámara de Diputados» → «CD»; «UGEL Huamanga» → «UGEL» (la sigla ya está
+ *  en el nombre). Vacío si el nombre no da para siglas (una sola palabra). */
+export function siglasPropuestas(nombre: string): string {
+  const palabras = nombre.trim().split(/\s+/).filter(Boolean)
+  const sigla = palabras.find((p) => /^[A-ZÁÉÍÓÚÑ]{2,6}$/.test(p))
+  if (sigla) return sigla
+  const utiles = palabras.filter((p) => !NEXOS.has(p.toLowerCase()) && /^[\p{L}]/u.test(p))
+  return utiles.length >= 2 ? utiles.map((p) => p[0].toUpperCase()).join('') : ''
+}
+
+const TIPOS_POR_NOMBRE: [RegExp, string][] = [
+  [/^municipalidad/, 'municipalidad'], [/^gobierno regional/, 'region'], [/^universidad/, 'universidad'],
+  [/^ministerio/, 'ministerio'], [/^(congreso|camara|senado|poder judicial|presidencia|tribunal constitucional)/, 'poder'],
+  [/^(superintendencia|organismo supervisor|organismo regulador|osinergmin|osiptel|sunass|ositran)/, 'regulador'],
+  [/^(defensoria|contraloria|jurado nacional|onpe|reniec|ministerio publico|fiscalia|banco central)/, 'autonomo'],
+  [/^(direccion|gerencia|subgerencia|departamento)/, 'direccion'], [/^(oficina|secretaria)/, 'oficina'],
+  [/^(unidad|ugel|area|division)/, 'unidad'], [/^programa/, 'programa'], [/^proyecto/, 'proyecto'],
+  [/^(empresa|electro|sedapal|petroperu|essalud)/, 'empresa'], [/^(organismo|instituto nacional|autoridad nacional|servicio nacional|agencia)/, 'organismo'],
+]
+/** El tipo que sugiere el nombre («Municipalidad Distrital de Ayna» → municipalidad), o vacío. */
+export function tipoPropuesto(nombre: string): string {
+  const n = normal(nombre)
+  return TIPOS_POR_NOMBRE.find(([re]) => re.test(n))?.[1] ?? ''
+}
+
+/** El nivel de gobierno que va con el tipo, o vacío si no es obvio (una universidad o una empresa pueden ser de cualquiera). */
+export const nivelPorTipo = (tipo: string): string =>
+  ({ municipalidad: 'local', region: 'regional', ministerio: 'nacional', poder: 'nacional', autonomo: 'nacional', organismo: 'nacional', regulador: 'nacional' } as Record<string, string>)[tipo] ?? ''
+
 export const iniciales = (n: string) =>
   n.split(/\s+/).filter((p) => p.length > 2 || /^[A-ZÁÉÍÓÚ]/.test(p)).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || '·'
+
+/**
+ * La institución que nombra un texto libre (la «Institución o entidad del destinatario» de un documento; 2026-10-28):
+ * el nombre o las siglas exactos (sin tildes ni mayúsculas) y, si no, el nombre más largo que el texto contiene
+ * («Ministerio de Educación - MINEDU»). Las activas antes que las inactivas; sin coincidencia, null.
+ */
+export function institucionPorNombre<T extends { nombre: string; siglas?: string; activo: boolean }>(texto: string, lista: readonly T[]): T | null {
+  const t = normal(texto)
+  if (!t) return null
+  const activasPrimero = [...lista].sort((a, b) => Number(b.activo) - Number(a.activo))
+  const exacta = activasPrimero.find((i) => normal(i.nombre) === t || (i.siglas && normal(i.siglas) === t))
+  if (exacta) return exacta
+  const contenidas = activasPrimero.filter((i) => {
+    const n = normal(i.nombre)
+    return n.length >= 8 && ` ${t} `.includes(` ${n} `)
+  })
+  return contenidas.sort((a, b) => Number(b.activo) - Number(a.activo) || normal(b.nombre).length - normal(a.nombre).length)[0] ?? null
+}
+
+/** La entidad de una dependencia (su raíz en el directorio): de ella sale el organigrama. */
+export function entidadDe<T extends { id: number; parent_id: number | null }>(inst: T, porId: ReadonlyMap<number, T>): T {
+  let actual = inst
+  const vistos = new Set<number>([inst.id])
+  while (actual.parent_id !== null) {
+    const padre = porId.get(actual.parent_id)
+    if (!padre || vistos.has(padre.id)) break
+    vistos.add(padre.id)
+    actual = padre
+  }
+  return actual
+}

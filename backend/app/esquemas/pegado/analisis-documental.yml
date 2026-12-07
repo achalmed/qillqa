@@ -1,0 +1,230 @@
+# backend/app/esquemas/pegado/analisis-documental.yml — contrato de pegado: análisis documental especializado
+# Contrato de pegado: el SEGUNDO NIVEL de la IA de la Mesa de Partes (2026-11-07, Edison: «un motor de análisis documental
+# especializado, capaz de adaptar sus instrucciones al tipo de documento y al contexto de la ficha»; y esa noche: «no
+# quiero un único prompt universal: una colección organizada de prompts especializados»). Lo producen los prompts de la
+# familia prompts/06 legislativo/analisis/ (uno por PERFIL, cada uno con su finalidad; `variantes:` abajo) y el motor
+# prompt_26_analisis_documental, que elige el perfil cuando no se sabe cuál cabe. Los perfiles viven en
+# punku/punku/tipologia.yml (qué establece cada uno y qué necesita del contexto) y entran al catálogo de prompts de
+# Qillqa por «recibidos.v1».prompts(). Lo lee Punku (POST /api/entradas/{id}/analisis/leer) y lo guarda como ANÁLISIS del
+# recibido; lo que propone para la ficha del caso se aplica solo cuando una persona lo acepta, fila por fila (POST
+# /api/entradas/analisis/{id}/aplicar). Un documento admite varios análisis con perfiles distintos; cada uno se conserva.
+# Separa lo EXTRAÍDO del documento (con su página o cita), lo que ya estaba REGISTRADO, lo NUEVO, lo que se propone
+# ACTUALIZAR (con su certeza), las ACCIONES, lo que queda POR VERIFICAR y las CONCLUSIONES de la IA (que son suyas).
+tipo: analisis-documental
+version: 1
+titulo: Análisis documental especializado
+modulo: entradas
+prompt: "prompts/06 legislativo/prompt_26_analisis_documental.md"
+variantes:
+  general: "prompts/06 legislativo/analisis/prompt_18_correspondencia_general.md"
+  inversion_publica: "prompts/06 legislativo/analisis/prompt_01_proyecto_de_inversion.md"
+  expediente_tecnico: "prompts/06 legislativo/analisis/prompt_02_expediente_tecnico.md"
+  obra_publica: "prompts/06 legislativo/analisis/prompt_03_ejecucion_de_obra.md"
+  ejecucion_presupuestal: "prompts/06 legislativo/analisis/prompt_04_ejecucion_presupuestal.md"
+  presupuestal: "prompts/06 legislativo/analisis/prompt_05_demanda_presupuestal.md"
+  legislativo: "prompts/06 legislativo/analisis/prompt_06_opinion_o_pedido_legislativo.md"
+  respuesta_pedido: "prompts/06 legislativo/analisis/prompt_07_respuesta_a_pedido.md"
+  pedido_informacion: "prompts/06 legislativo/analisis/prompt_08_pedido_de_informacion.md"
+  informe: "prompts/06 legislativo/analisis/prompt_09_informe_tecnico_o_institucional.md"
+  informe_control: "prompts/06 legislativo/analisis/prompt_10_informe_de_control.md"
+  gestion_institucional: "prompts/06 legislativo/analisis/prompt_11_gestion_institucional.md"
+  servicios_publicos: "prompts/06 legislativo/analisis/prompt_12_servicios_publicos_y_sectores.md"
+  fiscalizacion: "prompts/06 legislativo/analisis/prompt_13_denuncia_o_fiscalizacion.md"
+  cumplimiento_recomendaciones: "prompts/06 legislativo/analisis/prompt_14_cumplimiento_de_recomendaciones.md"
+  representacion: "prompts/06 legislativo/analisis/prompt_15_actividad_de_representacion.md"
+  solicitud_ciudadana: "prompts/06 legislativo/analisis/prompt_16_solicitud_ciudadana.md"
+  problemas_territoriales: "prompts/06 legislativo/analisis/prompt_17_problemas_territoriales.md"
+  invitacion: "prompts/06 legislativo/analisis/prompt_19_invitacion_o_citacion.md"
+  compromisos: "prompts/06 legislativo/analisis/prompt_20_acta_y_compromisos.md"
+  contratacion_publica: "prompts/06 legislativo/analisis/prompt_21_contratacion_publica.md"
+  emergencia: "prompts/06 legislativo/analisis/prompt_22_emergencia_y_riesgo.md"
+  datos_tablas: "prompts/06 legislativo/analisis/prompt_23_tablas_y_cifras.md"
+  paquete_documental: "prompts/06 legislativo/analisis/prompt_24_paquete_documental.md"
+  seguimiento_caso: "prompts/06 legislativo/analisis/prompt_25_seguimiento_de_caso.md"
+  caso_juridico: "prompts/06 legislativo/analisis/prompt_26_documento_judicial.md"
+  # Los perfiles de los tipos de caso de 2026-11-14 (punku/tipologia.yml; docs/plataforma/propuesta-tipos-de-caso.md).
+  conflicto_social: "prompts/06 legislativo/analisis/prompt_27_conflicto_social.md"
+  demanda_laboral: "prompts/06 legislativo/analisis/prompt_28_demanda_laboral.md"
+  demarcacion_territorial: "prompts/06 legislativo/analisis/prompt_29_demarcacion_territorial.md"
+  derechos_humanos: "prompts/06 legislativo/analisis/prompt_30_derechos_humanos.md"
+  implementacion_normativa: "prompts/06 legislativo/analisis/prompt_31_implementacion_normativa.md"
+campos:
+  perfil:
+    etiqueta: Perfil del análisis
+    tipo: opcion
+    valores: [general, inversion_publica, expediente_tecnico, obra_publica, ejecucion_presupuestal, presupuestal, legislativo, respuesta_pedido, pedido_informacion, informe, informe_control, gestion_institucional, servicios_publicos, fiscalizacion, cumplimiento_recomendaciones, representacion, solicitud_ciudadana, problemas_territoriales, invitacion, compromisos, contratacion_publica, emergencia, datos_tablas, paquete_documental, seguimiento_caso, caso_juridico, conflicto_social, demanda_laboral, demarcacion_territorial, derechos_humanos, implementacion_normativa]
+    sinonimos: {general: [comunicación, correspondencia, correspondencia general (oficio, carta, comunicación), general, oficio], inversion_publica: [cui, inversión pública, proyecto de inversión, proyecto de inversión pública (cui)], expediente_tecnico: [estudio definitivo, expediente técnico, expediente técnico o estudio de un proyecto], obra_publica: [ejecución de obra, ejecución de obra (avance, retrasos, paralización, liquidación), liquidación, obra, paralización], ejecucion_presupuestal: [devengado, ejecución presupuestal, ejecución presupuestal (pia, pim, certificado, devengado), pim], presupuestal: [asignación presupuestal, demanda o gestión presupuestal (asignación, priorización, transferencia), demanda presupuestal, presupuestario, presupuesto, priorización], legislativo: [análisis legislativo, legislación, opinión legislativa, opinión o pedido sobre un proyecto de ley, proyecto de ley], respuesta_pedido: [pedido de información, respuesta a pedido, respuesta a un pedido de información, respuesta institucional], pedido_informacion: [pedido de información (recibido o por formular), pedido recibido, solicitud de información], informe: [informe institucional, informe técnico, informe técnico o institucional], informe_control: [auditoría, control, informe de supervisión, control o auditoría, supervisión], gestion_institucional: [gestión administrativa, gestión institucional (procedimientos, instrumentos, metas), gestión pública, instrumentos de gestión], servicios_publicos: [educación, salud, saneamiento, sector, servicio público, servicios públicos y sectores (educación, salud, agua, vías)], fiscalizacion: [denuncia, denuncia o caso de fiscalización, fiscalización], cumplimiento_recomendaciones: [compromisos institucionales, cumplimiento, cumplimiento de recomendaciones y compromisos institucionales, recomendaciones], representacion: [actividad de la semana de representación, representación, semana de representación], solicitud_ciudadana: [intervención, pedido ciudadano, solicitud, solicitud ciudadana o pedido de intervención], problemas_territoriales: [brechas, problemas territoriales, problemas y brechas de un territorio, territorio], invitacion: [agenda, citación, invitación, invitación, citación o agenda], compromisos: [acta, acta, reunión o compromisos, acuerdos, reunión], contratacion_publica: [contratación, contratación pública (proceso, contrato, ejecución contractual), contrato, proceso de selección], emergencia: [desastre, emergencia, emergencia, desastre o riesgo, riesgo], datos_tablas: [cifras, datos, indicadores, tablas, tablas, cifras e indicadores de un documento], paquete_documental: [anexos, archivos del envío, paquete, paquete de archivos de un envío (principal, anexos, versiones)], seguimiento_caso: [estado de un caso (documentos, respuestas, pendientes), estado del caso, pendientes, seguimiento], caso_juridico: [documento judicial o procesal (expedientes, informes de procuraduría, sentencias), expediente judicial, judicial, procesal, procuraduría], conflicto_social: [conflicto, conflicto social, conflicto social o socioambiental, conflicto socioambiental], demanda_laboral: [demanda gremial, demanda laboral, demanda laboral, gremial o previsional, gremio, laboral, previsional, sindicato], demarcacion_territorial: [creación de distrito, demarcación, demarcación territorial, demarcación territorial (creación de distritos, límites), límites], derechos_humanos: [derechos humanos, derechos humanos, víctimas y reparaciones, reparaciones, víctimas], implementacion_normativa: [implementación de una ley, implementación o reglamentación de una ley, reglamentación, reglamento de una ley]}
+    obligatorio: true
+    destino: perfil
+  documento:
+    etiqueta: Documento analizado
+    tipo: texto
+    obligatorio: true
+    destino: documento
+    ayuda: tipo y número del documento que se analizó, literal
+  tipo_documental:
+    etiqueta: Tipo documental
+    tipo: texto
+    destino: tipo_documental
+    ayuda: una clave de la tipología que trae el contexto (expediente_tecnico, presupuestal, solicitud_legislativa…)
+  naturaleza:
+    etiqueta: Qué hace el documento
+    tipo: opcion
+    valores: [informa, solicita, propone, recomienda, decide, responde, convoca]
+    sinonimos: {informa: [comunica, da cuenta, remite información], solicita: [pide, requiere, pedido], propone: [propuesta, plantea], recomienda: [sugiere, recomendación], decide: [resuelve, aprueba, dispone, decisión formal, archiva], responde: [contesta, absuelve], convoca: [invita, cita]}
+    destino: naturaleza
+    ayuda: "solicita, propone y recomienda NO son una decisión: solo `decide` cambia una situación oficial, y solo si quien firma tiene la competencia"
+  caso_tipo:
+    etiqueta: Tipo de caso
+    tipo: opcion
+    # Los tipos de caso de punku/punku/tipologia.yml (`casos:`; 2026-11-14 suma diez).
+    valores: [proyecto_inversion, proyecto_ley, articulo_presupuesto, pedido_informacion, actividad_representacion, solicitud_ciudadana, fiscalizacion, control_politico, iniciativa_legislativa, implementacion_norma, demanda_laboral, servicio_publico, emergencia, conflicto_social, demarcacion_territorial, derechos_humanos, financiamiento, general, ninguno]
+    sinonimos: {proyecto_inversion: [proyecto de inversión, cui, obra], proyecto_ley: [proyecto de ley], articulo_presupuesto: [artículo para el presupuesto, articulado presupuestal], pedido_informacion: [pedido de información], actividad_representacion: [semana de representación, actividad], solicitud_ciudadana: [solicitud ciudadana, gestión ante una entidad, intercesión], fiscalizacion: [fiscalización, denuncia, fiscalización o denuncia], control_politico: [control político, interpelación, censura, comisión investigadora], iniciativa_legislativa: [iniciativa, pedido de ley, pedido de moción, moción, pedido de ley o moción (sin número)], implementacion_norma: [ley en implementación, implementación de una ley, reglamentación], demanda_laboral: [demanda laboral, demanda gremial, demanda laboral o gremial], servicio_publico: [servicio público, programa social], emergencia: [emergencia o desastre, desastre], conflicto_social: [conflicto social, conflicto], demarcacion_territorial: [demarcación territorial, demarcación], derechos_humanos: [derechos humanos, derechos humanos y reparaciones, reparaciones], financiamiento: [financiamiento, financiamiento sin proyecto registrado, transferencia]}
+    destino: caso_tipo
+  caso_clave:
+    etiqueta: Clave del caso
+    tipo: texto
+    destino: caso_clave
+    ayuda: el CUI (siete dígitos), el número del proyecto de ley (1234/2025) o el oficio del pedido; null si no tiene
+  resumen:
+    etiqueta: Resumen del análisis
+    tipo: texto_largo
+    destino: resumen
+    ayuda: "cinco líneas como mucho: qué es, qué dice de nuevo y qué toca hacer"
+  extraido:
+    etiqueta: Datos extraídos del documento
+    tipo: lista_bloques
+    esquema: dato
+    destino: extraido
+    ayuda: cada dato con su página o su cita literal; solo lo que CONSTA en el documento
+  ya_registrado:
+    etiqueta: Lo que ya estaba registrado
+    tipo: lista
+    destino: ya_registrado
+  nuevo:
+    etiqueta: Lo nuevo que aporta
+    tipo: lista
+    destino: nuevo
+  actualizar:
+    etiqueta: Actualizaciones propuestas para la ficha
+    tipo: lista_bloques
+    esquema: actualizacion
+    destino: actualizar
+    ayuda: "`campo` es una clave de los campos del caso que trae el contexto (o titulo, entidad, departamento, provincia, distrito, resumen); `certeza`: consta (lo dice el documento) o inferido (lo concluye la IA)"
+  acciones:
+    etiqueta: Acciones y compromisos
+    tipo: lista_bloques
+    esquema: accion
+    destino: acciones
+  identificadores:
+    etiqueta: Códigos del documento
+    tipo: lista_bloques
+    esquema: identificador
+    destino: identificadores
+  por_verificar:
+    etiqueta: Por verificar
+    tipo: lista
+    destino: por_verificar
+    ayuda: lo que no consta o se contradice y hay que confirmar con otra fuente
+  conclusiones:
+    etiqueta: Conclusiones de la IA
+    tipo: lista
+    destino: conclusiones
+    ayuda: lo que la IA concluye (no consta como tal en el documento); se muestra como suyo
+  texto_para_ficha:
+    etiqueta: Texto para la ficha
+    tipo: texto_largo
+    destino: texto_para_ficha
+    ayuda: un párrafo sobrio, sin adjetivos, para pegar en la ficha del caso
+  oficio_propuesto:
+    etiqueta: Oficio que corresponde
+    tipo: bloque
+    esquema: oficio
+    destino: oficio_propuesto
+    ayuda: si el análisis concluye que el despacho debe oficiar (pedir, reiterar, priorizar, responder); si no, null
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: observaciones
+bloques:
+  dato:
+    dato:
+      etiqueta: Dato
+      tipo: texto
+      obligatorio: true
+    valor:
+      etiqueta: Valor
+      tipo: texto
+      ayuda: "lo que consta, literal; null si el perfil pide el dato y el documento no lo trae (la fila dice que se buscó)"
+    pagina:
+      etiqueta: Página
+      tipo: texto
+    cita:
+      etiqueta: Cita literal
+      tipo: texto
+  actualizacion:
+    campo:
+      etiqueta: Campo
+      tipo: texto
+      obligatorio: true
+    valor:
+      etiqueta: Valor propuesto
+      tipo: texto
+      obligatorio: true
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      ayuda: página, cita o documento del contexto que lo dice
+    certeza:
+      etiqueta: Certeza
+      tipo: opcion
+      valores: [consta, inferido]
+      sinonimos: {consta: [consta en el documento, literal, seguro], inferido: [inferida, deducido, estimado, probable]}
+  accion:
+    tipo:
+      etiqueta: Tipo
+      tipo: opcion
+      valores: [accion, compromiso, pedido, verificacion, solicitud_modificacion, solicitud_archivo, solicitud_continuidad, observacion, reiterar, oficiar]
+      sinonimos: {accion: [acción, tarea, acción de la entidad], compromiso: [acuerdo, se compromete], pedido: [pide, solicita a la entidad], verificacion: [verificar, comprobar], solicitud_modificacion: [modificar, modificación], solicitud_archivo: [archivar, archivo], solicitud_continuidad: [continuar, continuidad], reiterar: [reiteración, reiterar el pedido], oficiar: [oficio, emitir oficio, redactar oficio]}
+      obligatorio: true
+    descripcion:
+      etiqueta: Descripción
+      tipo: texto
+      obligatorio: true
+    quien:
+      etiqueta: Quién
+      tipo: texto
+    plazo:
+      etiqueta: Plazo
+      tipo: fecha
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+  identificador:
+    tipo:
+      etiqueta: Tipo
+      tipo: texto
+      obligatorio: true
+    valor:
+      etiqueta: Valor
+      tipo: texto
+      obligatorio: true
+  oficio:
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+    destinatario:
+      etiqueta: Destinatario
+      tipo: texto
+    cargo:
+      etiqueta: Cargo
+      tipo: texto
+    entidad:
+      etiqueta: Entidad
+      tipo: texto
+    referencia:
+      etiqueta: Referencia
+      tipo: texto
+    parrafos:
+      etiqueta: Párrafos
+      tipo: lista

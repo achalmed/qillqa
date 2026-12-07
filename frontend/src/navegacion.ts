@@ -1,3 +1,4 @@
+import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined'
 /**
  * NAVEGACIÓN — el mapa de módulos del sistema y las opciones de cada uno
  * (Edison 2026-10-01: «la barra superior debe ser contextual: al entrar a un
@@ -12,8 +13,10 @@
  * otra pestaña y llegar a ella desde un aviso.
  */
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
+import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined'
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined'
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined'
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import CropOutlinedIcon from '@mui/icons-material/CropOutlined'
 import CakeOutlinedIcon from '@mui/icons-material/CakeOutlined'
 import type { SvgIconComponent } from '@mui/icons-material'
@@ -24,12 +27,17 @@ import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlin
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined'
+import SpellcheckOutlinedIcon from '@mui/icons-material/SpellcheckOutlined'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import LanOutlinedIcon from '@mui/icons-material/LanOutlined'
+import WallpaperOutlinedIcon from '@mui/icons-material/WallpaperOutlined'
+import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
+import HandymanOutlinedIcon from '@mui/icons-material/HandymanOutlined'
 import SpaceDashboardOutlinedIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
 import NewspaperOutlinedIcon from '@mui/icons-material/NewspaperOutlined'
 import DashboardCustomizeOutlinedIcon from '@mui/icons-material/DashboardCustomizeOutlined'
 import MovieFilterOutlinedIcon from '@mui/icons-material/MovieFilterOutlined'
@@ -44,12 +52,19 @@ import { RENDICION } from '@qillqa/yupay/modulo'
 import { MINKA } from '@qillqa/minka/modulo'
 import { RIMAY } from '@qillqa/rimay/modulo'
 import { PUNKU } from '@qillqa/punku/modulo'
-import { DOCUMENTOS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/modulo'
+import { DOCUMENTOS, HOJAS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/modulo'
 import { QHAWANA } from '@qillqa/qhawana/modulo'
 import { WAYRA } from '@qillqa/wayra/modulo'
+import { RAPHI } from '@qillqa/raphi/modulo'
+import { YACHAY } from '@qillqa/yachay/modulo'
 import { moduloActivo } from './modulos'
+import type { PantallaConSeccion } from './seccion'
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
+import { veEspacioPersonal } from './contextoEmisor.ts'
 
-export type IdModulo = 'inicio' | 'documentos' | 'recibidos' | 'proyectos' | 'representacion' | 'rendicion' | 'fototeca' | 'prensa' | 'mapa' | 'observatorio' | 'obs' | 'directorio' | 'contrasenas' | 'admin' | 'tareas' | 'chat' | 'cuenta'
+export type IdModulo = 'inicio' | 'documentos' | 'hojas' | 'recibidos' | 'proyectos' | 'representacion' | 'rendicion' | 'fototeca' | 'prensa' | 'mapa' | 'observatorio' | 'obs' | 'raphi' | 'inteligencia' | 'directorio' | 'contrasenas' | 'admin' | 'tareas' | 'chat' | 'drive' | 'cuenta'
 
 export interface Opcion {
   etiqueta: string
@@ -61,6 +76,13 @@ export interface Opcion {
   /** Una acción (crear, incorporar) se pinta distinto de un lugar. */
   accion?: boolean
   soloAdmin?: boolean
+  /** Solo para el dueño del generador de prompts (2026-11-16; el servidor lo dice al entrar: `generador_prompts`). */
+  soloDuenoPrompts?: boolean
+  /** Solo para el dueño del espacio personal (2026-11-18; el servidor lo dice: `/api/personal/visible`). */
+  soloDuenoPersonal?: boolean
+  /** Otras rutas (sin consulta) que son esta misma sección: la pestaña queda marcada también en ellas (Tiqsi
+   *  `OpcionMenu.tambien`; admiten patrón, «:x» y «/*», seccion.ts). */
+  tambien?: string[]
 }
 
 export interface Modulo {
@@ -75,8 +97,13 @@ export interface Modulo {
   soloAdmin?: boolean
   /** Solo estos roles lo ven (sin la lista, todos). */
   roles?: string[]
+  /** Solo para el dueño de su archivo personal (2026-11-28, el Drive; lo dice `/api/personal/visible`). */
+  soloDuenoPersonal?: boolean
   /** No es un módulo sino un sitio de la cuenta (Mi perfil): no sale en el menú ni en Inicio. */
   oculto?: boolean
+  /** Sus otras pantallas con la sección a la que pertenecen (las fichas; Tiqsi `ModuloWeb.pantallas[].seccion`): la
+   *  pestaña que queda marcada al abrirlas sin venir de otra sección (seccion.ts). */
+  pantallas?: PantallaConSeccion[]
 }
 
 /** Un módulo aislado entra al menú por su manifiesto web (Tiqsi): lo que declara él, con los tipos de Qillqa. */
@@ -88,9 +115,25 @@ const desdeManifiesto = (m: ModuloWeb): Modulo => ({
   icono: m.icono as SvgIconComponent,
   descripcion: m.descripcion ?? '',
   opciones: (m.opciones ?? []) as Opcion[],
+  // `seccion` se lee suelto: llega con Tiqsi 2026-11-15 y antes no existe en el tipo (el orden de publicación no importa).
+  pantallas: (m.pantallas ?? []).map((p) => ({ ruta: p.ruta, seccion: (p as { seccion?: string }).seccion })),
   ...(m.roles ? { roles: m.roles } : {}),
   ...(m.soloAdmin ? { soloAdmin: true } : {}),
 })
+
+/** Las secciones del Taller (T3, 2026-11-29). Cada una dice qué pregunta responde; `tambien` lista las demás rutas
+ *  que la marcan activa, de modo que nada de lo que ofrecían los tres módulos deja de ofrecerse. La quinta sección,
+ *  «Resultados» (lo entregado, el trámite, las observaciones), llega con T4: todavía no tiene pantalla. */
+const SECCIONES_TALLER: Opcion[] = [
+  // UNA sola entrada (2026-11-29, tercera vuelta; Edison: «no quiero que el flujo esté dentro de una sección, sino que
+  // sea el módulo»). El Taller abre su tablero y el camino del trabajo; todo lo demás de los tres módulos sigue montado
+  // y se llega desde el camino, como herramienta de su paso. Sus direcciones van en `tambien` para que cualquiera de
+  // esas pantallas se muestre bajo el Taller, sin pestañas que elegir.
+  { etiqueta: 'Taller', ruta: '/inteligencia/taller', icono: HandymanOutlinedIcon, ayuda: 'El camino de cada trabajo, de principio a fin: en qué va, qué falta y con qué se hace',
+    tambien: ['/inteligencia', '/inteligencia/*', '/proyectos', '/proyectos/:id', '/proyectos/:id/*', '/observatorio'] },
+  { etiqueta: 'Nuevo proyecto de ley', ruta: '/proyectos?nuevo=1', icono: AddOutlinedIcon, accion: true, ayuda: 'Crear un proyecto de ley con sus fases y partes' },
+  { etiqueta: 'Gestión de datos', ruta: '/observatorio?vista=gestion', icono: StorageOutlinedIcon, soloAdmin: true, accion: true, ayuda: 'Adquirir, procesar, versionar y revisar los datos: fuentes, catálogo, fases, paquetes y calidad' },
+]
 
 export const MODULOS: Modulo[] = [
   {
@@ -100,19 +143,51 @@ export const MODULOS: Modulo[] = [
     ruta: '/',
     icono: HomeOutlinedIcon,
     descripcion: 'El menú principal: todos los módulos y lo que le toca hoy.',
-    opciones: [],
+    opciones: [
+      // El generador de prompts (2026-11-07): el catálogo de todos los prompts de la entidad, por categoría; se copia y se usa con la IA externa.
+      // Desde el 2026-11-16, solo para su dueño (Edison: «esta sección debe ser visible solo para mí»); los prompts siguen
+      // abiertos en los demás módulos.
+      { etiqueta: 'Generador de prompts', ruta: '/prompts', icono: AutoFixHighOutlinedIcon, ayuda: 'Los prompts de recepción, de la Mesa de Partes y de Yachay', soloDuenoPrompts: true },
+      // El motor de consolidados (2026-11-08): tablas, gráficos, indicadores e informes de lo que los módulos sistematizaron; predefinidos y guardados.
+      { etiqueta: 'Consolidados', ruta: '/consolidados', icono: TableChartOutlinedIcon, ayuda: 'Tablas, gráficos e informes de lo registrado, para filtrar, guardar y exportar' },
+    ],
   },
   // Gestión documental, Proyectos de ley y la Semana entran por su manifiesto (Qillqasqa, fase 10.2b Q6b-3):
   // @qillqa/qillqasqa/modulo (en su repositorio desde el 2026-10-22).
   desdeManifiesto(DOCUMENTOS),
+  // Las hojas (2026-11-19, Qillqasqa): escribir libre en modo Word con el papel de la entidad, sin trámite; al lado de
+  // Gestión documental porque comparten el papel, pero aparte de su bandeja.
+  desdeManifiesto(HOJAS),
   // La Mesa de Partes entra por su manifiesto (Punku, fase 10.2b P4): componentes/entradas/modulo.ts.
   desdeManifiesto(PUNKU),
   // Tareas y Agenda entra por su manifiesto (Minka, su repositorio desde el 2026-10-22: @qillqa/minka/modulo).
   desdeManifiesto(MINKA),
   // El chat entra por su manifiesto (Rimay, fase 10.2b R4): componentes/chat/modulo.ts.
   desdeManifiesto(RIMAY),
-  desdeManifiesto(PROYECTOS),
+  // Sus páginas siguen montadas; al menú se entra por el Taller (T3, 2026-11-29).
+  { ...desdeManifiesto(PROYECTOS), oculto: true },
   desdeManifiesto(REPRESENTACION),
+  // EL TALLER (T3 del Taller, 2026-11-29; docs/plataforma/propuesta-taller-de-produccion.md): una sola entrada que
+  // reúne lo que antes eran tres módulos sueltos con diecisiete secciones superpuestas (Yachay, el Observatorio y
+  // Proyectos de ley). Edison, 2026-11-28: «soy muy visual; cuando veo que no hay un flujo que seguir no sé de dónde
+  // comenzar». Cada sección responde una pregunta que ninguna otra responde.
+  //
+  // El menú lo arma AQUÍ el anfitrión, no el manifiesto de un módulo: solo Qillqa conoce a los tres. Ninguna ruta
+  // cambia (los enlaces de los avisos, del chat y de Telegram siguen abriendo lo mismo) y los otros dos módulos
+  // siguen montados con sus páginas: quedan `oculto` (fuera del menú), no retirados.
+  // El id y las rutas siguen siendo los de Yachay (`inteligencia`): ningún enlace viejo se rompe. Va como bloque
+  // literal y no como función porque la foto de la línea base lee este archivo como texto y reconoce las llamadas al
+  // manifiesto de cada módulo: así sigue comprobando que el módulo ofrece todo lo que ofrecía. Y por eso mismo, ningún
+  // comentario de aquí puede nombrar esa llamada con un nombre inventado: el lector lo buscaría y no lo hallaría.
+  {
+    ...desdeManifiesto(YACHAY),
+    nombre: 'Taller',
+    corto: 'Taller',
+    // El módulo abre su tablero, no la portada de Yachay: el flujo es lo primero que se ve.
+    ruta: '/inteligencia/taller',
+    descripcion: 'Todo lo que se produce y lo que se consulta para producirlo: el camino de cada trabajo, de principio a fin.',
+    opciones: SECCIONES_TALLER,
+  },
   // Rendición de cuentas entra por su manifiesto (Yupay, su repositorio desde el 2026-10-22: @qillqa/yupay/modulo).
   desdeManifiesto(RENDICION),
   // La Mediateca entra por su manifiesto (fase 10.2b, Tiqsi web): nombre, ruta, icono y opciones los declara ella
@@ -127,7 +202,7 @@ export const MODULOS: Modulo[] = [
     corto: 'Prensa',
     ruta: '/prensa',
     icono: NewspaperOutlinedIcon,
-    descripcion: 'Noticias y notas de prensa registradas, y el estudio de piezas, fotos y videos con la identidad de la entidad.',
+    descripcion: 'Notas de prensa registradas y el estudio de piezas, fotos y videos de la entidad.',
     opciones: [
       // Piezas de prensa (2026-10-12, fase 9.4): noticias procesadas con el prompt, notas y comunicados, con estado y responsable.
       { etiqueta: 'Piezas', ruta: '/prensa?ver=piezas', icono: NewspaperOutlinedIcon, ayuda: 'Noticias y notas registradas: estado, responsable y acción sugerida' },
@@ -138,6 +213,8 @@ export const MODULOS: Modulo[] = [
       { etiqueta: 'Formatos y marcos', ruta: '/prensa?vista=media', icono: CropOutlinedIcon, ayuda: 'Encuadre rápido, marcos y rótulos para redes' },
       // Lo exportado vive solo en la Mediateca (2026-10-20): se ve en su panel «Prensa», no en una pantalla aparte.
       { etiqueta: 'En la Mediateca', ruta: '/fototeca?prensa=todo', icono: PhotoLibraryOutlinedIcon, ayuda: 'Posts, historias, portadas y videos exportados del estudio' },
+      // Recientes (2026-11-21, Edison: «quiero una sección de recientes aquí»): lo último de los tres editores, para seguir.
+      { etiqueta: 'Recientes', ruta: '/prensa?ver=recientes', icono: HistoryOutlinedIcon, ayuda: 'Lo último trabajado en piezas, fotos y videos: un toque lo abre' },
     ],
   },
   {
@@ -148,13 +225,18 @@ export const MODULOS: Modulo[] = [
     corto: 'Mapa',
     ruta: '/mapa',
     icono: HubOutlinedIcon,
-    descripcion: 'Cómo se conectan documentos, proyectos, semanas, personas e instituciones: buscar, enfocar y navegar.',
+    descripcion: 'Cómo se conectan documentos, proyectos, personas e instituciones.',
     opciones: [],
   },
   // El Observatorio entra por su manifiesto (Qhawana, su repositorio desde el 2026-10-22: @qillqa/qhawana/modulo).
-  desdeManifiesto(QHAWANA),
+  // Desde T3 (2026-11-29) no es una entrada del menú de trabajo: sus vistas viven en el Taller, partidas por su
+  // pregunta (el catálogo de variables responde «¿qué hay?» y las vistas analíticas «¿qué significa?»). Su página
+  // sigue en pie con su dirección de siempre, que es como se comparte hacia fuera.
+  { ...desdeManifiesto(QHAWANA), oculto: true },
   // El kit de transmisiones entra por su manifiesto (Wayra, su repositorio: @qillqa/wayra/modulo). En E5, bajo Prensa.
   desdeManifiesto(WAYRA),
+  // PDF, ofimática y conversión entran por su manifiesto (Raphi R6, 2026-10-27: @qillqa/raphi/modulo).
+  desdeManifiesto(RAPHI),
   {
     id: 'directorio',
     nombre: 'Directorio institucional',
@@ -184,7 +266,7 @@ export const MODULOS: Modulo[] = [
     roles: ['administrador', 'secretaria', 'asesor', 'diputado', 'prensa'],
     opciones: [
       { etiqueta: 'Todas las cuentas', ruta: '/contrasenas', icono: KeyOutlinedIcon },
-      { etiqueta: 'Agregar cuenta', ruta: '/contrasenas?nueva=1', icono: AddOutlinedIcon, accion: true, soloAdmin: true },
+      { etiqueta: 'Agregar cuenta', ruta: '/contrasenas?nueva=1', icono: AddOutlinedIcon, accion: true },
       { etiqueta: 'Importar (Google, KeePassXC)', ruta: '/contrasenas?importar=1', icono: UploadFileOutlinedIcon, soloAdmin: true },
     ],
   },
@@ -198,14 +280,38 @@ export const MODULOS: Modulo[] = [
     soloAdmin: true,
     // Secciones (2026-10-18, Edison: «más ordenada y completa»): `?seccion=` en PanelAdmin.tsx.
     opciones: [
-      { etiqueta: 'Resumen', ruta: '/admin', icono: SpaceDashboardOutlinedIcon, ayuda: 'Lo pendiente y el estado del sistema' },
+      { etiqueta: 'Centro de control', ruta: '/admin', icono: SpaceDashboardOutlinedIcon, ayuda: 'Salud del sistema, lo que pide atención, módulos y actividad' },
+      { etiqueta: 'Entorno de prueba', ruta: '/admin?seccion=prueba', icono: TerminalOutlinedIcon, ayuda: 'Acceso, arranque automático y comandos para la terminal' },
       { etiqueta: 'Cuentas', ruta: '/admin?seccion=cuentas', icono: ManageAccountsOutlinedIcon, ayuda: 'Usuarios, contraseñas y datos al primer ingreso' },
       { etiqueta: 'Módulos', ruta: '/admin?seccion=modulos', icono: ToggleOnOutlinedIcon, ayuda: 'Encender y apagar módulos; la mesa de partes virtual' },
-      { etiqueta: 'Avisos', ruta: '/admin?seccion=avisos', icono: CampaignOutlinedIcon, ayuda: 'Un aviso en la pantalla de todos' },
+      { etiqueta: 'Aviso a todos', ruta: '/admin?seccion=avisos', icono: CampaignOutlinedIcon, ayuda: 'Un mensaje en la pantalla de todos' },
       { etiqueta: 'Reglas', ruta: '/admin?seccion=reglas', icono: BoltOutlinedIcon, ayuda: 'Lo que el sistema hace solo y las copias sugeridas' },
+      { etiqueta: 'Diccionario', ruta: '/admin?seccion=diccionario', icono: SpellcheckOutlinedIcon, ayuda: 'Las palabras que el corrector acepta, y los diccionarios de los programas de la computadora' },
+      { etiqueta: 'Emisores', ruta: '/admin?seccion=emisores', icono: ApartmentOutlinedIcon, ayuda: 'Quién emite los documentos: el despacho, la bancada y otras organizaciones' },
       { etiqueta: 'Integraciones', ruta: '/admin?seccion=integraciones', icono: ExtensionOutlinedIcon, ayuda: 'Trámite documentario del Congreso y OpenProject' },
+      { etiqueta: 'Bot de Telegram', ruta: '/admin?seccion=bot', icono: SmartToyOutlinedIcon, ayuda: 'Estado, avisos, horarios, permisos y temas del bot' },
       { etiqueta: 'Uso', ruta: '/admin?seccion=uso', icono: InsightsOutlinedIcon, ayuda: 'Módulos más usados, aparatos, errores y el estado real de cada cuenta' },
+      { etiqueta: 'Datos y almacenamiento', ruta: '/admin?seccion=almacenamiento', icono: StorageOutlinedIcon, ayuda: 'Cuánto ocupa cada cosa y limpiar lo que sobra, con vista previa' },
+      // En prueba: solo su dueño (src/fondo.ts). Al abrirlo a todos, quitar `soloDuenoPrompts`.
+      { etiqueta: 'Fondo', ruta: '/admin?seccion=fondo', icono: WallpaperOutlinedIcon, soloDuenoPrompts: true, ayuda: 'El fondo de Qillqa' },
       { etiqueta: 'Nueva cuenta', ruta: '/admin?seccion=cuentas&nueva=1', icono: PersonAddAltOutlinedIcon, accion: true, ayuda: 'Crear la cuenta de una persona del equipo' },
+    ],
+  },
+  // Drive (2026-11-28, Edison: «un nuevo módulo solo para mí que sea mi drive»): su archivo personal, sus datos de
+  // firma y su papelera. SOLO lo tiene su dueño: para el resto no existe (el servidor responde 404). Por eso no entra
+  // al catálogo de módulos que se encienden y apagan en Administración: ahí lo verían los demás.
+  {
+    id: 'drive',
+    nombre: 'Drive',
+    corto: 'Drive',
+    ruta: '/drive',
+    icono: LockOutlinedIcon,
+    descripcion: 'Su archivo personal: sus documentos de siempre, sus datos y su papelera.',
+    soloDuenoPersonal: true,
+    opciones: [
+      { etiqueta: 'Mis archivos', ruta: '/drive', icono: FolderOutlinedIcon, ayuda: 'Su archivo personal por categorías' },
+      { etiqueta: 'Mis datos', ruta: '/drive?parte=datos', icono: BadgeOutlinedIcon, ayuda: 'Con qué datos firma y sus anexos de siempre' },
+      { etiqueta: 'Papelera', ruta: '/drive?parte=papelera', icono: DeleteOutlineIcon, ayuda: 'Lo que apartó; se puede restaurar' },
     ],
   },
   // Mi perfil (2026-10-12): de la cuenta, no un módulo; se llega desde el menú de la cuenta y el chat.
@@ -225,6 +331,13 @@ export const modulo = (id: IdModulo): Modulo => MODULOS.find((m) => m.id === id)
 
 export const esAdmin = () => localStorage.getItem('qillqa_rol') === 'administrador'
 
+/** ¿La cuenta ve la página «Generador de prompts»? Lo dice el servidor al entrar y al abrir la app (`/api/pegar/generador`). */
+export const veGeneradorPrompts = () => localStorage.getItem('qillqa_generador_prompts') === 'si'
+
+/** Las opciones de un módulo que la cuenta puede usar. */
+export const opcionVisible = (o: Opcion) =>
+  (!o.soloAdmin || esAdmin()) && (!o.soloDuenoPrompts || veGeneradorPrompts()) && (!o.soloDuenoPersonal || veEspacioPersonal())
+
 /** Los módulos que la cuenta puede ver. */
 export const modulosVisibles = () => {
   const rol = localStorage.getItem('qillqa_rol') ?? ''
@@ -232,6 +345,8 @@ export const modulosVisibles = () => {
     (m) =>
       !m.oculto &&
       (!m.soloAdmin || esAdmin()) &&
+      // El Drive es de una sola cuenta (2026-11-28): para el resto, el módulo no existe.
+      (!m.soloDuenoPersonal || veEspacioPersonal()) &&
       // Los módulos no se asignan por rol (Edison 2026-10-06: «cualquiera puede entrar a
       // cualquier módulo»); solo Administración (cuentas y claves) queda para quien administra.
       (!m.roles || m.roles.includes(rol)) &&
@@ -240,20 +355,14 @@ export const modulosVisibles = () => {
   )
 }
 
-/**
- * ¿La opción es la página actual? Coincide la ruta y, si la opción lleva
- * consulta, cada clave de su consulta. Una opción SIN consulta solo está
- * activa si la página tampoco lleva ninguna de las claves que usan sus
- * hermanas (así «Bandeja» no se enciende junto con «En revisión»).
- */
-export function opcionActiva(o: Opcion, hermanas: Opcion[], ruta: string, consulta: URLSearchParams): boolean {
-  const [base, q = ''] = o.ruta.split('?')
-  if (base !== ruta) return false
-  const propia = new URLSearchParams(q)
-  if ([...propia.keys()].length) return [...propia.entries()].every(([k, v]) => consulta.get(k) === v)
-  const clavesHermanas = hermanas.flatMap((h) => [...new URLSearchParams(h.ruta.split('?')[1] ?? '').keys()])
-  return !clavesHermanas.some((k) => consulta.has(k))
-}
+// ¿La opción es la página actual?, y la sección de una ficha: seccion.ts (lógica pura con su prueba).
+import { moduloQueReune as seccionModuloQueReune } from './seccion'
+export { opcionActiva, resolverSeccion } from './seccion'
+
+/** El módulo bajo el que se muestra la pantalla actual: el suyo, o el que la reúne si el suyo salió del menú
+ *  (T3, 2026-11-29). Lo puro, con su prueba, en `seccion.ts`. */
+export const moduloQueReune = (id: IdModulo, ruta: string, consulta: URLSearchParams): IdModulo =>
+  seccionModuloQueReune(id, modulosVisibles(), ruta, consulta) as IdModulo
 
 const ENV = import.meta.env as Record<string, string | undefined>
 

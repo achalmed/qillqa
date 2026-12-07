@@ -42,6 +42,7 @@ export default function VisorPdf({
   vacio,
   alto = '100%',
   nombre = 'documento.pdf',
+  rutaDescarga,
   archivos,
   claveInicial,
 }: {
@@ -56,6 +57,8 @@ export default function VisorPdf({
   alto?: string | number
   /** Nombre del archivo al descargarlo. */
   nombre?: string
+  /** De dónde se descarga, si no es `ruta` (el visor de la Mesa de Partes muestra una copia sin acciones al abrirse). */
+  rutaDescarga?: string
   /** Los demás archivos del módulo, para la lista del visor completo (como Outlook). */
   archivos?: ArchivoVisor[]
   claveInicial?: string
@@ -106,7 +109,7 @@ export default function VisorPdf({
           </Typography>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>
             <Button variant="contained" startIcon={<OpenInFullIcon />} onClick={() => setCompleto(true)}>Abrir PDF</Button>
-            <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void descargarArchivo(ruta, nombre || '').catch(() => undefined)}>Descargar</Button>
+            <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void descargarArchivo(rutaDescarga || ruta, nombre || '').catch(() => undefined)}>Descargar</Button>
           </Box>
         </Box>
       ) : url ? (
@@ -129,12 +132,12 @@ export default function VisorPdf({
               </IconButton>
             </Tooltip>
             <Tooltip title="Descargar">
-              <IconButton size="small" onClick={() => void descargarArchivo(ruta, nombre || '').catch(() => undefined)} aria-label="Descargar">
+              <IconButton size="small" onClick={() => void descargarArchivo(rutaDescarga || ruta, nombre || '').catch(() => undefined)} aria-label="Descargar">
                 <DownloadIcon fontSize="small" />
               </IconButton>
             </Tooltip>
           </Box>
-          <Box component="object" data={`${url}#toolbar=0&navpanes=0`} type="application/pdf" sx={{ flex: 1, width: '100%', border: 'none', opacity: cargando ? 0.55 : 1, transition: 'opacity .2s' }} />
+          <Box component="object" data={`${url}#toolbar=0&navpanes=0&pagemode=none`} type="application/pdf" sx={{ flex: 1, width: '100%', border: 'none', opacity: cargando ? 0.55 : 1, transition: 'opacity .2s' }} />
         </>
       ) : (
         <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3, textAlign: 'center' }}>
@@ -149,7 +152,8 @@ export default function VisorPdf({
           )}
         </Box>
       )}
-      {url && <VisorAvanzado url={url} nombre={nombre} abierto={completo} alCerrar={() => setCompleto(false)} archivos={archivos} claveInicial={claveInicial} />}
+      {url && <VisorAvanzado url={url} nombre={nombre} abierto={completo}
+        alDescargar={rutaDescarga ? () => void descargarArchivo(rutaDescarga, nombre || '').catch(() => undefined) : undefined} alCerrar={() => setCompleto(false)} archivos={archivos} claveInicial={claveInicial} />}
     </Box>
   )
 }

@@ -50,9 +50,9 @@ if ! tailscale status >/dev/null 2>&1; then
   echo "   sirve) y autoriza la laptop. Es gratis y de una sola vez."
   echo ""
   # El nombre del nodo ES el enlace público (https://<nodo>.<red>.ts.net): el equipo lo guarda en sus marcadores y en la
-  # aplicación instalada. Es qillqa-despacho desde el corte de la plataforma (10.6); cambiarlo es una mudanza con aviso
-  # (docs/acceso-permanente.md §Mudanza del enlace).
-  sudo tailscale up --hostname="${QILLQA_NODO:-qillqa-despacho}" || {
+  # aplicación instalada. Se queda como está aunque el sistema se llame Qillqa (Edison, 2026-10-22: «el enlace se queda
+  # con sgdp, no cambia»): cambiarlo obligaría a cada equipo a entrar de nuevo y reinstalar la aplicación.
+  sudo tailscale up --hostname="${QILLQA_NODO:-sgdp-despacho}" || {
     echo "[error] No se completó la conexión. Vuelva a ejecutar este script."
     exit 1
   }
@@ -112,6 +112,8 @@ mkdir -p "$HOME/.config/systemd/user"
 # fallaba con «203/EXEC» — era la razón de que el enlace no se activara solo
 # al encender (Edison 2026-09-05). La espera de internet, Docker y Tailscale
 # vive en arranque_automatico.sh, que además reintenta.
+# La unidad nombra la carpeta por %h (N 5.2: nunca la carpeta de inicio escrita); fuera de $HOME, la ruta tal cual.
+UNIDAD_DIR="$DIR"; [[ "$DIR" == "$HOME"/* ]] && UNIDAD_DIR="%h/${DIR#"$HOME"/}"
 cat > "$HOME/.config/systemd/user/qillqa.service" <<UNIT
 [Unit]
 Description=Qillqa — sistema de gestión documental del despacho (arranque y publicación)
@@ -121,9 +123,9 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=${DIR}
-ExecStart="${DIR}/arranque_automatico.sh"
-ExecStop="${DIR}/detener.sh"
+WorkingDirectory=${UNIDAD_DIR}
+ExecStart="${UNIDAD_DIR}/arranque_automatico.sh"
+ExecStop="${UNIDAD_DIR}/detener.sh"
 # arranque_automatico.sh espera hasta 20 min a cada cosa y reintenta.
 TimeoutStartSec=3600
 

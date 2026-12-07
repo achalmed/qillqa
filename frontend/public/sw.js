@@ -22,9 +22,20 @@
  *
  * Reglas, todas aprendidas de ese día:
  *
- *   · La APLICACIÓN se guarda entera al instalarse, por versión (`qillqa-app-<versión>`), con el
- *     index.html de ESA versión. Si algo falla, la instalación falla y sigue la anterior: nunca
- *     se activa una versión a medias.
+ *   · Al instalarse se guarda el NÚCLEO de la versión (`qillqa-app-<versión>`: la entrada, lo que
+ *     ella importa sin esperar, su CSS, los íconos) con el index.html de ESA versión. Si algo del
+ *     núcleo falla, la instalación falla y sigue la anterior: nunca se activa una versión que no abre.
+ *   · Red lenta (2026-11-20, la secretaria en Lima «no puede ni descargar»): antes se guardaba la
+ *     aplicación ENTERA al instalarse, con todas sus peticiones a la vez. Como los nombres llevan
+ *     hash y un cambio pequeño renombra casi todo, cada publicación hacía bajar a cada equipo unos
+ *     180 de los 226 archivos (4,7 MB), compitiendo con lo que la persona intentaba abrir. Ahora:
+ *       - lo que ya está guardado de una versión anterior se copia sin red, como siempre;
+ *       - lo que falta del núcleo se baja de a SIMULTANEAS_NUCLEO;
+ *       - las páginas se guardan al usarse (asset()) y el resto se COMPLETA después, cuando la
+ *         aplicación lo pide (src/sinconexion.ts, ya abierta y quieta), de a SIMULTANEAS_COMPLETAR
+ *         y solo con red holgada (sin «ahorro de datos» ni 2G/3G; redHolgada(), la misma regla que
+ *         la de la aplicación). Con señal débil, una página nunca usada no abre sin conexión:
+ *         es el precio de no ahogar la red.
  *   · Un archivo de /assets/ solo se guarda si es lo que dice ser: nunca un HTML en lugar de un
  *     JS. Si no existe, 404 (la página recarga una vez y toma la versión nueva; src/arranque.ts).
  *   · La NAVEGACIÓN va a la red con un plazo (ESPERA_NAVEGACION_MS): si el servidor no contesta,
@@ -40,6 +51,11 @@
  * ======================================================================================== */
 
 const PUBLICACION = self.__QILLQA_PUBLICACION__ || { version: 'desarrollo', entrada: '', archivos: [] }
+/** Sin publicación inyectada el worker corre sobre el servidor de DESARROLLO, y ahí no debe
+ * guardar nada (2026-11-28): su copia de un módulo que Vite ya reoptimizó deja la pantalla
+ * pegada a algo que en el servidor no existe, y se ve «Esta pantalla no se pudo mostrar». Se
+ * retira solo; el servidor de desarrollo además sirve en su lugar un worker de despedida. */
+const DESARROLLO = PUBLICACION.version === 'desarrollo'
 const PREFIJO_APP = 'qillqa-app-'
 const CACHE_APP = PREFIJO_APP + PUBLICACION.version
 const CACHE_OBS = 'qillqa-obs'
@@ -47,6 +63,32 @@ const CACHE_OBS = 'qillqa-obs'
 const VERSIONES_CONSERVADAS = 2
 /** Lo que se espera a la red al abrir antes de abrir con lo guardado. */
 const ESPERA_NAVEGACION_MS = 4000
+/** Lo que se guarda al instalarse. Un sw.js generado antes del 2026-11-20 no trae `nucleo`: todo. */
+const NUCLEO = PUBLICACION.nucleo || PUBLICACION.archivos
+/** Peticiones a la vez: al instalar el núcleo (hace falta para abrir) y al completar (de fondo). */
+const SIMULTANEAS_NUCLEO = 4
+const SIMULTANEAS_COMPLETAR = 2
+
+/** Aplica `fn` a cada elemento con como mucho `simultaneas` a la vez; el primer error hace fallar el conjunto. */
+async function enTandas(lista, simultaneas, fn) {
+  let i = 0
+  const obrero = async () => {
+    while (i < lista.length) await fn(lista[i++])
+  }
+  await Promise.all(Array.from({ length: Math.min(simultaneas, lista.length) }, obrero))
+}
+
+/**
+ * ¿Hay red para bajar lo que todavía no hace falta? No con «ahorro de datos» ni con una red que el
+ * navegador estima en 2G o 3G. Sin esa información (Firefox, Safari), sí: se baja igual de a poco.
+ * La MISMA regla que `redHolgada` de src/sinconexion.ts (allí, con su prueba).
+ */
+function redHolgada() {
+  const c = self.navigator && self.navigator.connection
+  if (!c) return true
+  if (c.saveData) return false
+  return !['slow-2g', '2g', '3g'].includes(c.effectiveType)
+}
 
 /** ¿La respuesta es de verdad el archivo pedido? (un 200 con HTML en lugar de un JS, no). */
 function esValida(respuesta, ruta) {
@@ -64,29 +106,82 @@ async function guardarVersion() {
   if (!esValida(index, '/index.html')) throw new Error('index.html no disponible')
   const html = await index.clone().text()
   if (PUBLICACION.entrada && !html.includes(PUBLICACION.entrada)) throw new Error('index.html de otra publicación')
-  // 2. Todos los archivos. Los de /assets/ llevan hash: si ya están en la versión anterior, se
-  //    copian de ahí (las bibliotecas no se vuelven a bajar en cada publicación).
+  // 2. Lo que ya está guardado de una versión anterior, de TODA la publicación, se copia sin red: los
+  //    de /assets/ llevan hash, así que el mismo nombre es el mismo archivo (las bibliotecas y las
+  //    páginas ya usadas no se vuelven a bajar en cada publicación).
+  const copiados = new Set()
   await Promise.all(
     PUBLICACION.archivos.map(async (ruta) => {
+      if (!ruta.startsWith('/assets/')) return
+      const previa = await caches.match(ruta)
+      if (previa && esValida(previa, ruta)) {
+        await cache.put(ruta, previa)
+        copiados.add(ruta)
+      }
+    }),
+  )
+  // 3. Lo que falta del NÚCLEO, de la red y de a pocos. El resto, después (completar()).
+  await enTandas(
+    NUCLEO.filter((ruta) => !copiados.has(ruta)),
+    SIMULTANEAS_NUCLEO,
+    async (ruta) => {
       const inmutable = ruta.startsWith('/assets/')
-      const previa = inmutable ? await caches.match(ruta) : undefined
-      if (previa && esValida(previa, ruta)) return cache.put(ruta, previa)
       const respuesta = await fetch(ruta, { cache: inmutable ? 'default' : 'reload' })
       if (!esValida(respuesta, ruta)) {
         if (inmutable) throw new Error(`falta ${ruta}`)
-        return undefined // un ícono que falta no impide abrir el sistema
+        return // un ícono que falta no impide abrir el sistema
       }
-      return cache.put(ruta, respuesta)
-    }),
+      await cache.put(ruta, respuesta)
+    },
   )
-  // El index, al final: con él guardado, la versión está completa.
+  // El index, al final: con él guardado, la versión abre.
   await cache.put('/index.html', index)
+}
+
+/**
+ * Completa la versión con lo que no se guardó al instalarse, de fondo y de a poco. Se puede llamar
+ * cuantas veces se quiera: salta lo que ya está, y si el navegador corta el worker a medias, la
+ * próxima vez sigue donde quedó. Se detiene en cuanto la red deja de ser holgada.
+ */
+let completando = null
+function completar() {
+  if (PUBLICACION.version === 'desarrollo' || !redHolgada()) return Promise.resolve()
+  if (completando) return completando
+  completando = (async () => {
+    const cache = await caches.open(CACHE_APP)
+    // Solo la versión ya instalada: si aún no tiene su index, el núcleo no terminó.
+    if (!(await cache.match('/index.html'))) return
+    const faltan = []
+    for (const ruta of PUBLICACION.archivos) if (!(await cache.match(ruta))) faltan.push(ruta)
+    await enTandas(faltan, SIMULTANEAS_COMPLETAR, async (ruta) => {
+      if (!redHolgada()) return
+      const previa = await caches.match(ruta)
+      if (previa && esValida(previa, ruta)) return cache.put(ruta, previa)
+      try {
+        const respuesta = await fetch(ruta)
+        if (esValida(respuesta, ruta)) await cache.put(ruta, respuesta)
+      } catch {
+        /* sin red: la próxima vez */
+      }
+    })
+  })().finally(() => {
+    completando = null
+  })
+  return completando
+}
+
+/** Se borra a sí mismo: borra lo guardado, se desregistra y recarga las pestañas que llevaba. */
+async function retirarse() {
+  const claves = await caches.keys()
+  await Promise.all(claves.filter((k) => k.startsWith('qillqa-') || k.startsWith('sgdp-')).map((k) => caches.delete(k)))
+  await self.registration.unregister()
+  for (const cliente of await self.clients.matchAll({ type: 'window' })) cliente.navigate(cliente.url)
 }
 
 self.addEventListener('install', (evento) => {
   evento.waitUntil(
     (async () => {
-      if (PUBLICACION.version === 'desarrollo') return
+      if (DESARROLLO) return self.skipWaiting()
       await guardarVersion()
       await self.skipWaiting()
     })(),
@@ -96,6 +191,7 @@ self.addEventListener('install', (evento) => {
 self.addEventListener('activate', (evento) => {
   evento.waitUntil(
     (async () => {
+      if (DESARROLLO) return retirarse()
       const claves = await caches.keys()
       const versiones = claves.filter((k) => k.startsWith(PREFIJO_APP)).sort().reverse()
       const conservar = new Set([CACHE_APP, ...versiones.filter((k) => k <= CACHE_APP).slice(0, VERSIONES_CONSERVADAS), CACHE_OBS])
@@ -119,6 +215,8 @@ self.addEventListener('message', (evento) => {
   if (evento.data === 'qillqa:limpiar-api' || evento.data === 'sgdp:limpiar-api') {
     evento.waitUntil(Promise.all([caches.delete('qillqa-v1-api'), caches.delete('sgdp-v1-api')]))
   }
+  // La aplicación, ya abierta y quieta, pide completar la versión (src/sinconexion.ts).
+  if (evento.data === 'qillqa:completar') evento.waitUntil(completar())
 })
 
 /** El index.html guardado: el de esta versión o, si no, el más reciente que haya. */
@@ -196,6 +294,7 @@ async function estatico(peticion, ruta) {
 }
 
 self.addEventListener('fetch', (evento) => {
+  if (DESARROLLO) return
   const peticion = evento.request
   if (peticion.method !== 'GET') return
   const url = new URL(peticion.url)

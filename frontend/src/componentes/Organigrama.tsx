@@ -64,6 +64,8 @@ import { alpha, useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import type { InstitucionDet } from './DetalleInstitucion'
 import { ETIQUETA_CATEGORIA } from './DetalleInstitucion'
 import { normal, tipoUno } from '../directorio'
+import { CURSIVA } from '@qillqa/tiqsi/apa'
+import { referenciaFuente, referenciaNormaTexto } from '../fuentesApa'
 import { MODO, PALETA, PALETA_CLARA, type Paleta } from '../paleta'
 
 // --- Colores por categoría (solo de paleta.ts; 2026-10-19, rediseño macOS) ---
@@ -638,7 +640,7 @@ const BASE_CONMUTADOR = {
   borderRadius: '10px',
   border: '1px solid',
   fontFamily: 'inherit',
-  fontSize: 10.5,
+  fontSize: 11,
   fontWeight: 700,
   lineHeight: 1,
   cursor: 'pointer',
@@ -697,9 +699,9 @@ function Tarjeta({
   if (c.clase === 'raiz') {
     cuerpo = (
       <>
-        {etiqueta && <Box sx={{ fontSize: 9.5, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: 0.8 }}>{etiqueta}</Box>}
-        {i.siglas && <Box sx={{ fontSize: 18, fontWeight: 700, letterSpacing: '0.04em', lineHeight: 1.25 }}>{i.siglas}</Box>}
-        <Box sx={{ ...lineas3(i.siglas ? 2 : 3), fontSize: i.siglas ? 12 : 13.5, fontWeight: 600, lineHeight: 1.22 }}>{i.nombre}</Box>
+        {etiqueta && <Box sx={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: 0.8 }}>{etiqueta}</Box>}
+        {i.siglas && <Box sx={{ fontSize: 20, fontWeight: 700, letterSpacing: '0.04em', lineHeight: 1.25 }}>{i.siglas}</Box>}
+        <Box sx={{ ...lineas3(i.siglas ? 2 : 3), fontSize: i.siglas ? 12 : 14, fontWeight: 600, lineHeight: 1.22 }}>{i.nombre}</Box>
       </>
     )
   } else if (c.clase === 'alta') {
@@ -722,13 +724,13 @@ function Tarjeta({
       <>
         {(etiqueta || i.siglas) && (
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, mb: 0.25 }}>
-            <Box sx={{ flex: 1, minWidth: 0, fontSize: 9.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} style={{ color: acento(colorRotulo(i)) }}>
+            <Box sx={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} style={{ color: acento(colorRotulo(i)) }}>
               {etiqueta}
             </Box>
             {i.siglas && <Box sx={{ fontSize: 10, fontWeight: 700, color: 'text.secondary', flexShrink: 0 }}>{i.siglas}</Box>}
           </Box>
         )}
-        <Box sx={{ ...lineas3(3), fontSize: 11.5, fontWeight: 600, lineHeight: 1.2, color: 'text.primary' }}>{i.nombre}</Box>
+        <Box sx={{ ...lineas3(3), fontSize: 12, fontWeight: 600, lineHeight: 1.2, color: 'text.primary' }}>{i.nombre}</Box>
       </>
     )
   }
@@ -1125,7 +1127,7 @@ export default function Organigrama({
           {boton('Alejar', <ZoomOutIcon fontSize="small" />, () => zoomEn(1 / 1.2))}
           <Tooltip title="Tamaño real (100 %)">
             <Box component="button" type="button" onClick={() => zoomEn(1 / vista.e)}
-              sx={{ border: 0, bgcolor: 'transparent', color: 'text.secondary', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', minWidth: 38, p: 0, display: { xs: 'none', sm: 'block' } }}>
+              sx={{ border: 0, bgcolor: 'transparent', color: 'text.secondary', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, cursor: 'pointer', minWidth: 38, p: 0, display: { xs: 'none', sm: 'block' } }}>
               {Math.round(vista.e * 100)} %
             </Box>
           </Tooltip>
@@ -1144,19 +1146,19 @@ export default function Organigrama({
           sx={{ ...panel, position: 'absolute', left: 8, bottom: 8, zIndex: 2, px: 1.25, py: 1, maxWidth: { xs: 'calc(100% - 16px)', sm: 300 }, maxHeight: '45%', overflowY: 'auto', cursor: 'default' }}>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Leyenda</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr' }, columnGap: 1.5, rowGap: 0.4 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 11.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12 }}>
               <Box sx={{ width: 12, height: 12, borderRadius: '3px', bgcolor: 'primary.main', flexShrink: 0 }} />
               Entidad
             </Box>
             {leyenda.items.map((it) => (
-              <Box key={it.clave} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 11.5, minWidth: 0 }}>
+              <Box key={it.clave} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12, minWidth: 0 }}>
                 <Box sx={{ width: 12, height: 12, borderRadius: '3px', flexShrink: 0, border: '1px solid' }} style={{ backgroundColor: `${acento(it.color)}26`, borderColor: acento(it.color) }} />
                 <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.etiqueta}</Box>
               </Box>
             ))}
           </Box>
           {leyenda.adscritos && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 11.5, mt: 0.75, color: 'text.secondary' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12, mt: 0.75, color: 'text.secondary' }}>
               <svg width="22" height="6" aria-hidden><path d="M 1 3 H 21" stroke={colorLinea} strokeWidth={1.6} strokeDasharray="5 4" /></svg>
               Vínculo de adscripción
             </Box>
@@ -1203,11 +1205,13 @@ function imprimir(
     (leyenda.adscritos
       ? `<span class="it"><svg width="20" height="6"><path d="M 1 3 H 19" stroke="${PAPEL.apagado}" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Vínculo de adscripción</span>`
       : '')
+  // La norma y la fuente en APA 7 (2026-11-16, docs/decisiones.md §Toda fuente, en APA 7), enteras y con el título en
+  // cursiva: la fecha de consulta va en el «Recuperado el …» de la fuente.
   const procedencia = [
-    raiz.norma && `Norma: ${raiz.norma}`,
-    raiz.fuente && `Fuente: ${raiz.fuente}`,
-    raiz.fecha_consulta && `consultado el ${raiz.fecha_consulta}`,
+    raiz.norma && `Norma: ${referenciaNormaTexto(raiz.norma)}`,
+    (raiz.fuente || raiz.url_fuente) && `Fuente: ${referenciaFuente(raiz)}`,
   ].filter(Boolean).join(' · ')
+  const conCursiva = (t: string) => esc(t).split(CURSIVA[0]).join('<i>').split(CURSIVA[1]).join('</i>')
   const resumida = colapsados.size > 0 ? ' · vista resumida (las cifras «+N» son dependencias contraídas)' : ''
   const w = window.open('', '_blank')
   if (!w) return
@@ -1225,14 +1229,16 @@ function imprimir(
     `<div class="hoja"><header><div style="flex:1"><div class="sub">Organigrama institucional</div><h1>${esc(titulo)}</h1></div>` +
     `<div class="ley">${items}</div></header>` +
     `<div class="lienzo">${svg}</div>` +
-    `<footer>${esc(procedencia || 'Directorio de Qillqa')}${esc(resumida)}</footer></div>` +
+    `<footer style="overflow-wrap:anywhere">${procedencia ? conCursiva(procedencia) : 'Directorio de Qillqa'}${esc(resumida)}</footer></div>` +
     `<script>window.onload=function(){setTimeout(function(){window.print()},250)}</script>` +
     `</body></html>`,
   )
   w.document.close()
 }
 
-export function DialogoOrganigrama({
+/** El organigrama con sus controles (orientación, imprimir) y su cabecera: en su ventana (DialogoOrganigrama) o dentro
+ *  de otra, como la del directorio sobre un documento (directorio/Vistazo.tsx, 2026-10-28). Ocupa el alto que le den. */
+export function PanelOrganigrama({
   raiz,
   todas,
   alCerrar,
@@ -1240,7 +1246,8 @@ export function DialogoOrganigrama({
 }: {
   raiz: InstitucionDet | null
   todas: InstitucionDet[]
-  alCerrar: () => void
+  /** La «×» de la cabecera; sin ella, no se pinta (quien lo monta cierra). */
+  alCerrar?: () => void
   alAbrir: (id: number) => void
 }) {
   // Un organigrama grande (más de 40 dependencias) abre RESUMIDO: la entidad y
@@ -1298,10 +1305,9 @@ export function DialogoOrganigrama({
   }, [raiz, todas])
 
   return (
-    <Dialog open={raiz !== null} onClose={alCerrar} maxWidth={false} fullWidth fullScreen={celular}
-      PaperProps={{ sx: celular ? {} : { width: '96vw', maxWidth: '96vw', height: '92vh' } }}>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.25, sm: 1 }, py: 1, px: { xs: 1.5, sm: 3 }, flexWrap: { xs: 'nowrap', sm: 'wrap' } }}>
-        <Box sx={{ flexGrow: 1, minWidth: 0, fontSize: { xs: 15, sm: 'inherit' }, lineHeight: 1.3 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.25, sm: 1 }, py: 1, px: { xs: 1.5, sm: 3 }, flexWrap: { xs: 'nowrap', sm: 'wrap' } }}>
+        <Box sx={{ flexGrow: 1, minWidth: 0, fontSize: { xs: 16, sm: 'inherit' }, lineHeight: 1.3 }}>
           <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Organigrama — </Box>
           {raiz?.siglas ? `${raiz.siglas} · ` : ''}{raiz?.nombre}
           <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>({nDesc} dependencias)</Typography>
@@ -1343,13 +1349,29 @@ export function DialogoOrganigrama({
             </Typography>
           )}
         </Menu>
-        <IconButton onClick={alCerrar} aria-label="Cerrar"><CloseIcon /></IconButton>
+        {alCerrar && <IconButton onClick={alCerrar} aria-label="Cerrar"><CloseIcon /></IconButton>}
       </DialogTitle>
-      <DialogContent dividers sx={{ p: 0 }}>
+      <DialogContent dividers sx={{ p: 0, flex: 1, minHeight: 0 }}>
         {raiz && (
           <Organigrama raiz={raiz} todas={todas} orient={orient} colapsados={colapsados} alCambiarColapsados={setColapsados} alAbrir={alAbrir} />
         )}
       </DialogContent>
+    </Box>
+  )
+}
+
+/** El organigrama en su ventana (a pantalla completa en el celular). */
+export function DialogoOrganigrama({ raiz, todas, alCerrar, alAbrir }: {
+  raiz: InstitucionDet | null
+  todas: InstitucionDet[]
+  alCerrar: () => void
+  alAbrir: (id: number) => void
+}) {
+  const celular = useMediaQuery(useTheme().breakpoints.down('sm'))
+  return (
+    <Dialog open={raiz !== null} onClose={alCerrar} maxWidth={false} fullWidth fullScreen={celular}
+      PaperProps={{ sx: celular ? {} : { width: '96vw', maxWidth: '96vw', height: '92vh' } }}>
+      <PanelOrganigrama raiz={raiz} todas={todas} alCerrar={alCerrar} alAbrir={alAbrir} />
     </Dialog>
   )
 }

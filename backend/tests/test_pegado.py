@@ -120,6 +120,20 @@ def test_comparar_estados_y_aplicar():
     assert aplicado["std_numero"] == "0004521" and "atencion" not in aplicado
 
 
+
+def test_comparar_lista_frente_a_texto_una_por_linea():
+    # El formulario guarda destinatarios y copias como texto «uno por línea»; la IA los trae en lista.
+    propuesto = {"destinatario_nombre": ["Wilfredo Oscorima Núñez"],
+                 "con_copia": ["Director de la DREA", "Archivo"],
+                 "tipo": "oficio"}
+    actual = {"destinatario_nombre": "Wilfredo Oscorima Núñez ",
+              "con_copia": "Director de la DREA\r\nArchivo\n",
+              "tipo": "oficio"}
+    assert pegado.comparar(propuesto, actual) == []
+    otro = pegado.comparar({"con_copia": ["Archivo", "Director de la DREA"]}, actual)
+    assert [d["estado"] for d in otro] == ["distinto"]
+    assert pegado.comparar({"con_copia": [{"a": 1}]}, {"con_copia": "x"})[0]["estado"] == "distinto"
+
 def test_errores_claros_formato_desconocido_yaml_roto_y_tipo_no_admitido():
     nada = pegado.interpretar("Les comparto el oficio que llegó hoy.")
     assert not nada.valido and "tipo: …" in nada.errores[0] and "documento-recibido" in nada.errores[0]
@@ -134,10 +148,10 @@ def test_errores_claros_formato_desconocido_yaml_roto_y_tipo_no_admitido():
 
 
 def test_dudas_claves_desconocidas_y_version():
-    le = pegado.interpretar("tipo: documento-recibido\nversion: 3\nasunto: Prueba\nclase: telegrama\ncolor: rojo")
+    le = pegado.interpretar("tipo: documento-recibido\nversion: 99\nasunto: Prueba\nclase: telegrama\ncolor: rojo")
     assert le.valido  # las dudas no son errores
     assert "clase" in le.dudas and le.dudas["clase"]["valor"] == "telegrama" and "oficio" in le.dudas["clase"]["opciones"]
-    assert any("desconocida «color»" in a for a in le.avisos) and any("version 3" in a for a in le.avisos)
+    assert any("desconocida «color»" in a for a in le.avisos) and any("version 99" in a for a in le.avisos)
     assert "clase" not in le.valores
 
 
@@ -248,6 +262,22 @@ def test_fecha_hora_y_hora():
     assert v.lista("a; b\n- c") == ["a", "b", "c"] and v.lista(None) == [] and v.booleano("Sí") is True
 
 
+def test_solicitud_con_sumilla_no_exige_asunto():
+    texto = """tipo: documento-administrativo
+version: 1
+tipo_documental: solicitud
+sumilla_solicito: "SOLICITO: Revisión de la tarifa"
+cuerpo: |
+  Presentamos nuestra solicitud.
+"""
+    lectura = pegado.interpretar(texto, ("documento-administrativo",))
+    assert lectura.valido, lectura.errores
+    campos, _, _ = pegado.asignar(lectura)
+    assert campos["sumilla_solicito"] == "SOLICITO: Revisión de la tarifa"
+    assert "asunto" not in campos
+    assert not pegado.interpretar(texto.replace("tipo_documental: solicitud", "tipo_documental: oficio")).valido
+
+
 def test_referencia_y_adjuntos_sin_fecha_anexos_ni_paginas():
     # Edison, 2026-10-18: la IA escribió la Referencia y el «Adj.» con fecha, «y anexos» y páginas.
     texto = """```yaml
@@ -320,4 +350,270 @@ def test_recibido_v2_trae_categoria_confianza_alternativas_y_cruces():
     le2 = pegado.interpretar(RECIBIDO_V2.replace("categoria: pronunciamiento", "categoria: respuesta de gremio"), ("documento-recibido",))
     assert le2.valores["categoria"] == "pronunciamiento"
     le3 = pegado.interpretar(RECIBIDO_V2.replace("categoria: pronunciamiento", "categoria: cosa rara"), ("documento-recibido",))
-    assert "categoria" in le3.dudas and set(le3.dudas["categoria"]["opciones"]) == {"comunicacion", "respuesta", "invitacion", "seguimiento", "pronunciamiento", "anexo"}
+    assert "categoria" in le3.dudas and set(le3.dudas["categoria"]["opciones"]) == {"comunicacion", "respuesta", "invitacion", "seguimiento", "pronunciamiento", "anexo", "proyecto_ley"}
+
+
+def test_sin_cerca_el_cuerpo_en_bloque_no_se_corta_en_el_primer_parrafo():
+    """2026-10-26: pegado sin ```, el cuerpo de un oficio llegaba solo con su primer párrafo y sin observaciones."""
+    texto = (
+        "tipo: documento-administrativo\nversion: 1\ntipo_documental: oficio\nasunto: \"Solicita libros\"\n"
+        "cuerpo: |\n  Primer párrafo.\n\n  En tal sentido, solicito:\n\n  1. Uno: «Libro».\n  2. Dos.\n\n"
+        "  Sin otro particular.\nobservaciones:\n  - \"cuerpo: referencial.\"\n\nGracias por la consulta."
+    )
+    bloque, resto = pegado.extraer_bloque(texto)
+    assert resto == "Gracias por la consulta."
+    le = pegado.interpretar(texto, ("documento-administrativo",))
+    assert le.valido
+    assert le.valores["cuerpo"].startswith("Primer párrafo.\n\nEn tal sentido") and "Sin otro particular." in le.valores["cuerpo"]
+    assert le.valores["observaciones"] == ["cuerpo: referencial."]
+
+
+def test_mocion_de_orden_del_dia():
+    # La moción (2026-10-26, prompt 21): la clase se reconoce por su sinónimo y las listas viajan una por línea.
+    texto = """```yaml
+tipo: mocion
+version: 1
+tipo_mocion: interpelación
+asunto: "Moción por la cual se propone interpelar al ministro de Educación"
+autores:
+  - Nombre Apellido Uno
+adherentes:
+  - Nombre Apellido Dos
+cuerpo: |
+  Que, hay un hecho;
+acuerdo:
+  - Interpelar al ministro.
+pliego:
+  - ¿Cuánto se ejecutó?
+firmas_minimas: 20
+```"""
+    le = pegado.interpretar(texto, ("mocion",))
+    assert le.valido, le.errores
+    campos, _, informativos = pegado.asignar(le)
+    assert campos["tipo_mocion"] == "Pedidos de interpelación al Consejo de Ministros o ministros"
+    assert campos["adherentes"] == ["Nombre Apellido Dos"] and campos["acuerdo"] == ["Interpelar al ministro."]
+    assert informativos["firmas_minimas"] == 20
+    # Las mismas doce clases que el registro de tipos de Qillqasqa (el formulario y la extensión).
+    from qillqasqa.servicios.mociones import NOMBRES_MOCION
+    assert pegado.cargar()["mocion"].campos["tipo_mocion"]["valores"] == NOMBRES_MOCION
+
+
+# --- lo que devuelven las IA de verdad (2026-10-31, Edison: «no se reconoce el resultado del prompt») -------------
+
+_BASE = 'tipo: documento-recibido\nversion: 6\ndocumento: "Oficio N° 001-2026-GRE"\nclase: oficio\nremitente: "Ana Prueba"\nasunto: "Remito información"\n'
+
+
+def test_dos_puntos_sin_comillas_se_reparan_y_se_avisa():
+    le = pegado.interpretar("```yaml\n" + _BASE.replace('asunto: "Remito información"', "asunto: Remito información: proyecto de agua") + "```",
+                            ("documento-recibido",))
+    assert le.valido and le.valores["asunto"] == "Remito información: proyecto de agua"
+    assert any("entre comillas" in a for a in le.avisos)
+
+
+def test_varios_bloques_del_recibido_son_los_documentos_del_envio_2026_11_09():
+    """Dos oficios en un registro: la IA devuelve un bloque por oficio (con cerca, sin cerca o separados por `---`). Cada
+    bloque de más es un documento de `documentos`; antes se leía el primero y el segundo oficio se perdía."""
+    otro = _BASE.replace("001-2026", "002-2026").replace("Remito información", "Solicito apoyo")
+    for texto in ("```yaml\n" + _BASE + "```\n\n📌 NUEVO DOCUMENTO RECIBIDO\n\n```yaml\n" + otro + "```",
+                  _BASE + "\n📌 NUEVO DOCUMENTO RECIBIDO\n\n" + otro,
+                  _BASE + otro,
+                  "```yaml\n" + _BASE + "---\n" + otro + "```"):
+        le = pegado.interpretar(texto, ("documento-recibido",))
+        assert le.valido, (texto, le.errores)
+        assert le.valores["asunto"] == "Remito información"
+        assert [d["asunto"] for d in le.valores["documentos"]] == ["Solicito apoyo"], texto
+        assert any("Llegaron 2 bloques: cada uno" in a for a in le.avisos)
+    # Un formato sin lista de documentos (la agenda) sigue leyendo el primero y lo dice.
+    agenda = 'tipo: agenda-actividades\nversion: 1\nactividades:\n  - titulo: "Sesión"\n    inicio: 2026-11-10 09:00\n'
+    le = pegado.interpretar("```yaml\n" + agenda + "```\n\n```yaml\n" + agenda + "```", ("agenda-actividades",))
+    assert le.valido and any("se leyó el primero" in a for a in le.avisos)
+
+
+def test_comillas_tipograficas_y_versiones_anteriores():
+    le = pegado.interpretar("```yaml\n" + _BASE.replace('"Ana Prueba"', "“Ana Prueba”").replace("version: 6", "version: 4") + "```",
+                            ("documento-recibido",))
+    assert le.valido and le.valores["remitente"] == "Ana Prueba" and le.avisos == []
+
+
+def test_un_bloque_roto_dice_la_linea():
+    le = pegado.interpretar("```yaml\ntipo: documento-recibido\nasunto: [abierto\n```", ("documento-recibido",))
+    assert not le.valido and "línea 2" in le.errores[0]
+
+
+def test_reparar_yaml_no_toca_textos_en_bloque_ni_lo_ya_entrecomillado():
+    texto = 'a: "x: y"\nb: |\n  linea: con dos puntos\nc: [uno, dos]\nd: libre: sí'
+    reparado, n = pegado.lector.reparar_yaml(texto)
+    assert n == 1 and 'd: "libre: sí"' in reparado and 'a: "x: y"' in reparado and "b: |" in reparado
+
+
+def test_un_envio_con_varios_documentos_distintos():
+    """documento-recibido v8 (2026-11-03): el bloque es el primer documento y `documentos` trae los otros, con todas sus
+    claves (`@campos`); uno incompleto no tumba el pegado. La clase `memorando` y la categoría `proyecto_ley`."""
+    t = """```yaml
+tipo: documento-recibido
+version: 8
+documento: "Oficio N.° 000382-2026-IN/DM"
+clase: oficio
+categoria: respuesta
+asunto: "Remite información"
+archivos: ["OFICIO 000382.pdf", "anexo1.pdf"]
+documentos:
+  - documento: "Memorando N.° 0045-2026-IN/OGPP"
+    clase: memorándum
+    categoria: proyecto de ley
+    asunto: "Opinión sobre el PL"
+    archivos: ["MEMO 45.pdf"]
+  - documento: "Informe N.° 12-2026"
+    clase: informe
+```"""
+    le = pegado.interpretar(t, ("documento-recibido",))
+    assert le.valido, le.errores
+    otros = le.valores["documentos"]
+    assert [(d["clase"], d.get("categoria")) for d in otros] == [("memorando", "proyecto_ley"), ("informe", None)]
+    assert le.valores["archivos"] == ["OFICIO 000382.pdf", "anexo1.pdf"] and otros[0]["archivos"] == ["MEMO 45.pdf"]
+    assert "documentos" not in pegado.esquema_de("documento-recibido").bloque("@campos")
+    v7 = pegado.interpretar("tipo: documento-recibido\nversion: 7\nasunto: Algo\n", ("documento-recibido",))
+    assert v7.valido and not v7.avisos
+
+
+# --- un bloque opcional a medias no tumba el registro (2026-11-09, la secretaria: «Falta Inicio (agenda.inicio)») ---
+
+_CAPTURA = """```yaml
+tipo: documento-recibido
+version: 9
+documento: "Oficio N° 029-2026-2027-XYZ/SR"
+clase: oficio
+responde_a_numero: null
+responde_a_anio: null
+responde_a_expediente: null
+responde_a_std: null
+reunion: null
+via: otro
+remitente: "Ana Prueba Ficticia"
+remitente_cargo: "Senador de la República"
+std_numero: "0000001"
+asunto: "Remite información"
+agenda:
+  titulo: null
+  tipo: null
+  inicio: null
+  todo_el_dia: false
+  lugar: null
+principal: "OFICIO 029.pdf"
+archivos: ["OFICIO 029.pdf", "ANEXO.pdf"]
+identificadores:
+  - tipo: cui
+    valor: null
+documentos: []
+```"""
+
+
+def test_agenda_con_todo_en_null_es_agenda_ausente():
+    le = pegado.interpretar(_CAPTURA, ("documento-recibido",))
+    assert le.valido, le.errores
+    assert "agenda" not in le.valores and le.valores["remitente"] == "Ana Prueba Ficticia"
+    assert not any("Actividad" in a for a in le.avisos)
+
+
+def test_agenda_sin_inicio_o_codigo_sin_valor_se_deja_de_lado_con_un_aviso():
+    texto = _CAPTURA.replace("  titulo: null", '  titulo: "Reunión de coordinación"')
+    le = pegado.interpretar(texto, ("documento-recibido",))
+    assert le.valido, le.errores
+    assert "agenda" not in le.valores and le.valores["identificadores"] == []
+    assert "«Actividad que convoca» incompleto, no se usa: falta Inicio." in le.avisos
+    assert any(a.startswith("«Códigos del documento» n.º 1 incompleto") for a in le.avisos)
+    # Una fecha ilegible tampoco tumba el registro: se dice cuál.
+    le = pegado.interpretar(texto.replace("  inicio: null", "  inicio: por confirmar"), ("documento-recibido",))
+    assert le.valido and any("Actividad que convoca" in a and "no es una fecha legible" in a for a in le.avisos)
+    # La agenda completa sigue entrando.
+    le = pegado.interpretar(texto.replace("  inicio: null", "  inicio: 2026-11-12 10:00"), ("documento-recibido",))
+    assert le.valido and le.valores["agenda"]["inicio"] == "2026-11-12T10:00:00"
+
+
+def test_el_otro_documento_con_agenda_a_medias_tampoco_tumba_el_pegado():
+    otro = _CAPTURA.replace("```yaml\n", "").replace("```", "").replace("029-2026", "030-2026").replace("  titulo: null", '  titulo: "Visita"')
+    le = pegado.interpretar(_CAPTURA + "\n\n```yaml\n" + otro + "```", ("documento-recibido",))
+    assert le.valido, le.errores
+    assert [d["documento"] for d in le.valores["documentos"]] == ["Oficio N° 030-2026-2027-XYZ/SR"]
+    assert "«Actividad que convoca» (documentos[1]) incompleto, no se usa: falta Inicio." in le.avisos
+
+
+def test_fuera_de_la_mesa_de_partes_un_bloque_a_medias_sigue_siendo_error():
+    """`incompletos: omitir` es de los esquemas de recepción: en una rendición, un comprobante sin importe no se pierde."""
+    assert pegado.esquema_de("documento-recibido").incompletos == "omitir"
+    assert pegado.esquema_de("comprobantes-gasto").incompletos == "error"
+    le = pegado.interpretar('tipo: agenda-actividades\nversion: 1\nactividades:\n  - titulo: "Sesión"\n    inicio: null\n',
+                            ("agenda-actividades",))
+    assert not le.valido and any("agenda" not in e and "Inicio" in e for e in le.errores)
+
+
+def test_quien_envia_viaja_a_la_ficha_y_la_version_9_se_lee_sin_aviso_2026_11_11():
+    """Esquema 10 (el Oficio N° 029-2026-FENDUPP-H salió con remitente «Congreso de la República»): el tipo de remitente
+    por membrete y firma, su confianza, la sede, la evidencia y el indicio de papel pasan con su nombre a los campos que
+    recibe la Mesa de Partes (también en cada otro documento del envío); un bloque de la 9 sigue entrando sin aviso."""
+    nuevo = _BASE.replace("version: 6", "version: 10") + (
+        "remitente_tipo: federación sindical\nremitente_tipo_confianza: alta\nremitente_departamento: \"Junín\"\n"
+        "remitente_evidencia: \"membrete: Federación; firma: Secretario General\"\nindicio_impreso: true\n"
+        "documentos:\n  - documento: \"Informe N° 1\"\n    asunto: \"Otro\"\n    remitente_tipo: empresa pública\n"
+        "    indicio_impreso: false\n")
+    le = pegado.interpretar("```yaml\n" + nuevo + "```", ("documento-recibido",))
+    assert le.valido and le.avisos == [], (le.errores, le.avisos)
+    campos, _, _ = pegado.asignar(le)
+    assert {k: campos[k] for k in campos if k.startswith(("remitente_", "indicio"))} == {
+        "remitente_tipo": "organizacion", "remitente_tipo_confianza": "alta", "remitente_departamento": "Junín",
+        "remitente_evidencia": "membrete: Federación; firma: Secretario General", "indicio_impreso": True}
+    assert le.valores["documentos"][0]["remitente_tipo"] == "empresa" and le.valores["documentos"][0]["indicio_impreso"] is False
+    viejo = pegado.interpretar("```yaml\n" + _BASE.replace("version: 6", "version: 9") + "```", ("documento-recibido",))
+    assert viejo.valido and viejo.avisos == [] and "remitente_tipo" not in viejo.valores
+
+
+def test_recibido_v11_trae_el_pedido_de_articulado_para_la_ley_de_presupuesto_2026_11_12():
+    """Esquema 11 (2026-11-12): `pedido_presupuesto` con cada artículo propuesto; viaja con su nombre a la Mesa de Partes
+    (punku/presupuesto.py). La 10 se sigue leyendo sin aviso."""
+    texto = """```yaml
+tipo: documento-recibido
+version: 11
+documento: "Oficio N° 0123-2026-UNE/R"
+remitente: "Ana Pérez Quispe"
+asunto: "Solicitud de inclusión de articulados en la Ley de Presupuesto del Sector Público para el Año Fiscal 2027"
+pedido_presupuesto:
+  pide: true
+  anio_fiscal: "2027"
+  instrumento: ley de presupuesto
+  proyecto_ley: null
+  confianza: alta
+  evidencia: "asunto: solicitud de inclusión de articulados"
+  articulos:
+    - numero: "X"
+      titulo: "Financiamiento de becas de la universidad"
+      texto: |
+        Autorízase, durante el Año Fiscal 2027, la incorporación de recursos hasta por la suma de S/ 14 000 000,00.
+
+        Los recursos no pueden destinarse a fines distintos.
+      pliego: "Ministerio de Educación"
+      monto: "S/ 14 000 000,00"
+      cui: null
+      sustento: "Brecha de becas"
+```"""
+    le = pegado.interpretar(texto)
+    assert le.valido, le.errores
+    assert le.version == 11 and not [a for a in le.avisos if "versión" in a.lower()]
+    p = le.valores["pedido_presupuesto"]
+    assert p["pide"] is True and p["instrumento"] == "ley_presupuesto" and p["anio_fiscal"] == "2027"
+    a = p["articulos"][0]
+    assert a["titulo"] == "Financiamiento de becas de la universidad" and a["monto"] == "S/ 14 000 000,00"
+    assert "Los recursos no pueden destinarse" in a["texto"]
+    campos, _, _ = pegado.asignar(le)
+    assert campos["pedido_presupuesto"]["articulos"][0]["pliego"] == "Ministerio de Educación"
+    # La 10, sin el bloque: se lee sin aviso de versión.
+    viejo = pegado.interpretar(texto.split("pedido_presupuesto:")[0].replace("version: 11", "version: 10") + "```")
+    assert viejo.valido and viejo.version == 10 and "pedido_presupuesto" not in viejo.valores
+    assert not [a for a in viejo.avisos if "versión" in a.lower()]
+
+
+def test_una_unidad_hecha_de_signos_no_es_vacia():
+    """2026-11-16: «unidad: "%"» de una cifra de lámina se perdía (normalizar quita los signos); «-» sigue siendo vacío."""
+    b = ('tipo: laminas\nversion: 1\nlaminas:\n  - plantilla: cifras\n    titular: x\n    cifras:\n'
+         '      - valor: "84,5"\n        unidad: "%"\n        fuente: F\n      - valor: "2"\n        unidad: "-"\n        fuente: F\n')
+    cifras = pegado.interpretar(b, ("laminas",)).valores["laminas"][0]["cifras"]
+    assert cifras[0]["unidad"] == "%" and "unidad" not in cifras[1]

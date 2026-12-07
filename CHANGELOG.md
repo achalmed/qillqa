@@ -2,9 +2,10 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); versiones: [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [Unreleased]
 
-## [0.1.0-demo] — 2026-10-19
+## 0.1.0 — 2026-10-19
+Versión de demostración.
 
 Primera versión pública, de demostración.
 

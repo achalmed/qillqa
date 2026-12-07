@@ -15,6 +15,8 @@ class DatosAnuncio(BaseModel):
     texto: str
     accion: str = "entendido"
     horas: int = 24
+    # Publicarlo además en el chat («General»; y las novedades si es una actualización). Por omisión, no (2026-11-10).
+    chat: bool = False
 
 
 @router.get("/vigente")
@@ -32,7 +34,7 @@ async def publicar(
     sesion: AsyncSession = Depends(obtener_sesion),
 ) -> dict:
     try:
-        a = await svc.publicar(sesion, datos.texto, datos.accion, admin.id, datos.horas)
+        a = await svc.publicar(sesion, datos.texto, datos.accion, admin.id, datos.horas, chat=datos.chat)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     return {"anuncio": svc.a_dict(a)}

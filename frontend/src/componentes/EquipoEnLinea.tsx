@@ -10,20 +10,22 @@
  *
  * El mismo componente MANDA el latido de esta pestaña (cada 30 s y al
  * mostrarla u ocultarla; api/presencia.py) y recibe la lista en la misma
- * respuesta: no hay un segundo sondeo. En el editor recibe `documentoId` y,
- * además, avisa quién más tiene abierto ESE documento — el caso que termina
- * en «este documento fue guardado desde otro lugar».
+ * respuesta: no hay un segundo sondeo. En el editor recibe `documentoId`, que
+ * va en el latido (la lista dice quién tiene abierto cada documento). La
+ * pastilla «También aquí: …» de la barra se retiró (Edison 2026-11-16): la
+ * edición en vivo ya junta a quienes escriben en el mismo documento.
  */
 import { useCallback, useEffect, useState } from 'react'
 import Avatar from '@mui/material/Avatar'
 import Badge from '@mui/material/Badge'
-import { PALETA } from '../paleta'
+import { usarPaleta } from '@qillqa/tiqsi'
+import { cadaTanto, intervaloPresencia, redHolgadaAhora } from '../ritmo.ts'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
-import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
 import Popover from '@mui/material/Popover'
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined'
+import Portal from '@mui/material/Portal'
 import Snackbar from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
 import Switch from '@mui/material/Switch'
@@ -39,6 +41,8 @@ import {
 } from '../avisoLlegadas'
 import { abrirTarjeta, useFotoDe } from './perfil/fotos'
 import { publicarCuenta, registrarApertura } from '../actividad'
+import { pasoMasCercano } from '../diseno'
+import { enEspacioPersonal } from '../contextoEmisor.ts'
 
 export interface Persona {
   id: number
@@ -65,9 +69,8 @@ export interface LugarProyecto {
 }
 
 // En línea en verde; ausente y desconectado en los grises de la marca (paleta.ts): no son avisos.
-const COLOR = { en_linea: PALETA.exito, ausente: PALETA.apagado, desconectado: PALETA.bordeFuerte } as const
+const COLOR = { en_linea: 'exito', ausente: 'apagado', desconectado: 'bordeFuerte' } as const   // tonos de la paleta
 const ETIQUETA = { en_linea: 'En línea', ausente: 'Ausente', desconectado: 'Desconectado' } as const
-const LATIDO_MS = 30_000
 
 export function iniciales(nombre: string): string {
   const partes = nombre.trim().split(/\s+/).filter(Boolean)
@@ -89,21 +92,28 @@ export function haceCuanto(iso: string | null, ahora = Date.now()): string {
   return `el ${new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit' })}`
 }
 
+/** El último latido (2026-11-13): cada pantalla monta su barra y antes cada cambio de pantalla latía de nuevo; si el
+ *  lugar es el mismo y pasaron menos de 10 s, se reusa la lista sin pedirla. */
+let ULTIMO_LATIDO: { clave: string; en: number; lista: Persona[] } | null = null
+
 /** Latido de esta pestaña + lista del equipo. */
 export function usePresencia(documentoId?: number, lugar?: LugarProyecto, activo = true): Persona[] {
-  const [equipo, setEquipo] = useState<Persona[]>([])
+  const clave = `${documentoId ?? ''}|${lugar?.proyecto_id ?? ''}|${lugar?.seccion ?? ''}`
+  const [equipo, setEquipo] = useState<Persona[]>(() => ULTIMO_LATIDO?.lista ?? [])
   const latir = useCallback(() => {
     if (!activo || !localStorage.getItem('qillqa_token')) return
     api<Persona[]>('/api/presencia', {
       method: 'POST',
       body: JSON.stringify({
-        documento_id: documentoId ?? null,
+        // Lo que se tiene abierto en el espacio personal no se cuenta al equipo (2026-11-18).
+        documento_id: enEspacioPersonal() ? null : documentoId ?? null,
         visible: !document.hidden,
         proyecto_id: lugar?.proyecto_id ?? null,
         seccion: lugar?.seccion ?? '',
       }),
     })
       .then((lista) => {
+        ULTIMO_LATIDO = { clave, en: Date.now(), lista }
         setEquipo(lista)
         // El rol puede haber cambiado desde el último inicio de sesión (lo
         // cambia el administrador): la pantalla lo adopta sin volver a entrar.
@@ -113,20 +123,22 @@ export function usePresencia(documentoId?: number, lugar?: LugarProyecto, activo
         }
       })
       .catch(() => {})
-  }, [documentoId, lugar?.proyecto_id, lugar?.seccion, activo])
+  }, [documentoId, lugar?.proyecto_id, lugar?.seccion, activo, clave])
   useEffect(() => {
-    latir()
-    const t = window.setInterval(latir, LATIDO_MS)
-    document.addEventListener('visibilitychange', latir)
+    if (!ULTIMO_LATIDO || ULTIMO_LATIDO.clave !== clave || Date.now() - ULTIMO_LATIDO.en > 10_000) latir()
+    // El ritmo según la red y si la pestaña se ve (ritmo.ts): con red lenta u oculta, menos latidos.
+    const ritmo = cadaTanto(latir, () => intervaloPresencia(!document.hidden, redHolgadaAhora()))
+    document.addEventListener('visibilitychange', ritmo.ahora)
     return () => {
-      window.clearInterval(t)
-      document.removeEventListener('visibilitychange', latir)
+      ritmo.detener()
+      document.removeEventListener('visibilitychange', ritmo.ahora)
     }
   }, [latir])
   return equipo
 }
 
 function Punto({ estado, borde }: { estado: Persona['estado']; borde: string }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   return (
     <Box
       component="span"
@@ -134,7 +146,7 @@ function Punto({ estado, borde }: { estado: Persona['estado']; borde: string }) 
         width: 9,
         height: 9,
         borderRadius: '50%',
-        bgcolor: COLOR[estado],
+        bgcolor: PALETA[COLOR[estado]],
         border: `1.5px solid ${borde}`,
         display: 'block',
       }}
@@ -142,7 +154,9 @@ function Punto({ estado, borde }: { estado: Persona['estado']; borde: string }) 
   )
 }
 
-function Inicial({ p, tam = 26, borde = PALETA.superficie }: { p: Persona; tam?: number; borde?: string }) {
+function Inicial({ p, tam = 26, borde: bordePedido }: { p: Persona; tam?: number; borde?: string }) {
+  const PALETA = usarPaleta()
+  const borde = bordePedido ?? PALETA.superficie
   // La foto de perfil, si la tiene (2026-10-12); si no, las iniciales.
   const foto = useFotoDe(p.id)
   return (
@@ -156,7 +170,7 @@ function Inicial({ p, tam = 26, borde = PALETA.superficie }: { p: Persona; tam?:
         sx={{
           width: tam,
           height: tam,
-          fontSize: tam * 0.42,
+          fontSize: pasoMasCercano(tam * 0.42),
           fontWeight: 600,
           bgcolor: PALETA.superficieMedia,
           color: p.estado === 'desconectado' ? PALETA.textoTenue : 'text.primary',
@@ -179,6 +193,7 @@ export default function EquipoEnLinea({
    *  pasa aquí para no mandar dos latidos. */
   equipoExterno?: Persona[]
 }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const propio = usePresencia(documentoId, lugar, !equipoExterno)
   const equipo = equipoExterno ?? propio
   const navegar = useNavigate()
@@ -188,7 +203,6 @@ export default function EquipoEnLinea({
   // El botón único del celular (src/actividad.ts): la cuenta y cómo abrir esta lista.
   useEffect(() => { publicarCuenta('equipo', enLinea) }, [enLinea])
   useEffect(() => { registrarApertura('equipo', (a) => setAncla(a)); return () => registrarApertura('equipo', null) }, [])
-  const aqui = documentoId ? activos.filter((p) => p.documento_id === documentoId) : []
   const visibles = activos.slice(0, 4)
 
   // Aviso de llegadas: solo la cuenta administradora (avisoLlegadas.ts).
@@ -207,17 +221,6 @@ export default function EquipoEnLinea({
 
   return (
     <>
-      {aqui.length > 0 && (
-        <Tooltip
-          title={`${aqui.map((p) => p.nombre).join(', ')} también ${aqui.length > 1 ? 'tienen' : 'tiene'} abierto este documento. Guarden por turnos para no pisarse.`}
-        >
-          <Chip
-            size="small"
-            label={`También aquí: ${aqui.map((p) => p.nombre.split(' ')[0]).join(', ')}`}
-            sx={{ display: { xs: 'none', md: 'inline-flex' }, mr: 1, height: 22, fontSize: 12 }}
-          />
-        </Tooltip>
-      )}
       <Tooltip title={`Equipo: ${enLinea} en línea. Clic para ver quién está trabajando.`}>
         <ButtonBase
           onClick={(e) => setAncla(e.currentTarget)}
@@ -233,11 +236,11 @@ export default function EquipoEnLinea({
           ) : null}
           {/* En el celular, solo los rostros o un icono con el número: el texto no cabe. */}
           {visibles.length === 0 && (
-            <Badge badgeContent={enLinea} color="success" sx={{ display: { xs: 'inline-flex', sm: 'none' }, '& .MuiBadge-badge': { fontSize: 10, height: 16, minWidth: 16 } }}>
+            <Badge badgeContent={enLinea} color="success" sx={{ display: { xs: 'inline-flex', sm: 'none' }, '& .MuiBadge-badge': { fontSize: 11, height: 16, minWidth: 16 } }}>
               <GroupsOutlinedIcon sx={{ fontSize: 22 }} />
             </Badge>
           )}
-          <Typography component="span" sx={{ fontSize: 12.5, color: 'inherit', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}>
+          <Typography component="span" sx={{ fontSize: 13, color: 'inherit', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}>
             {activos.length > visibles.length ? `+${activos.length - visibles.length} · ` : ''}
             {enLinea} en línea
           </Typography>
@@ -258,7 +261,7 @@ export default function EquipoEnLinea({
           <Box sx={{ display: 'flex', alignItems: 'center', px: 2, pb: 0.5 }}>
             <Tooltip title="Solo en su cuenta: un tono suave cuando alguien entra a Qillqa. Nadie más lo oye ni lo ve.">
               <FormControlLabel
-                sx={{ flex: 1, mr: 0, '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}
+                sx={{ flex: 1, mr: 0, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
                 control={
                   <Switch
                     size="small"
@@ -287,7 +290,7 @@ export default function EquipoEnLinea({
           return (
             <Box key={estado}>
               <Divider sx={{ my: 0.5 }} />
-              <Typography variant="caption" sx={{ px: 2, color: COLOR[estado], fontWeight: 600 }}>
+              <Typography variant="caption" sx={{ px: 2, color: PALETA[COLOR[estado]], fontWeight: 600 }}>
                 {ETIQUETA[estado]} ({grupo.length})
               </Typography>
               {grupo.map((p) => (
@@ -331,16 +334,21 @@ export default function EquipoEnLinea({
           )
         })}
       </Popover>
-      <Snackbar
-        open={llegada !== ''}
-        autoHideDuration={8000}
-        onClose={() => setLlegada('')}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-      >
-        <Alert severity="info" variant="filled" onClose={() => setLlegada('')} sx={{ bgcolor: PALETA.texto }}>
-          {llegada}
-        </Alert>
-      </Snackbar>
+      {/* Fuera de la barra (2026-11-11): su backdrop-filter dejaba este aviso «abajo a la izquierda» de la BARRA, encima
+          del título. Por un portal sale a la ventana; en el celular, sobre la barra inferior. */}
+      <Portal>
+        <Snackbar
+          open={llegada !== ''}
+          autoHideDuration={8000}
+          onClose={() => setLlegada('')}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+          sx={{ bottom: { xs: 'calc(76px + env(safe-area-inset-bottom))', sm: 24 } }}
+        >
+          <Alert severity="info" variant="filled" onClose={() => setLlegada('')} sx={{ bgcolor: PALETA.texto }}>
+            {llegada}
+          </Alert>
+        </Snackbar>
+      </Portal>
     </>
   )
 }

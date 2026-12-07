@@ -1,7 +1,9 @@
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { iniciarUso, registrarVista } from './uso'
+import Fondo from './componentes/Fondo'
 import PantallaCarga from './componentes/PantallaCarga'
+import Qinti from './componentes/qinti/Qinti'
 import { cargarPagina } from './arranque'
 import { MEDIATECA } from '@qillqa/rikchay/modulo'
 import { RENDICION } from '@qillqa/yupay/modulo'
@@ -10,18 +12,24 @@ import { RIMAY } from '@qillqa/rimay/modulo'
 import { PUNKU } from '@qillqa/punku/modulo'
 import { QHAWANA } from '@qillqa/qhawana/modulo'
 import { WAYRA } from '@qillqa/wayra/modulo'
-import { DOCUMENTOS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/modulo'
+import { RAPHI } from '@qillqa/raphi/modulo'
+import { YACHAY } from '@qillqa/yachay/modulo'
+import { DOCUMENTOS, HOJAS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/modulo'
 import ConModulo from './componentes/ConModulo'
-import type { IdModulo } from './navegacion'
+import LimitePantalla from './componentes/LimitePantalla'
+import Ir from './paginas/Ir'
+import { veGeneradorPrompts, type IdModulo } from './navegacion'
+import { api, sesionVigente } from './api'
 import { enMarco } from './vista'
+import { recordarVisible, veEspacioPersonal } from './contextoEmisor.ts'
 
 // Cada página es un trozo propio (2026-10-13, «carga muy lento»): el primer acceso baja solo lo
 // común (React, MUI, el marco) y la página que se abre; el resto llega al entrar en ella, y el
 // service worker lo guarda todo por detrás para abrir sin red (vite.publicacion.ts, public/sw.js).
 /** Los módulos que entran por su manifiesto web (Tiqsi). La pantalla se carga con el cargador de Qillqa. */
-const MODULOS_WEB = [DOCUMENTOS, PROYECTOS, REPRESENTACION, MEDIATECA, RENDICION, MINKA, RIMAY, PUNKU, QHAWANA, WAYRA]
+const MODULOS_WEB = [DOCUMENTOS, HOJAS, PROYECTOS, REPRESENTACION, MEDIATECA, RENDICION, MINKA, RIMAY, PUNKU, QHAWANA, WAYRA, RAPHI, YACHAY]
 // Cada pantalla de cada módulo (la principal y las de su lista `pantallas`), con la ruta que declara.
-const PANTALLAS_WEB = MODULOS_WEB.flatMap((modulo) => [
+export const PANTALLAS_WEB = MODULOS_WEB.flatMap((modulo) => [
   { modulo, ruta: modulo.ruta, Pantalla: cargarPagina(modulo.cargar) },
   ...(modulo.pantallas ?? []).map((p) => ({ modulo, ruta: p.ruta, Pantalla: cargarPagina(p.cargar) })),
 ])
@@ -33,12 +41,16 @@ const CambiarClave = cargarPagina(() => import('./paginas/CambiarClave'))
 const PanelAdmin = cargarPagina(() => import('./paginas/PanelAdmin'))
 const Directorio = cargarPagina(() => import('./paginas/Directorio'))
 const MesasDePartes = cargarPagina(() => import('./paginas/MesasDePartes'))
+const Prompts = cargarPagina(() => import('./paginas/Prompts'))
+const Consolidados = cargarPagina(() => import('./paginas/Consolidados'))
 const Contrasenas = cargarPagina(() => import('./paginas/Contrasenas'))
 const Inicio = cargarPagina(() => import('./paginas/Inicio'))
 const Mapa = cargarPagina(() => import('./paginas/Mapa'))
 const Prensa = cargarPagina(() => import('./paginas/Prensa'))
 const Perfil = cargarPagina(() => import('./paginas/Perfil'))
 const Bienvenida = cargarPagina(() => import('./paginas/Bienvenida'))
+// El Drive (2026-11-28): el archivo personal de una sola cuenta, en su propio módulo.
+const Drive = cargarPagina(() => import('./paginas/Drive'))
 
 // Las guardas son COMPONENTES y leen la sesión al renderizarse, en cada
 // navegación. Antes la ruta /clave decidía con una expresión evaluada al
@@ -46,7 +58,9 @@ const Bienvenida = cargarPagina(() => import('./paginas/Bienvenida'))
 // la decisión tomada SIN token y devolvía al login; solo un refresco la
 // recalculaba (Edison 2026-10-01: «a veces hay que refrescar la página para
 // que aparezca el cambio de contraseña»).
-const conToken = () => Boolean(localStorage.getItem('qillqa_token'))
+// Vencido cuenta como SIN sesión: así se va al ingreso antes de que nada pregunte al servidor (2026-11-28,
+// `api.ts::sesionVigente`), en vez de arrancar la aplicación a medias y descubrirlo con un 401.
+const conToken = () => sesionVigente()
 const claveTemporal = () => localStorage.getItem('qillqa_clave_temporal') === 'si'
 // Datos al primer ingreso (2026-10-18): después de la contraseña, el paso de bienvenida.
 const datosPendientes = () => localStorage.getItem('qillqa_datos_pendientes') === 'si'
@@ -58,6 +72,36 @@ function ConSesion({ children }: { children: React.ReactElement }) {
   if (claveTemporal()) return <Navigate to="/clave" replace />
   if (datosPendientes()) return <Navigate to="/bienvenida" replace />
   return children
+}
+
+/** La página «Generador de prompts», solo para su dueño (2026-11-16, Edison: «visible solo para mí»; los prompts siguen
+ *  abiertos en los demás módulos). Pregunta al servidor cada vez: una sesión abierta antes del cambio no traía el dato. */
+function SoloDuenoPrompts({ children }: { children: React.ReactElement }) {
+  const [ve, setVe] = useState<boolean | null>(veGeneradorPrompts() ? true : null)
+  useEffect(() => {
+    let vivo = true
+    api<{ visible: boolean }>('/api/pegar/generador')
+      .then((r) => { localStorage.setItem('qillqa_generador_prompts', r.visible ? 'si' : 'no'); if (vivo) setVe(r.visible) })
+      .catch(() => { if (vivo) setVe(veGeneradorPrompts()) })
+    return () => { vivo = false }
+  }, [])
+  if (ve === null) return <PantallaCarga />
+  return ve ? children : <Navigate to="/" replace />
+}
+
+/** El Drive, solo para su dueño (2026-11-18, antes el espacio personal): pregunta al servidor cada vez; para cualquier
+ *  otra cuenta la ruta no existe y vuelve al inicio. */
+function SoloDuenoPersonal({ children }: { children: React.ReactElement }) {
+  const [ve, setVe] = useState<boolean | null>(veEspacioPersonal() ? true : null)
+  useEffect(() => {
+    let vivo = true
+    api<{ visible: boolean }>('/api/personal/visible')
+      .then((r) => { recordarVisible(r.visible); if (vivo) setVe(r.visible) })
+      .catch(() => { if (vivo) setVe(veEspacioPersonal()) })
+    return () => { vivo = false }
+  }, [])
+  if (ve === null) return <PantallaCarga />
+  return ve ? children : <Navigate to="/" replace />
 }
 
 function SoloConToken({ children }: { children: React.ReactElement }) {
@@ -98,6 +142,12 @@ function SeguirRuta() {
   return null
 }
 
+/** La red de la pantalla, que se reinicia al cambiar de dirección (componentes/LimitePantalla.tsx). */
+function ConRed({ children }: { children: React.ReactNode }) {
+  const { pathname, search } = useLocation()
+  return <LimitePantalla ruta={pathname + search}>{children}</LimitePantalla>
+}
+
 export default function App() {
   return (
     // React Router 7 envuelve cada navegación en startTransition (en la 6 era v7_startTransition): al
@@ -105,8 +155,12 @@ export default function App() {
     // pantallazo en blanco); la línea de carga solo se ve al abrir en frío.
     <BrowserRouter>
       {/* Mientras llega el trozo de la primera página, la pantalla de carga de index.html. */}
+      <Fondo />
       <SeguirRuta />
       <RegistrarUso />
+      {/* La compañera: una sola para todas las páginas (2026-11-24). */}
+      <Qinti />
+      <ConRed>
       <Suspense fallback={<PantallaCarga />}>
       <Routes>
         <Route path="/login" element={<Login />} />
@@ -144,6 +198,10 @@ export default function App() {
         />
         {/* Datos del titular y accesos de las mesas de partes (2026-10-08). */}
         <Route path="/mesas-de-partes" element={<ConSesion><MesasDePartes /></ConSesion>} />
+        {/* El generador de prompts: el catálogo de todos los prompts, por categoría (2026-11-07). */}
+        <Route path="/prompts" element={<ConSesion><SoloDuenoPrompts><Prompts /></SoloDuenoPrompts></ConSesion>} />
+        {/* El motor de consolidados: tablas, gráficos, indicadores e informes de lo que los módulos sistematizaron (2026-11-08). */}
+        <Route path="/consolidados" element={<ConSesion><Consolidados /></ConSesion>} />
         {/* Módulo Contraseñas (2026-10-08). */}
         <Route path="/contrasenas" element={<ConSesion><ConModulo id="contrasenas"><Contrasenas /></ConModulo></ConSesion>} />
         <Route
@@ -157,6 +215,7 @@ export default function App() {
         {/* Plataforma (piloto 2026-10-01): una puerta común y los proyectos. */}
         {/* /inicio era la puerta común antes de ser la entrada: se conserva. */}
         <Route path="/inicio" element={<Navigate to="/" replace />} />
+        <Route path="/ir" element={<Ir />} />
         <Route path="/mapa" element={<ConSesion><ConModulo id="mapa"><Mapa /></ConModulo></ConSesion>} />
         {/* Los módulos aislados (Tiqsi web): su ruta y su pantalla las declara su manifiesto, siempre con sesión y
             con su interruptor de Administración (fase 10.2b). */}
@@ -174,9 +233,16 @@ export default function App() {
         {/* Las pantallas PÚBLICAS de los módulos, sin sesión: la mesa de partes virtual (2026-10-12; Punku P4) —quien
             envía documentos a la entidad no tiene cuenta (backend/app/api/mesa_publica.py). */}
         {PUBLICAS_WEB.map(({ ruta, Pantalla }) => <Route key={ruta} path={ruta} element={<Pantalla />} />)}
+        {/* El Drive (2026-11-28): solo su dueño; el resto de la app no sabe que existe. Los documentos personales ya
+            no viven en una ruta aparte: se escriben en Gestión documental con el emisor «Personal» (contextoEmisor.ts),
+            y /personal, la ruta de antes, lleva aquí. */}
+        <Route path="/drive" element={<ConSesion><SoloDuenoPersonal><Drive /></SoloDuenoPersonal></ConSesion>} />
+        <Route path="/personal" element={<Navigate to="/drive" replace />} />
+        <Route path="/personal/documentos/:id" element={<Navigate to="/documentos" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
+      </ConRed>
     </BrowserRouter>
   )
 }

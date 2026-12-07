@@ -112,7 +112,7 @@ export default function CambiarClave() {
       {obligatorio && (
         <Alert severity="info" sx={{ mb: 2 }}>
           Su contraseña es <b>temporal</b>. Elija una propia para continuar; nadie más la sabrá.
-          <Box component="span" sx={{ display: 'block', mt: 0.75, fontSize: 12.5 }}>
+          <Box component="span" sx={{ display: 'block', mt: 0.75, fontSize: 13 }}>
             Si el navegador avisa «contraseña filtrada», es por la temporal: ciérrelo.
           </Box>
         </Alert>

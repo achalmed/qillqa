@@ -5,7 +5,6 @@ en docker-compose.yml / .env). Ningun modulo debe leer os.environ
 directamente: siempre a traves de `config`.
 """
 
-from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 
 
@@ -19,14 +18,22 @@ class Configuracion(BaseSettings):
     jwt_secret: str = "cambiar-en-produccion"
     # Claves de las mesas de partes (servicios/boveda.py, 2026-10-08): clave Fernet propia. Si
     # falta, se deriva de jwt_secret; cambiar jwt_secret sin definir esta deja ilegibles las claves.
-    # Lectura doble (2026-10-22): el .env de producción la trae con su nombre viejo, SGDP_BOVEDA_CLAVE; cambia de
-    # nombre, NUNCA de valor (con otro, las claves guardadas de las mesas de partes quedan ilegibles).
-    qillqa_boveda_clave: str = Field("", validation_alias=AliasChoices("QILLQA_BOVEDA_CLAVE", "SGDP_BOVEDA_CLAVE"))
+    # Se llamó SGDP_BOVEDA_CLAVE hasta el corte (2026-10-22): cambió de nombre, NUNCA de valor (con otro, las claves
+    # guardadas de las mesas de partes quedan ilegibles).
+    qillqa_boveda_clave: str = ""
     horas_sesion: int = 12
+    # El esquema de la API (`/docs`, `/redoc`, `/openapi.json`) se sirve solo con DOCUMENTACION_API=1 (auditoría AD-04,
+    # 2026-11-14): por el enlace público describía cada ruta y cada campo a quien lo pidiera. Para la instancia de prueba.
+    documentacion_api: bool = False
     # Cuenta administradora inicial: la siembra la crea si no existe (ADMIN_USUARIO / ADMIN_CLAVE en
     # .env; sin clave, la clave inicial es el propio usuario y se obliga a cambiarla). DOC7 2026-09-20.
     admin_usuario: str = "admin"
     admin_clave: str = ""
+    # Quién ve la página «Generador de prompts» (2026-11-16, Edison: «esta sección debe ser visible solo para mí; en todos
+    # los demás lugares los prompts siguen sin ninguna restricción»): el `nombre_usuario` de QILLQA_GENERADOR_PROMPTS_PARA
+    # o, si falta, el dueño de los trabajos personales de Yachay. Sin ninguno de los dos, nadie la ve (cerrado por defecto).
+    qillqa_generador_prompts_para: str = ""
+    yachay_dueno_trabajos_personales: str = ""
 
     # Motor documental: ruta del Marco Documental (framework LaTeX).
     # TODOS los documentos —a mano o por la web— viven en
@@ -53,6 +60,12 @@ class Configuracion(BaseSettings):
     nombre_grupo_parlamentario: str = "Grupo parlamentario"
     nombre_programa_radio: str = "Programa de radio"
     lugar: str = "Lima"
+    # Ubigeo por defecto del Directorio (2026-10-27, servicios/ubigeo.py): el distrito que proponen los selectores de lugar y
+    # el departamento que gana cuando un nombre escrito se repite en varios («San Juan Bautista»). UBIGEO_DEFECTO en el .env.
+    ubigeo_defecto: str = "050101"
+    # El departamento de la entidad (DEPARTAMENTO_DESPACHO del .env, el mismo que nombra el tema de la región en el chat;
+    # 2026-11-09): el lugar con que abre Contactos (2026-11-14). Vacío: el departamento de UBIGEO_DEFECTO.
+    departamento_despacho: str = ""
 
     # Directorio de marcadores institucionales (proyecto aparte) del que se
     # SIEMBRA el directorio institucional de Qillqa. Se lee al importar.
@@ -100,6 +113,9 @@ class Configuracion(BaseSettings):
     imagenes_cache_mb: int = 200
     imagenes_cache_dias: int = 30
     xdg_cache_home: str = ""
+    # El archivo con cada sigla de la entidad y su significado, que la sincronización del diccionario escribe y el
+    # marco documental carga por TEXINPUTS (2026-11-30). Vacío: <XDG_DATA_HOME>/qillqa/diccionario/.
+    siglas_tex: str = ""
 
     # Biblioteca Calibre (2026-10-06): metadata.db que se lee en SOLO LECTURA para buscar obras y
     # citarlas (servicios/biblioteca.py). Si falta, la del workspace (CALIBRE_DB de core/env.py);
@@ -132,7 +148,7 @@ class Configuracion(BaseSettings):
     # la de arriba. La API puede ir por localhost y la gente por el nombre de la LAN.
     openproject_url_publica: str = ""
     # Dirección de Qillqa para los enlaces «Abrir en Qillqa» que se escriben en OpenProject.
-    qillqa_url_publica: str = Field("", validation_alias=AliasChoices("QILLQA_URL_PUBLICA", "SGDP_URL_PUBLICA"))
+    qillqa_url_publica: str = ""
     # Avisos push (Web Push, 2026-10-13; servicios/push.py). Sin estas, el sistema genera su par
     # VAPID la primera vez y lo guarda cifrado en `ajustes`; definirlas fija el par (p. ej., al
     # mudar la base). VAPID_CONTACTO: un correo o la dirección https de Qillqa para el servicio de push.
@@ -150,6 +166,21 @@ class Configuracion(BaseSettings):
 config = Configuracion()
 
 
+def ve_generador_prompts(nombre_usuario: str | None) -> bool:
+    """¿Esta cuenta ve la página «Generador de prompts»? Solo su dueño (ver `qillqa_generador_prompts_para`)."""
+    dueno = (config.qillqa_generador_prompts_para or config.yachay_dueno_trabajos_personales).strip().lower()
+    return bool(dueno) and (nombre_usuario or "").strip().lower() == dueno
+
+# Los secretos de fábrica (el de arriba y el de `.env.example`): con uno de ellos cualquiera firma una sesión de
+# administrador y descifra la bóveda derivada. La API se niega a arrancar con ellos (auditoría AD-05, 2026-11-14).
+SECRETOS_DE_FABRICA = frozenset({"", "cambiar-en-produccion", "cambia-esto"})
+
+
+def secreto_de_fabrica() -> bool:
+    """Si JWT_SECRET falta o es uno de los de fábrica (`SECRETOS_DE_FABRICA`)."""
+    return config.jwt_secret.strip() in SECRETOS_DE_FABRICA
+
+
 def raiz_informes_sr() -> "Path":
     """Carpeta de los ISR: ISR_RAIZ o, si falta, <archivo documental>/../representacion."""
     from pathlib import Path
@@ -159,7 +190,7 @@ def raiz_informes_sr() -> "Path":
 def raiz_fototeca() -> "Path":
     """Carpeta de la Mediateca (2026-10-19): MEDIATECA_DIR; si falta, <PICTURES_DIR>/mediateca o
     ~/Pictures/mediateca. FOTOTECA_DIR (la carpeta de antes, con originales por SHA-256) solo la usa
-    el migrador (scripts/mediateca/migrar.py)."""
+    el migrador de 2026-10-19 (retirado; etiqueta antes-retiro-mediateca-2026-10-27)."""
     from pathlib import Path
     if config.mediateca_dir:
         return Path(config.mediateca_dir).expanduser()
@@ -178,9 +209,40 @@ def url_mediateca() -> str:
         return config.mediateca_database_url
     base, _, nombre = config.database_url.rpartition("/")
     nombre, signo, parametros = nombre.partition("?")
-    # La documental de producción se llama aún «sgdp» hasta que el corte la renombre: su Mediateca es «mediateca».
-    nueva = "mediateca" if nombre in ("qillqa", "sgdp") else f"{nombre}_mediateca"
+    nueva = "mediateca" if nombre == "qillqa" else f"{nombre}_mediateca"
     return f"{base}/{nueva}{signo}{parametros}"
+
+
+def url_raphi() -> str:
+    """La base de Raphi (R6, 2026-10-27): la documental con «_raphi» (qillqa → qillqa_raphi; la de prueba,
+    qillqa_prueba_raphi). RAPHI_DATABASE_URL en el .env la reemplaza. Raphi la crea al arrancar si falta."""
+    base, _, nombre = config.database_url.rpartition("/")
+    nombre, signo, parametros = nombre.partition("?")
+    return f"{base}/{nombre}_raphi{signo}{parametros}"
+
+
+def raiz_raphi() -> "Path":
+    """Lo subido a Raphi y las salidas de sus trabajos (se purgan a las 24 h): $XDG_CACHE_HOME/qillqa/raphi (por
+    omisión ~/.cache/qillqa/raphi), nunca la carpeta del escritorio de Raphi. RAPHI_DIR en el .env la reemplaza."""
+    from pathlib import Path
+    base = Path(config.xdg_cache_home) if config.xdg_cache_home else Path.home() / ".cache"
+    return base / "qillqa" / "raphi"
+
+
+def url_yachay() -> str:
+    """La base de Inteligencia Legislativa (Yachay Y1, 2026-10-27): la documental con «_yachay» (qillqa → qillqa_yachay;
+    la de prueba, qillqa_prueba_yachay). YACHAY_DATABASE_URL en el .env la reemplaza. Yachay la crea al arrancar si falta."""
+    base, _, nombre = config.database_url.rpartition("/")
+    nombre, signo, parametros = nombre.partition("?")
+    return f"{base}/{nombre}_yachay{signo}{parametros}"
+
+
+def raiz_yachay() -> "Path":
+    """Las cachés de Inteligencia Legislativa (texto de los informes, la última página de El Peruano): $XDG_CACHE_HOME/qillqa/yachay
+    (por omisión ~/.cache/qillqa/yachay), borrable. YACHAY_DIR en el .env la reemplaza. Nunca dentro de la biblioteca."""
+    from pathlib import Path
+    base = Path(config.xdg_cache_home) if config.xdg_cache_home else Path.home() / ".cache"
+    return base / "qillqa" / "yachay"
 
 
 def raiz_rendiciones() -> "Path":

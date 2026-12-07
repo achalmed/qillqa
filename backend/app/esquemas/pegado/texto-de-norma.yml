@@ -1,0 +1,46 @@
+# backend/app/esquemas/pegado/texto-de-norma.yml — contrato de pegado: el texto de una norma corregido del OCR
+# Contrato de pegado: el texto de una norma escaneada, artículo por artículo, corregido con la IA del asesor (Yachay,
+# 2026-11-15; idea de Edison: «subir con un prompt más el PDF o la información de la norma y pegar el resultado»). Lo
+# produce prompts/06 legislativo/prompt_32_texto_de_norma con el paquete que arma
+# `GET /api/inteligencia/normas/{clave}/correccion`. Lo lee `POST /api/inteligencia/normas/{clave}/correccion/pegar`: cada
+# artículo se empareja por su `localizador` con la unidad de la norma, se muestra el antes y el después y la persona acepta
+# o descarta cada uno; lo aceptado queda como capa propia (`textos_corregidos`) que una reingesta desde Calibre respeta.
+tipo: texto-de-norma
+version: 1
+titulo: Texto de una norma corregido
+modulo: inteligencia
+prompt: "prompts/06 legislativo/prompt_32_texto_de_norma.md"
+campos:
+  norma:
+    etiqueta: Norma
+    tipo: texto
+    destino: norma
+    ayuda: la denominación y el número, como en el paquete («Ley N.° 27506»)
+  articulos:
+    etiqueta: Artículos
+    tipo: lista_bloques
+    esquema: articulo
+    obligatorio: true
+  dudas:
+    etiqueta: Dudas del modelo
+    tipo: lista
+    destino: null
+    ayuda: lo que no se pudo leer, los rótulos quitados, [FALTA] o [UNIDOS], con su localizador
+bloques:
+  articulo:
+    localizador:
+      etiqueta: Artículo
+      tipo: texto
+      obligatorio: true
+      destino: localizador
+      ayuda: igual al del paquete («art. 5», «art. 10 (2)», «disp. final primera»)
+    titulo:
+      etiqueta: Sumilla
+      tipo: texto
+      destino: titulo
+      ayuda: el rótulo breve del artículo («Definición»); null si no tiene
+    texto:
+      etiqueta: Texto corregido
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto

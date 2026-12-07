@@ -49,7 +49,7 @@ async def mapa(
     completo = grafo.anotar_correspondencia(completo, date.fromisoformat(hoy_lima()))
     if not foco:
         return completo
-    sub = await grafo.con_archivos(sesion, grafo.vecindad(completo, foco, saltos), foco)
+    sub = await grafo.con_archivos(sesion, grafo.completar_cadenas(completo, grafo.vecindad(completo, foco, saltos)), foco)
     if foco.startswith("rend:") and foco[5:].isdigit() and rendiciones is not None:
         s = await rendiciones.sustentos(int(foco[5:]))
         if s is not None:

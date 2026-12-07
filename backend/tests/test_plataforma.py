@@ -16,7 +16,7 @@ import app.api as paquete_api  # noqa: E402
 from app import plataforma  # noqa: E402
 from app.servicios import modulos as svc_modulos  # noqa: E402
 
-PROYECTOS = {"qillqa", "qillqasqa", "punku", "rimay", "minka", "yupay", "rikchay", "qhawana", "wayra", "tullpu", "kuyuy", "awana"}
+PROYECTOS = {"qillqa", "qillqasqa", "punku", "rimay", "minka", "yupay", "rikchay", "qhawana", "wayra", "tullpu", "kuyuy", "awana", "raphi", "yachay"}
 
 
 def _routers_de_app_api() -> dict[int, str]:
@@ -53,7 +53,16 @@ def test_el_anfitrion_registra_todo_y_sabe_a_donde_va_cada_modulo():
     assert set(plataforma.PROYECTO.values()) <= PROYECTOS
     assert plataforma.PROYECTO["chat"] == "rimay" and plataforma.PROYECTO["proyectos"] == "qillqasqa"
     tareas = {m.id: [t.__name__ for t in m.tareas] for m in a.modulos if m.tareas}
-    assert tareas == {"tareas": ["_recordatorios", "_programacion"], "chat": ["_telegram"], "openproject": ["_openproject"]}
+    assert tareas == {"tareas": ["_recordatorios", "_programacion"], "chat": ["_telegram", "_vencidas"], "openproject": ["_openproject"],
+                      "documentos": ["_saludos_aniversario"], "raphi": ["repartidor", "purga"],
+                      # La sincronía automática de Inteligencia Legislativa (Yachay Y1): las fuentes baratas, cada pocas horas.
+                      "inteligencia": ["bucle"],
+                      # Los avisos del Observatorio (Qhawana, 2026-11-09): la ejecución del presupuesto, con sus gráficos; y la
+                      # coyuntura diaria con su GIF (2026-11-14, `qhawana/coyuntura.py`; el envío, apagado de fábrica).
+                      "observatorio": ["bucle", "bucle_coyuntura"],
+                      # Los datos abiertos de la Mesa de Partes (Punku, 2026-11-10), sus avisos programados (2026-11-15) y la
+                      # caducidad de lo recibido (2026-12-03): lo que dejó de servir, a la papelera, una vez al día.
+                      "recibidos": ["_datos_abiertos", "_avisos_programados", "_caducidad"]}
 
 
 def test_reparte_las_bandejas_durables_de_qillqa_y_de_los_modulos():
@@ -67,7 +76,7 @@ def test_reparte_las_bandejas_durables_de_qillqa_y_de_los_modulos():
     from tiqsi.bandeja_sql import BandejaSQL
 
     anf = plataforma.crear_anfitrion()
-    assert set(anf.bandejas) == {"qillqa", "qillqa-salida", "fototeca", "tareas", "chat", "recibidos", "piezas", "documentos"}
+    assert set(anf.bandejas) == {"qillqa", "qillqa-salida", "fototeca", "tareas", "chat", "recibidos", "piezas", "documentos", "raphi", "inteligencia"}
     assert isinstance(anf.bandejas["qillqa"], BandejaEventosSistema)
     # Lo que Qillqa manda a los módulos aislados tras su commit (Rimay R1): su tabla, en la base documental.
     assert isinstance(anf.bandejas["qillqa-salida"], BandejaSQL) and "qillqa_bandeja" in Base.metadata.tables

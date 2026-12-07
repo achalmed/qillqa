@@ -25,7 +25,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import MailOutlineIcon from '@mui/icons-material/MailOutline'
 import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import { api } from '../../api'
-import { PALETA } from '../../paleta'
+import { usarPaleta } from '@qillqa/tiqsi'
 import { ETIQUETA_ROL, celularLegible, enlaceCorreo, enlaceLlamada, type Tarjeta } from '../../perfil'
 import { haceCuanto } from '../EquipoEnLinea'
 import AvatarPersona from './AvatarPersona'
@@ -60,6 +60,7 @@ export async function copiarTexto(texto: string): Promise<void> {
 
 /** Una fila de dato: etiqueta pequeña arriba, valor abajo y el botón de texto «Copiar». */
 export function FilaDato({ etiqueta, valor, copia }: { etiqueta: string; valor: string; copia?: string }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const [copiado, setCopiado] = useState(false)
   const copiar = async () => {
     try {
@@ -74,7 +75,7 @@ export function FilaDato({ etiqueta, valor, copia }: { etiqueta: string; valor: 
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.9, '& + &': { borderTop: '1px solid', borderColor: 'divider' } }}>
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="caption" color="text.secondary" component="div" sx={{ lineHeight: 1.3 }}>{etiqueta}</Typography>
-        <Typography sx={{ fontSize: 15, overflowWrap: 'anywhere' }}>{valor}</Typography>
+        <Typography sx={{ fontSize: 16, overflowWrap: 'anywhere' }}>{valor}</Typography>
       </Box>
       <Button size="small" onClick={() => void copiar()} sx={{ flexShrink: 0, minWidth: 76, color: copiado ? PALETA.exito : 'primary.main' }}>
         {copiado ? 'Copiado' : 'Copiar'}
@@ -90,7 +91,7 @@ function Accion({ texto, icono, href, alPulsar }: { texto: string; icono: React.
     <Button
       variant="outlined"
       {...destino}
-      sx={{ flex: '1 1 0', minWidth: 0, flexDirection: 'column', gap: 0.25, py: 1, px: 0.5, borderRadius: 2.5, borderColor: 'divider', fontSize: 12.5, lineHeight: 1.2, textTransform: 'none', '& svg': { fontSize: 22 } }}
+      sx={{ flex: '1 1 0', minWidth: 0, flexDirection: 'column', gap: 0.25, py: 1, px: 0.5, borderRadius: 2.5, borderColor: 'divider', fontSize: 13, lineHeight: 1.2, textTransform: 'none', '& svg': { fontSize: 22 } }}
     >
       {icono}
       {texto}
@@ -105,6 +106,7 @@ function estadoDe(t: Tarjeta): string {
 }
 
 function Contenido({ t, alCerrar }: { t: Tarjeta; alCerrar: () => void }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const navegar = useNavigate()
   const ir = (ruta: string) => {
     alCerrar()
@@ -133,7 +135,7 @@ function Contenido({ t, alCerrar }: { t: Tarjeta; alCerrar: () => void }) {
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 0.25, mt: -1 }}>
         <AvatarPersona id={t.id} nombre={t.nombre} tamano={96} sx={{ mb: 1 }} />
-        <Typography component="h2" sx={{ fontSize: 19, fontWeight: 650, lineHeight: 1.25 }}>{t.nombre}</Typography>
+        <Typography component="h2" sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25 }}>{t.nombre}</Typography>
         <Typography variant="body2" color="text.secondary">{t.cargo && t.cargo !== rol ? `${t.cargo} · ${rol}` : rol}</Typography>
         <Typography variant="caption" sx={{ color: t.estado === 'en_linea' ? PALETA.exito : PALETA.textoTenue }}>{t.activo ? estadoDe(t) : 'Cuenta desactivada'}</Typography>
         {t.acerca && <Typography variant="body2" sx={{ mt: 0.75, color: 'text.primary', maxWidth: 360 }}>{t.acerca}</Typography>}
@@ -154,6 +156,7 @@ function Contenido({ t, alCerrar }: { t: Tarjeta; alCerrar: () => void }) {
 }
 
 export default function TarjetaContacto() {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const tema = useTheme()
   const celular = useMediaQuery(tema.breakpoints.down('sm'))
   const [abierta, setAbierta] = useState(false)

@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 # entorno.sh — qillqa: dónde vive el despliegue (la carpeta de operaciones del despacho) y su .env; lo cargan
 # iniciar.sh, respaldar.sh y enlace.sh. Contrato ADR-15 (ola 9, 2026-10-10): QILLQA_OPERACIONES → por defecto
-# $DESPACHO_DIR/operaciones/qillqa (DESPACHO_DIR de core/env.sh del workspace); allí viven .env y respaldos/.
-# Nunca enlaces simbólicos entre repos. Un despliegue local sin despacho pone su .env en la raíz del repo.
+# $DESPACHO_DIR/operaciones/qillqa (QILLQA_OPERACIONES de core/env.sh); allí vive el .env (R7). Los respaldos, nunca en la
+# laptop (decisión del autor, 2026-11-21): en $RESPALDOS_DIR/cliente/qillqa (el disco externo de core/env.sh) o ninguno;
+# `qillqa_respaldo_externo` lo comprueba. `docker compose` suelto no ve el .env: antes, `source entorno.sh && qillqa_cargar_env`.
+# Nunca enlaces simbólicos entre repos. Un despliegue fuera del espacio de trabajo (sin core/env.sh) pone su .env en la raíz del repo.
 #
 # Uso:  source entorno.sh && qillqa_cargar_env      (define y exporta QILLQA_RAIZ, QILLQA_OPERACIONES, QILLQA_ENV,
 #                                                 QILLQA_RESPALDOS y las variables del .env)
 #       ./entorno.sh --comprobar                   (rutas resueltas y si existen; no imprime valores del .env)
 qillqa_entorno() {
   QILLQA_RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  if [[ -z "${DESPACHO_DIR:-}" ]]; then
+  # Dentro del espacio de trabajo manda core/env.sh (QILLQA_OPERACIONES, R7 de la auditoría del 2026-10-25): así el
+  # servicio, el temporizador y una terminal resuelven la misma carpeta aunque alguien deje un .env en la raíz.
+  if [[ -z "${QILLQA_OPERACIONES:-}" || -z "${RESPALDOS_DIR:-}" ]]; then
     local up="$QILLQA_RAIZ"
     while [[ "$up" != / && ! -f "$up/core/env.sh" ]]; do up="$(dirname "$up")"; done
     # shellcheck disable=SC1091
     [[ -f "$up/core/env.sh" ]] && source "$up/core/env.sh"
   fi
-  # Lectura doble (2026-10-22): la unidad del servicio en producción la define con su nombre viejo.
-  QILLQA_OPERACIONES="${QILLQA_OPERACIONES:-${SGDP_OPERACIONES:-}}"
   if [[ -z "${QILLQA_OPERACIONES:-}" ]]; then
     if [[ -f "$QILLQA_RAIZ/.env" && ! -L "$QILLQA_RAIZ/.env" ]]; then
       QILLQA_OPERACIONES="$QILLQA_RAIZ"                       # despliegue local sin despacho
@@ -27,8 +29,27 @@ qillqa_entorno() {
     fi
   fi
   QILLQA_ENV="${QILLQA_OPERACIONES:+$QILLQA_OPERACIONES/.env}"
-  QILLQA_RESPALDOS="${QILLQA_OPERACIONES:+$QILLQA_OPERACIONES/respaldos}"
+  # QILLQA_RESPALDOS explícito manda; si no, el disco externo. Sin RESPALDOS_DIR queda vacío y no se respalda.
+  QILLQA_RESPALDOS="${QILLQA_RESPALDOS:-${RESPALDOS_DIR:+$RESPALDOS_DIR/cliente/qillqa}}"
   export QILLQA_RAIZ QILLQA_OPERACIONES QILLQA_ENV QILLQA_RESPALDOS
+  return 0
+}
+
+# 0 si la carpeta de respaldos (por omisión QILLQA_RESPALDOS) está en un disco que no es el de la laptop y está montado;
+# 1 con el motivo. Sin el disco externo no se respalda en otro lugar: se detiene y avisa (2026-11-21).
+qillqa_respaldo_externo() {
+  local destino="${1:-${QILLQA_RESPALDOS:-}}" base
+  if [[ -z "$destino" ]]; then
+    echo "[error] Sin carpeta de respaldos: defina RESPALDOS_DIR (core/env.sh) o QILLQA_RESPALDOS." >&2; return 1
+  fi
+  if [[ -n "${ARCHDISK_DIR:-}" && "$destino" == "$ARCHDISK_DIR"/* ]] && ! mountpoint -q "$ARCHDISK_DIR"; then
+    echo "[error] El disco de respaldos no está montado ($ARCHDISK_DIR): no se respalda, y nunca en la laptop." >&2; return 1
+  fi
+  base="$destino"; while [[ ! -e "$base" ]]; do base="$(dirname "$base")"; done
+  if [[ "$(stat -c %d "$base")" == "$(stat -c %d /)" || "$(stat -c %d "$base")" == "$(stat -c %d "$HOME")" \
+        || "$(stat -f -c %T "$base")" == tmpfs ]]; then
+    echo "[error] $destino no está en el disco externo: los respaldos nunca van a la laptop." >&2; return 1
+  fi
   return 0
 }
 

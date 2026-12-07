@@ -4,6 +4,7 @@
  *   ┌ foto grande con el botón de cámara · nombre · «Info» ┐
  *   │ Nombre · Celular · Correo · DNI · Cargo · Rol · Usuario │  ← filas tocables
  *   └ Cambiar contraseña (la página de siempre, /clave)     ┘
+ *     Tokens de los studios (2026-11-17, componentes/perfil/TokensStudios.tsx): emitir y revocar el de Yachay.
  *
  * Cada fila abre su edición en una hoja inferior (diálogo en escritorio) que guarda SOLO ese
  * dato (`PUT /api/cuenta/perfil`). El rol se muestra y lo cambia quien administra; el cargo se
@@ -45,16 +46,18 @@ import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import LockResetIcon from '@mui/icons-material/LockReset'
+import SdStorageOutlinedIcon from '@mui/icons-material/SdStorageOutlined'
 import MailOutlineIcon from '@mui/icons-material/MailOutline'
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
 import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined'
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline'
-import { api, subirArchivo } from '../api'
+import { api, borrarDatosDeEsteEquipo, subirArchivo } from '../api'
 import Marco from '../componentes/Marco'
 import AvatarPersona from '../componentes/perfil/AvatarPersona'
 import AvisosYSonidos from '../componentes/perfil/AvisosYSonidos'
+import TokensStudios from '../componentes/perfil/TokensStudios'
 import { abrirTarjeta, ponerVersion } from '../componentes/perfil/fotos'
 import { useVentanaVisible } from '@qillqa/rimay/publico'
 import { PALETA } from '../paleta'
@@ -82,7 +85,7 @@ function Fila({ icono, etiqueta, valor, ayuda, alPulsar }: { icono: React.ReactN
       <Box sx={{ color: PALETA.textoTenue, display: 'flex', flexShrink: 0 }}>{icono}</Box>
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="caption" color="text.secondary" component="div" sx={{ lineHeight: 1.3 }}>{etiqueta}</Typography>
-        <Typography sx={{ fontSize: 15.5, color: valor ? 'text.primary' : 'primary.main', overflowWrap: 'anywhere' }}>{valor || 'Añadir'}</Typography>
+        <Typography sx={{ fontSize: 16, color: valor ? 'text.primary' : 'primary.main', overflowWrap: 'anywhere' }}>{valor || 'Añadir'}</Typography>
         {ayuda && <Typography variant="caption" sx={{ color: PALETA.textoTenue, display: 'block', lineHeight: 1.3 }}>{ayuda}</Typography>}
       </Box>
       {alPulsar && <ChevronRightIcon sx={{ color: PALETA.apagado, flexShrink: 0 }} />}
@@ -92,6 +95,46 @@ function Fila({ icono, etiqueta, valor, ayuda, alPulsar }: { icono: React.ReactN
 
 /** «Mostrar mi estado en línea a los demás» (2026-10-19): apagado, el equipo me ve desconectado; el
  *  administrador sigue viendo el estado real (Administración → Uso). */
+/** Los datos guardados en este equipo (2026-11-13): cuánto ocupan y el borrado explícito, para un equipo prestado.
+ *  Cerrar sesión ya no los borra (api.ts::cerrarSesion): así todo abre al instante al volver. */
+function DatosDelEquipo({ alAviso }: { alAviso: (t: string) => void }) {
+  const [ocupa, setOcupa] = useState('')
+  const [confirmar, setConfirmar] = useState(false)
+  const [borrando, setBorrando] = useState(false)
+  const medir = () => {
+    void navigator.storage?.estimate?.().then((e) => {
+      const mb = (e.usage ?? 0) / (1024 * 1024)
+      setOcupa(mb < 1 ? 'Menos de 1 MB' : `${Math.round(mb)} MB`)
+    }).catch(() => undefined)
+  }
+  useEffect(medir, [])
+  const borrar = async () => {
+    setBorrando(true)
+    await borrarDatosDeEsteEquipo().catch(() => undefined)
+    setBorrando(false)
+    setConfirmar(false)
+    medir()
+    alAviso('Se borraron los datos de este equipo')
+  }
+  return (
+    <>
+      <Fila icono={<SdStorageOutlinedIcon />} etiqueta={ocupa ? `Datos en este equipo · ${ocupa}` : 'Datos en este equipo'} valor="Borrar los datos de este equipo" alPulsar={() => setConfirmar(true)} />
+      <Dialog open={confirmar} onClose={() => !borrando && setConfirmar(false)} maxWidth="xs" fullWidth>
+        <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Typography sx={{ fontSize: 17, fontWeight: 600 }}>¿Borrar los datos de este equipo?</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Qillqa guarda en este equipo lo que ya abrió (documentos, contactos, chat, agenda) para abrir al instante y seguir viéndolo sin señal. Bórrelo solo si el equipo es prestado o lo usará otra persona. En el servidor no se borra nada y la sesión sigue abierta.
+          </Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 0.5 }}>
+            <Button onClick={() => setConfirmar(false)} disabled={borrando}>Cancelar</Button>
+            <Button variant="contained" color="error" onClick={() => void borrar()} disabled={borrando}>Borrar</Button>
+          </Box>
+        </Box>
+      </Dialog>
+    </>
+  )
+}
+
 function MostrarPresencia({ alAviso }: { alAviso: (t: string) => void }) {
   const [visible, setVisible] = useState<boolean | null>(null)
   useEffect(() => { api<{ visible: boolean }>('/api/presencia/visible').then((r) => setVisible(r.visible)).catch(() => setVisible(true)) }, [])
@@ -212,13 +255,13 @@ function HojaEdicion({ campo: pedido, perfil, alCerrar, alGuardado }: { campo: C
       }}
       {...extra}
       inputRef={extra.autoFocus ? primero : undefined}
-      sx={{ '& input, & textarea': { fontSize: { xs: 16, md: 15 } } }}
+      sx={{ '& input, & textarea': { fontSize: { xs: 16, md: 16 } } }}
     />
   )
 
   const cuerpo = (
     <Box component="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); void guardar() }} sx={{ px: 2, pt: 1.5, pb: 2 }}>
-      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 650, mb: 0.5 }}>{TITULO[campo]}</Typography>
+      <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, mb: 0.5 }}>{TITULO[campo]}</Typography>
       {campo === 'nombre' && (
         <>
           {campoTexto('nombres', 'Nombres', { autoFocus: true, autoComplete: 'given-name', inputProps: { maxLength: 80, autoCapitalize: 'words' } })}
@@ -365,7 +408,7 @@ export default function Perfil() {
                 <MenuItem onClick={() => void quitarFoto()}><ListItemIcon><DeleteOutlineIcon fontSize="small" /></ListItemIcon>Quitar la foto</MenuItem>
               </Menu>
             </Box>
-            <Typography component="h2" sx={{ fontSize: 21, fontWeight: 650, lineHeight: 1.25 }}>{perfil.nombre}</Typography>
+            <Typography component="h2" sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25 }}>{perfil.nombre}</Typography>
             <Typography variant="body2" color="text.secondary">{perfil.cargo && perfil.cargo !== rol ? `${perfil.cargo} · ${rol}` : rol}</Typography>
             <ButtonBase onClick={() => setCampo('acerca')} sx={{ mt: 1, px: 1.5, py: 0.75, borderRadius: 2, maxWidth: '100%', '&:hover': { bgcolor: PALETA.superficieTenue } }}>
               <Typography variant="body2" sx={{ color: perfil.acerca ? 'text.primary' : 'primary.main', overflowWrap: 'anywhere' }}>{perfil.acerca || 'Añadir Info'}</Typography>
@@ -397,6 +440,11 @@ export default function Perfil() {
 
           <Tarjeta>
             <Fila icono={<LockResetIcon />} etiqueta="Seguridad" valor="Cambiar contraseña" alPulsar={() => navegar('/clave')} />
+            {perfil.rol !== 'invitado' && <TokensStudios Fila={Fila} alAviso={setAviso} />}
+          </Tarjeta>
+
+          <Tarjeta>
+            <DatosDelEquipo alAviso={setAviso} />
           </Tarjeta>
         </Box>
       )}

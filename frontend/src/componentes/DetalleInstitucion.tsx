@@ -11,7 +11,8 @@
  *     a pantalla completa;
  *   - arriba, «Lo que usa el sistema»: cada dato con su uso y si está;
  *   - las autoridades con su contacto pulsable y editables desde aquí, y
- *     «Agregar autoridad» con la institución ya puesta.
+ *     «Agregar autoridad» con la institución ya puesta;
+ *   - sus DOCUMENTOS (2026-11-14): lo enviado a ella y lo recibido de ella (directorio/DocumentosDeFicha.tsx).
  * Crear o quitar enlaces sigue siendo solo del administrador (el backend
  * rechaza al resto con 403); verlos, de todos.
  */
@@ -47,8 +48,11 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import { api } from '../api'
-import { NIVELES, iniciales, requisitosInstitucion, tipoUno, tratamientoLegible, type Institucion, type Persona } from '../directorio'
+import { NIVELES, fechaLegible, iniciales, pendientesDe, requisitosInstitucion, rotuloCampo, tipoUno, tratamientoLegible, type Institucion, type Persona } from '../directorio'
 import { confirmar } from './Dialogos'
+import DocumentosDeFicha from './directorio/DocumentosDeFicha'
+import TextoApa from './TextoApa'
+import { referenciaDato, referenciaFuente, referenciaNormaTexto } from '../fuentesApa'
 import { PALETA } from '../paleta'
 
 /** Se conserva el nombre: lo importan el organigrama y otras piezas. */
@@ -94,7 +98,7 @@ function Seccion({ titulo, n, accion, children }: { titulo: string; n?: number; 
   return (
     <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: 1.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-        <Typography sx={{ fontWeight: 650, fontSize: 14.5, flex: 1 }}>
+        <Typography sx={{ fontWeight: 600, fontSize: 14, flex: 1 }}>
           {titulo}
           {n !== undefined && <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}> · {n}</Box>}
         </Typography>
@@ -171,6 +175,7 @@ export function FichaInstitucion({
   }
   const entidad = ruta[0] ?? null
   const requisitos = requisitosInstitucion(inst, personas ? personas.filter((p) => p.activo).length : null)
+  const pendientes = pendientesDe(inst)
   const completos = requisitos.filter((r) => r.ok).length
 
   const agregarEnlace = async () => {
@@ -201,8 +206,8 @@ export function FichaInstitucion({
   /** Un dato de contacto: etiqueta, valor (enlace si es URL) y copiar. */
   const dato = (etiqueta: string, valor: string, tipo: 'texto' | 'url' | 'correo' | 'tel' = 'texto') => (
     <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, py: 0.5, minWidth: 0, borderTop: '1px solid', borderColor: 'divider', '&:first-of-type': { borderTop: 'none' } }}>
-      <Typography sx={{ fontSize: 12.5, color: 'text.secondary', width: { xs: 104, sm: 128 }, flexShrink: 0 }}>{etiqueta}</Typography>
-      <Box sx={{ flex: 1, minWidth: 0, fontSize: 13.5, overflowWrap: 'anywhere' }}>
+      <Typography sx={{ fontSize: 13, color: 'text.secondary', width: { xs: 104, sm: 128 }, flexShrink: 0 }}>{etiqueta}</Typography>
+      <Box sx={{ flex: 1, minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' }}>
         {!valor ? (
           <Box component="span" sx={{ color: 'text.disabled' }}>—</Box>
         ) : tipo === 'url' ? (
@@ -233,14 +238,14 @@ export function FichaInstitucion({
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.25, mb: 0.5 }}>
             {ruta.map((r) => (
               <Box key={r.id} sx={{ display: 'inline-flex', alignItems: 'center' }}>
-                <Link component="button" onClick={() => alNavegar(r.id)} sx={{ fontSize: 12.5 }}>{r.siglas || r.nombre}</Link>
+                <Link component="button" onClick={() => alNavegar(r.id)} sx={{ fontSize: 13 }}>{r.siglas || r.nombre}</Link>
                 <ChevronRightIcon sx={{ fontSize: 15, color: 'text.disabled' }} />
               </Box>
             ))}
           </Box>
         )}
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-          <Typography component="h2" sx={{ fontSize: { xs: 17, sm: 19 }, fontWeight: 700, lineHeight: 1.3, flex: 1, overflowWrap: 'anywhere' }}>
+          <Typography component="h2" sx={{ fontSize: { xs: 16, sm: 20 }, fontWeight: 700, lineHeight: 1.3, flex: 1, overflowWrap: 'anywhere' }}>
             {inst.siglas && <Box component="span" sx={{ color: 'primary.main' }}>{inst.siglas} · </Box>}
             {inst.nombre}
           </Typography>
@@ -250,13 +255,11 @@ export function FichaInstitucion({
             </IconButton>
           )}
         </Box>
-        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mt: 0.75 }}>
-          <Chip size="small" label={tipoUno(inst.tipo)} />
-          {inst.categoria && <Chip size="small" variant="outlined" color="secondary" label={ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria} />}
-          {inst.nivel_gobierno && <Chip size="small" variant="outlined" label={`Nivel ${NIVELES[inst.nivel_gobierno]?.toLowerCase() ?? inst.nivel_gobierno}`} />}
-          {inst.region && <Chip size="small" variant="outlined" label={inst.region} />}
-          {!inst.activo && <Chip size="small" color="error" label="Inactiva: no se sugiere" />}
-        </Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          {[tipoUno(inst.tipo), inst.categoria ? ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria : '', inst.nivel_gobierno ? `nivel ${NIVELES[inst.nivel_gobierno]?.toLowerCase() ?? inst.nivel_gobierno}` : '',
+            inst.lugar || inst.region || ''].filter(Boolean).join(' · ')}
+          {!inst.activo && <Box component="span" sx={{ color: 'error.main', fontWeight: 600 }}> · Inactiva: no se sugiere</Box>}
+        </Typography>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
           <Button size="small" variant="contained" startIcon={<EditIcon />} onClick={() => alEditar(inst)}>Editar datos</Button>
           {alNuevaPersona && <Button size="small" variant="outlined" startIcon={<PersonAddAlt1OutlinedIcon />} onClick={() => alNuevaPersona(inst.id)}>Agregar autoridad</Button>}
@@ -277,7 +280,7 @@ export function FichaInstitucion({
                 {r.ok ? <CheckCircleIcon sx={{ fontSize: 18, color: 'success.main', mt: 0.1 }} /> : <ErrorOutlineIcon sx={{ fontSize: 18, color: 'warning.main', mt: 0.1 }} />}
                 <Box sx={{ minWidth: 0 }}>
                   <Typography sx={{ fontSize: 13, fontWeight: 600, color: r.ok ? 'text.primary' : 'warning.dark' }}>{r.texto}{r.ok ? '' : ': falta'}</Typography>
-                  <Typography sx={{ fontSize: 11.5, color: 'text.secondary', lineHeight: 1.35 }}>{r.uso}</Typography>
+                  <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.35 }}>{r.uso}</Typography>
                 </Box>
               </Box>
             ))}
@@ -292,7 +295,22 @@ export function FichaInstitucion({
       )}
 
       <Seccion titulo="Contacto y trámite">
+        {/* Lo que falta o está por confirmar en la entidad (2026-10-28): una línea, sin plegables. */}
+        {(pendientes.falta.length > 0 || pendientes.confirmar.length > 0 || pendientes.nota) && (
+          <Box sx={{ mb: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+            {pendientes.falta.length > 0 && (
+              <Typography sx={{ fontSize: 13, color: 'text.secondary' }}><b>Falta:</b> {pendientes.falta.map(rotuloCampo).join(', ')}</Typography>
+            )}
+            {pendientes.confirmar.length > 0 && (
+              <Typography sx={{ fontSize: 13, color: 'text.secondary' }}><b>Por confirmar:</b> {pendientes.confirmar.map(rotuloCampo).join(', ')}</Typography>
+            )}
+            {pendientes.nota && <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{pendientes.nota}</Typography>}
+          </Box>
+        )}
         {dato('Mesa de partes', inst.url_mesa_partes, 'url')}
+        {/* El correo de la mesa de partes virtual y el horario de atención, junto al enlace (2026-10-28), con «Copiar». */}
+        {inst.email_mesa_partes && dato('Correo de mesa de partes', inst.email_mesa_partes, 'correo')}
+        {inst.horario && dato('Horario', inst.horario)}
         {dato('Portal oficial', inst.url_oficial, 'url')}
         {dato('Correo', inst.email, 'correo')}
         {dato('Teléfono', inst.telefono, 'tel')}
@@ -322,8 +340,8 @@ export function FichaInstitucion({
                   <Link component="button" color="inherit" underline="hover" onClick={() => alVerPersona(p)} sx={{ font: 'inherit', textAlign: 'left' }}>{p.nombre}</Link>
                 ) : p.nombre}
               </Typography>
-              {p.cargo && <Typography sx={{ fontSize: 12.5, color: 'text.secondary', lineHeight: 1.35 }}>{p.cargo}{p.area ? ` · ${p.area}` : ''}</Typography>}
-              <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 0.25, fontSize: 12.5 }}>
+              {p.cargo && <Typography sx={{ fontSize: 13, color: 'text.secondary', lineHeight: 1.35 }}>{p.cargo}{p.area ? ` · ${p.area}` : ''}</Typography>}
+              <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 0.25, fontSize: 13 }}>
                 {p.celular && <Link href={`tel:${p.celular.replace(/\s/g, '')}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}><PhoneIphoneIcon sx={{ fontSize: 14 }} />{p.celular}</Link>}
                 {p.telefono && p.telefono !== p.celular && <Link href={`tel:${p.telefono.replace(/\s/g, '')}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}><LocalPhoneOutlinedIcon sx={{ fontSize: 14 }} />{p.telefono}</Link>}
                 {p.anexo && <Box component="span" sx={{ color: 'text.secondary' }}>Anexo {p.anexo}</Box>}
@@ -340,10 +358,16 @@ export function FichaInstitucion({
         ))}
       </Seccion>
 
+      {/* Lo enviado a la institución (su entidad, el cargo de un destinatario o una copia) y lo recibido de ella
+          (2026-11-14, Edison: «encontrar un documento enviado a una entidad»). */}
+      {localStorage.getItem('qillqa_rol') !== 'invitado' && (
+        <Box sx={{ mb: 2 }}><DocumentosDeFicha institucionId={inst.id} /></Box>
+      )}
+
       <Seccion titulo="Dependencias" n={hijos.length}>
         {hijos.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
-            Sin dependencias. Para colgar aquí una dirección u oficina, edítela y elija esta institución en «Depende de».
+            Sin dependencias: edite una oficina y elija esta institución en «Depende de».
           </Typography>
         ) : (
           <Box sx={{ maxHeight: 320, overflowY: 'auto', mx: -0.5 }}>
@@ -355,9 +379,9 @@ export function FichaInstitucion({
                 sx={{ display: 'flex', alignItems: 'center', gap: 0.75, px: 0.5, py: 0.6, borderRadius: 1, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
               >
                 <SubdirectoryArrowRightIcon sx={{ fontSize: 16, color: 'text.disabled' }} />
-                <Typography sx={{ fontSize: 13.5, flex: 1, minWidth: 0 }}>{h.siglas ? <b>{h.siglas} · </b> : null}{h.nombre}</Typography>
-                {h.categoria && <Chip size="small" variant="outlined" label={ETIQUETA_CATEGORIA[h.categoria] ?? h.categoria} sx={{ height: 19, fontSize: 10.5, display: { xs: 'none', sm: 'flex' } }} />}
-                {nietos(h.id) > 0 && <Chip size="small" label={nietos(h.id)} sx={{ height: 19, fontSize: 10.5 }} />}
+                <Typography sx={{ fontSize: 14, flex: 1, minWidth: 0 }}>{h.siglas ? <b>{h.siglas} · </b> : null}{h.nombre}</Typography>
+                {h.categoria && <Chip size="small" variant="outlined" label={ETIQUETA_CATEGORIA[h.categoria] ?? h.categoria} sx={{ height: 19, fontSize: 11, display: { xs: 'none', sm: 'flex' } }} />}
+                {nietos(h.id) > 0 && <Chip size="small" label={nietos(h.id)} sx={{ height: 19, fontSize: 11 }} />}
               </Box>
             ))}
           </Box>
@@ -398,14 +422,31 @@ export function FichaInstitucion({
         </Collapse>
       </Seccion>
 
-      {/* Procedencia del organigrama (actualización periódica). */}
-      {(inst.fuente || inst.url_fuente || inst.norma || inst.fecha_consulta) && (
-        <Seccion titulo="Procedencia (organigrama oficial)">
-          {inst.fuente && <Typography variant="body2">Fuente: {inst.fuente}</Typography>}
-          {inst.norma && <Typography variant="body2">Norma: {inst.norma}</Typography>}
-          {inst.fecha_consulta && <Typography variant="body2">Consultado: {inst.fecha_consulta}</Typography>}
-          {inst.url_fuente && (
-            <Link href={inst.url_fuente} target="_blank" rel="noopener" sx={{ fontSize: 13.5 }}>Ver documento oficial <OpenInNewIcon sx={{ fontSize: 12 }} /></Link>
+      {/* Procedencia: la general (organigrama oficial, actualización periódica) y, desde el 2026-10-28, la de cada dato
+          (de dónde salió, cuándo y si falta confirmarlo), para el directorio completo de las entidades. */}
+      {(inst.fuente || inst.url_fuente || inst.norma || inst.fecha_consulta || (inst.procedencia ?? []).length > 0) && (
+        <Seccion titulo="Procedencia">
+          {/* En APA 7 (2026-11-16, docs/decisiones.md §Toda fuente, en APA 7): la fuente como página consultada (autor, título,
+              «Recuperado el …», la URL entera) y la norma como norma peruana; la forma, la de `fuentesApa.ts` y Tiqsi. */}
+          {(inst.fuente || inst.url_fuente) && <Typography variant="body2">Fuente: <TextoApa texto={referenciaFuente(inst)} /></Typography>}
+          {inst.norma && <Typography variant="body2" sx={{ mt: 0.5 }}>Norma: <TextoApa texto={referenciaNormaTexto(inst.norma)} /></Typography>}
+          {inst.fecha_consulta && !inst.url_fuente && <Typography variant="body2">Consultado: {fechaLegible(inst.fecha_consulta)}</Typography>}
+          {(inst.procedencia ?? []).length > 0 && (
+            <Box sx={{ mt: inst.fuente || inst.url_fuente || inst.norma || inst.fecha_consulta ? 1 : 0 }}>
+              {(inst.procedencia ?? []).map((d, k) => (
+                <Box key={`${d.campo}-${k}`} sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25, py: 0.5,
+                  borderTop: k ? '1px solid' : 'none', borderColor: 'divider' }}>
+                  <Typography sx={{ fontSize: 13, color: 'text.secondary', width: { xs: 104, sm: 128 }, flexShrink: 0 }}>{rotuloCampo(d.campo)}</Typography>
+                  <Box sx={{ flex: 1, minWidth: 0, fontSize: 13, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }}>
+                    {/* La procedencia del dato, en APA con su URL entera (2026-11-16). */}
+                    {d.url ? <TextoApa texto={referenciaDato(inst, d.url, d.fecha)} />
+                      : <Box component="span" sx={{ color: 'text.disabled' }}>sin enlace</Box>}
+                    {d.fecha && !d.url && <Box component="span" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>{fechaLegible(d.fecha)}</Box>}
+                    {d.confirmar && <Chip size="small" variant="outlined" label="por confirmar" sx={{ height: 20, fontSize: 11 }} />}
+                  </Box>
+                </Box>
+              ))}
+            </Box>
           )}
         </Seccion>
       )}

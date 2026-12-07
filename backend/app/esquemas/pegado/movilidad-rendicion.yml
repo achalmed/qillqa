@@ -1,0 +1,51 @@
+# backend/app/esquemas/pegado/movilidad-rendicion.yml — contrato de pegado: los tramos de movilidad de una rendición
+# Lo produce prompts/06 legislativo/prompt_28_movilidad_de_rendicion (2026-11-10, Edison: «un prompt que convierta las
+# agendas de la Semana de representación en tramos de la rendición con montos aproximados»). La persona copia el prompt
+# con las actividades, los topes y los tramos ya registrados (Yupay, `GET /api/rendiciones/{id}/movilidad/contexto-ia`),
+# lo usa con su IA y pega la respuesta. Lo interpreta POST /api/rendiciones/{id}/movilidad/pegar: por día, completa lo
+# que falta, actualiza lo que vino de un prompt y deja lo escrito a mano salvo que la persona lo pida; avisa del tope.
+tipo: movilidad-rendicion
+version: 1
+titulo: Movilidad de la rendición
+modulo: rendiciones
+prompt: "prompts/06 legislativo/prompt_28_movilidad_de_rendicion.md"
+campos:
+  tramos:
+    etiqueta: Tramos de movilidad
+    tipo: lista_bloques
+    esquema: tramo
+    obligatorio: true
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  tramo:
+    fecha:
+      etiqueta: Fecha
+      tipo: fecha
+      obligatorio: true
+      destino: fecha
+    hora:
+      etiqueta: Hora
+      tipo: hora
+      destino: hora
+    desde:
+      etiqueta: Del
+      tipo: texto
+      obligatorio: true
+      destino: desde
+    hasta:
+      etiqueta: Al
+      tipo: texto
+      obligatorio: true
+      destino: hasta
+    monto:
+      etiqueta: Monto
+      tipo: importe
+      destino: monto
+    actividad:
+      etiqueta: Actividad
+      tipo: texto
+      destino: actividad
+      ayuda: "el código de la actividad a la que se va (A-01…), o null para la vuelta al hospedaje u otro tramo"

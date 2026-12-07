@@ -6,10 +6,12 @@
 // la mesa y se avisa cómo instalarla.
 import { api } from './api'
 
-/** La extensión marca la página de Qillqa con data-qillqa-extension al cargar; la instalada antes del 2026-10-22, con
- * data-sgdp-extension (se deja de leer en la fase 7). */
-export const extensionInstalada = (): boolean =>
-  Boolean(document.documentElement.dataset.qillqaExtension || document.documentElement.dataset.sgdpExtension)
+/** La extensión marca la página de Qillqa con su versión en data-qillqa-extension al cargar; la instalada antes del
+ * 2026-10-22, con data-sgdp-extension (se deja de leer en la fase 7). null si no hay extensión. */
+export const versionInstalada = (): string | null =>
+  document.documentElement.dataset.qillqaExtension || document.documentElement.dataset.sgdpExtension || null
+
+export const extensionInstalada = (): boolean => versionInstalada() !== null
 
 /** Abre la mesa de partes (desde un clic) y, si hay extensión, le pasa el documento. */
 export async function abrirMesaDePartes(documentoId: number, url: string): Promise<'extension' | 'sin-extension'> {
@@ -23,4 +25,42 @@ export async function abrirMesaDePartes(documentoId: number, url: string): Promi
     location.origin,
   )
   return 'extension'
+}
+
+// --- La versión y su descarga, siempre a mano (2026-10-28, Edison: «siempre debería estar presente para descargar y
+// actualizar en cualquier momento»). La vigente la dice el manifiesto en la API; la instalada, la marca de arriba.
+
+/** ¿`a` es más nueva que `b`? Por números («1.10.0» > «1.9.2»). */
+export function esMasNueva(a: string, b: string): boolean {
+  const pa = a.split('.').map((x) => parseInt(x, 10) || 0)
+  const pb = b.split('.').map((x) => parseInt(x, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
+  }
+  return false
+}
+
+let vigente: Promise<string> | null = null
+/** La versión vigente (`GET /api/mesa/extension`), pedida una vez por carga de la página. */
+export function versionVigente(): Promise<string> {
+  vigente ??= api<{ version: string }>('/api/mesa/extension')
+    .then((r) => r.version)
+    .catch(() => {
+      vigente = null
+      return ''
+    })
+  return vigente
+}
+
+/** En el celular no se instalan extensiones de escritorio: la opción se explica, no se descarga. */
+export const esCelular = (): boolean => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+
+const EVENTO = 'qillqa:extension'
+/** Abre la ventana de la extensión desde cualquier menú (la monta una sola vez el Marco). */
+export const abrirExtension = (descargar = false) =>
+  window.dispatchEvent(new CustomEvent<boolean>(EVENTO, { detail: descargar }))
+export function alAbrirExtension(fn: (descargar: boolean) => void): () => void {
+  const oir = (e: Event) => fn((e as CustomEvent<boolean>).detail)
+  window.addEventListener(EVENTO, oir)
+  return () => window.removeEventListener(EVENTO, oir)
 }

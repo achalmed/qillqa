@@ -1,0 +1,236 @@
+# backend/app/esquemas/catalogo.yml — EL CATÁLOGO DE PROMPTS de Qillqa (2026-11-07; servicios/pegado/catalogo.py).
+#
+# Edison: «el generador debe ser el lugar desde el cual administramos y organizamos nuestros prompts especializados… no
+# quiero que cada módulo tenga su propio sistema de generación de prompts». Qillqa NO llama a ningún modelo: la persona
+# copia el prompt (con el contexto que arma cada módulo), lo usa con la IA externa que prefiera y pega el resultado.
+#
+# Aquí viven las CATEGORÍAS del catálogo y cómo entra cada formato de pegado del anfitrión. Las entradas de un formato las
+# aporta el módulo dueño cuando ofrece `prompts()` en su capacidad (`aporta:`): la Mesa de Partes (recibidos.v1) aporta
+# sus perfiles de análisis especializado desde su tipología; Inteligencia Legislativa (normas.v1) aporta sus miradas desde
+# su catálogo de estudios. Así no hay dos listas: cada módulo es dueño de las suyas y Qillqa las reúne, las ordena y
+# sirve el texto de cada prompt (`GET /api/pegar/prompt/{tipo}?variante=`). Sin el módulo, el formato entra con sus
+# variantes tal como el esquema las declara.
+version: 1
+
+categorias:
+  recepcion:        {nombre: Recepción y registro, orden: 1, descripcion: Lo que convierte un documento o una tarea en un registro de Qillqa (recibidos, agenda, seguimiento, tareas, comprobantes, piezas).}
+  inversion:        {nombre: Inversión pública, orden: 2, descripcion: Proyectos de inversión (CUI), expedientes técnicos, ejecución de obras.}
+  presupuesto:      {nombre: Presupuesto, orden: 3, descripcion: Demandas y gestiones presupuestales, ejecución del gasto, modificaciones.}
+  legislativo:      {nombre: Inteligencia Legislativa, orden: 4, descripcion: Normas y proyectos de ley desde treinta y una miradas; opiniones y pedidos sobre una iniciativa; la ficha y el análisis de un proyecto.}
+  informes:         {nombre: Informes y documentos institucionales, orden: 5, descripcion: Informes técnicos, institucionales, de control y auditoría; su estudio de fondo por clase de documento.}
+  pedidos:          {nombre: Pedidos de información y respuestas, orden: 6, descripcion: Lo que el despacho pide y lo que las entidades responden, punto por punto.}
+  gestion:          {nombre: Gestión pública y servicios, orden: 7, descripcion: Gestión institucional, instrumentos, metas; servicios públicos y sectores.}
+  fiscalizacion:    {nombre: Fiscalización y seguimiento institucional, orden: 8, descripcion: Denuncias, observaciones de control, cumplimiento de recomendaciones, documentos judiciales.}
+  representacion:   {nombre: Semana de representación y territorio, orden: 9, descripcion: Actividades de representación, problemas y brechas de un territorio, su informe.}
+  ciudadania:       {nombre: Atención ciudadana, orden: 10, descripcion: Solicitudes de personas y organizaciones, pedidos de intervención.}
+  correspondencia:  {nombre: Correspondencia, agenda y actas, orden: 11, descripcion: Oficios y comunicaciones, invitaciones y citaciones, actas y compromisos; la redacción de documentos oficiales.}
+  contrataciones:   {nombre: Contrataciones públicas, orden: 12, descripcion: Procesos de selección, contratos, ejecución contractual, controversias.}
+  emergencias:      {nombre: Emergencias y riesgos, orden: 13, descripcion: Eventos, daños, ayuda y prevención.}
+  datos:            {nombre: Datos, tablas y anexos, orden: 14, descripcion: Tablas y cifras de un documento, paquetes de archivos de un envío.}
+  seguimiento:      {nombre: Seguimiento y pendientes, orden: 15, descripcion: El estado de un caso, lo enviado sin respuesta, los compromisos.}
+  prensa:           {nombre: Prensa y comunicación, orden: 16, descripcion: Noticias para el chat, piezas de prensa y mensajes de envío.}
+  escritura:        {nombre: Investigación y escritura, orden: 17, descripcion: Los escritos de Yachay (tesis, monografías, informes…) y su presentación lámina por lámina.}
+  estudio:          {nombre: Estudio y lectura por partes, orden: 18, descripcion: Estudiar una obra capítulo por capítulo o lámina por lámina (libros de texto, tesis, artículos, clases, expedientes técnicos): conceptos, teoremas, métodos, glosario, mapa de relaciones, preguntas y fichas.}
+
+# Cómo entra al catálogo cada formato de pegado del anfitrión. `aporta`: la capacidad cuyo `prompts()` trae las entradas
+# del formato (si está montada); lo demás describe la entrada del prompt base (y `variantes:` las suyas).
+formatos:
+  documento-recibido:
+    categoria: recepcion
+    nombre: Registro de un documento recibido (primer nivel)
+    finalidad: Identifica un documento recibido y lo que pide, para registrarlo en la Mesa de Partes.
+    objeto: recibido
+    necesita: [archivo]
+    ficha: ""
+  proyecto-ley-recibido:
+    categoria: legislativo
+    nombre: Proyecto de ley recibido
+    finalidad: Registra un proyecto de ley que llega, con su ficha.
+    objeto: recibido
+    necesita: [archivo]
+    ficha: proyecto_ley
+  analisis-documental:
+    aporta: recibidos.v1
+    categoria: correspondencia
+    nombre: Análisis documental especializado (motor)
+    finalidad: Elige el perfil especializado que corresponde al documento y a su caso.
+    objeto: recibido
+    necesita: [ficha, texto, caso]
+    ficha: ""
+  seguimiento-documento:
+    categoria: seguimiento
+    nombre: Seguimiento de un documento enviado
+    finalidad: Sigue la ruta de un oficio enviado y sus respuestas, según lo que informa la entidad.
+    objeto: documento
+    necesita: [documento]
+    ficha: ""
+  seguimiento-recibido:
+    categoria: seguimiento
+    nombre: Seguimiento de un documento recibido
+    finalidad: Registra lo que el despacho hizo para atender un recibido (llamadas, oficios, gestiones, compromisos) y qué falta.
+    objeto: recibido
+    necesita: [ficha]
+    ficha: ""
+  agenda-actividades:
+    categoria: recepcion
+    nombre: Actividades de agenda
+    finalidad: Convierte invitaciones, citaciones y programas en actividades de la Agenda.
+    objeto: recibido
+    necesita: [archivo]
+    ficha: ""
+  registro-representacion:
+    categoria: representacion
+    nombre: Registro de la Semana de representación
+    finalidad: Registra las actividades y los pedidos de una Semana de representación.
+    objeto: actividad
+    necesita: [notas, fotos]
+    ficha: actividad_representacion
+  plan-de-tareas:
+    categoria: recepcion
+    nombre: Plan de tareas
+    finalidad: Convierte un encargo en tareas con responsable y plazo.
+    objeto: texto
+    necesita: []
+    ficha: ""
+  comprobantes-gasto:
+    categoria: recepcion
+    nombre: Comprobantes de gasto
+    finalidad: Lee los comprobantes de una rendición de viáticos desde sus fotos.
+    objeto: fotos
+    necesita: [fotos]
+    ficha: ""
+  movilidad-rendicion:
+    categoria: recepcion
+    nombre: Movilidad de la rendición
+    finalidad: Convierte las actividades de la Semana de representación en los tramos de movilidad de la rendición, con montos aproximados dentro del tope.
+    objeto: rendicion
+    necesita: []
+    ficha: ""
+  documento-administrativo:
+    categoria: correspondencia
+    nombre: Redactar un documento administrativo
+    finalidad: Redacta un oficio, memorando u otro documento oficial con las fórmulas de la casa.
+    objeto: redaccion
+    necesita: [antecedentes]
+    ficha: ""
+    variantes:
+      revision: {nombre: Revisar un documento ya redactado, finalidad: Corrige la forma de un documento oficial y anota cada observación.}
+      respuesta: {nombre: Responder un documento recibido, finalidad: Redacta el oficio que contesta un recibido de la Mesa de partes, punto por punto, con su contexto.}
+  mocion:
+    categoria: legislativo
+    nombre: Moción de orden del día
+    finalidad: Redacta una moción con su sumilla, considerandos y acuerdos.
+    objeto: redaccion
+    necesita: [antecedentes]
+    ficha: ""
+  mensaje-envio:
+    categoria: prensa
+    nombre: Mensaje de envío
+    finalidad: Redacta el mensaje breve que acompaña un documento enviado por correo o chat.
+    objeto: documento
+    necesita: [documento]
+    ficha: ""
+  proyecto-de-ley:
+    categoria: legislativo
+    nombre: Ficha del proyecto de ley
+    finalidad: Arma la ficha de una iniciativa propia, del problema a la fórmula legal.
+    objeto: proyecto
+    necesita: [idea]
+    ficha: proyecto_ley
+  aporte-externo:
+    categoria: ciudadania
+    nombre: Aporte de afuera (redes, WhatsApp, llamada o visita)
+    finalidad: Convierte una publicación, un mensaje, una llamada o una visita en un aviso del tema que le toca (denuncia, pedido ciudadano, solicitud de reunión, inversión, presupuesto, bancada).
+    objeto: texto
+    necesita: []
+    ficha: ""
+  noticia:
+    categoria: prensa
+    nombre: Noticia para el chat
+    finalidad: Convierte una noticia o un comunicado (enlace o texto) en un aviso ordenado que el chat manda al tema de noticias de su ámbito (nacional e internacional, o local y regional).
+    objeto: texto
+    necesita: []
+    ficha: ""
+  pieza-de-prensa:
+    categoria: prensa
+    nombre: Pieza de prensa
+    finalidad: Registra una noticia o nota con su estado y su acción sugerida.
+    objeto: texto
+    necesita: []
+    ficha: ""
+  ayuda-memoria:
+    categoria: legislativo
+    nombre: Ayuda memoria
+    finalidad: Prepara la ayuda memoria de un tema para el cuaderno de Yachay.
+    objeto: tema
+    necesita: [paquete]
+    ficha: ""
+  idea-de-ley:
+    categoria: legislativo
+    nombre: Idea de ley
+    finalidad: Convierte un problema que plantea el despacho en una idea de ley (problema, propuesta, normas, antecedentes, viabilidad y costo) para Ideas de ley.
+    objeto: idea
+    necesita: [contexto]
+    ficha: ""
+  laminas:
+    categoria: escritura
+    nombre: Láminas desde el documento
+    finalidad: Saca de una parte de un escrito las láminas de una sección de su presentación (titular, puntos, cifras, tabla, cita o gráfico, con su fuente y su nota), para la presentación en Yachay.
+    objeto: escrito
+    necesita: [paquete]
+    ficha: ""
+  # Sin esquema de pegado: lo pegado lo verifica Yachay (`POST /api/inteligencia/informes/{ref}/ayuda`); «Copiar» sirve la
+  # variante que aporta (`GET /api/pegar/prompt/parte-de-escrito?variante=`, yachay/docs/prompts-por-parte.md).
+  parte-de-escrito:
+    aporta: normas.v1
+    categoria: escritura
+    nombre: Una parte de un escrito (motor)
+    finalidad: El prompt de cada parte de un escrito (título, problema, objetivos, introducción, hallazgos, argumentos…), para la «Ayuda de la IA» del editor de Yachay, que lo arma con el escrito.
+    objeto: escrito
+    necesita: [contexto]
+    ficha: ""
+  texto-de-norma:
+    categoria: legislativo
+    nombre: Texto de una norma corregido
+    finalidad: Corrige artículo por artículo lo que el OCR leyó mal en una norma escaneada (palabras pegadas o partidas, signos), sin cambiar lo que dice, para su ficha en Yachay.
+    objeto: norma
+    necesita: [paquete]
+    ficha: ""
+  revision-de-escrito:
+    categoria: informes
+    nombre: Revisión académica de un escrito
+    finalidad: Revisa un escrito de escritura (tesis, monografía, ensayo, artículo, informe) por las nueve dimensiones de la revisión académica y devuelve cada hallazgo con su línea y su corrección, para los pendientes del escrito en Yachay.
+    objeto: escrito
+    necesita: [paquete]
+    ficha: ""
+  analisis-proyecto-de-ley:
+    categoria: legislativo
+    nombre: Análisis de fondo de un proyecto de ley
+    finalidad: Estudia el fondo de un proyecto de ley, su costo y su viabilidad, para el cuaderno.
+    objeto: proyecto
+    necesita: [paquete]
+    ficha: proyecto_ley
+  estudio-normativo:
+    aporta: normas.v1
+    categoria: legislativo
+    nombre: Estudio de una norma (motor)
+    finalidad: Elige y combina las miradas con que se estudia una norma o un proyecto.
+    objeto: norma
+    necesita: [paquete]
+    ficha: ""
+  estudio-documental:
+    aporta: normas.v1
+    categoria: informes
+    nombre: Estudio de un documento (motor)
+    finalidad: Clasifica un documento que no es una norma y elige las miradas que su clase exige.
+    objeto: documento_acervo
+    necesita: [paquete]
+    ficha: ""
+  estudio-de-obra:
+    aporta: normas.v1
+    categoria: estudio
+    nombre: Estudio de una obra por partes (plan)
+    finalidad: Planea qué partes de una obra estudiar, en qué orden y con qué miradas.
+    objeto: documento_acervo
+    necesita: [paquete]
+    ficha: ""

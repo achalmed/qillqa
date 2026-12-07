@@ -20,6 +20,19 @@
  *
  * Teclado: ←/→ hoja anterior/siguiente, Inicio/Fin, +/− zoom, Ctrl+0 ajustar,
  * Ctrl+F buscar, Ctrl+P imprimir, Esc cerrar. Ctrl+rueda y pellizco: zoom.
+ *
+ * VENTANA TIPO ZEN (2026-11-14, Edison: «que ver un documento sea rápido y no saque a la persona de donde está»): ya no
+ * tapa la página entera. En la computadora y la tableta es el vistazo de Zen (`ventanaZen` de Tiqsi, desde el tema):
+ * grande, flotando con un margen, esquinas redondeadas y el fondo atenuado, y se cierra con Esc, la X o un clic fuera;
+ * el PDF a la izquierda y, si el documento trae varios archivos, su lista a la derecha (como Outlook). En el celular
+ * ocupa la pantalla y la lista y el PDF se ALTERNAN: se abre el PDF, «Archivos (n)» pasa a la lista, elegir uno vuelve
+ * al PDF (antes la lista salía en un cajón encima del PDF).
+ *
+ * LEER (2026-11-17, el lector de la biblioteca de Yachay): con la prop `lectura` (`visorLectura.ts`), cada hoja pinta sus
+ * marcas (resaltados en fracciones de la hoja sin girar, entre el dibujo y la capa de texto, así seleccionar sigue igual),
+ * lo seleccionado saca una barra de acciones (encima de la selección; abajo, a lo ancho, en el celular), un toque en una
+ * marca avisa cuál es, el panel del módulo va a la derecha (se alterna con el PDF en el celular), se salta a una hoja desde
+ * fuera y junto al número de hoja va la página que se cita. Sin `lectura`, el visor de siempre.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from 'pdfjs-dist'
@@ -36,7 +49,6 @@ import ListItemIcon from '@mui/material/ListItemIcon'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
-import Drawer from '@mui/material/Drawer'
 import PanelArchivosVisor, { type ArchivoVisor } from './PanelArchivosVisor'
 import { useTheme } from '@mui/material/styles'
 import CloseIcon from '@mui/icons-material/Close'
@@ -76,6 +88,7 @@ import {
   type Medida,
   type ModuloPdfJs,
 } from './visorPdfjs'
+import { lugarDeLaBarra, marcaEn, marcasPorHoja, puntoSinGiro, rectGirado, rectsDeSeleccion, type Caja, type LecturaVisor, type MarcaVisor, type RectHoja, type SeleccionVisor } from './visorLectura'
 
 export interface VisorAvanzadoProps {
   /** blob URL (apiPdf) o URL del PDF o la imagen. */
@@ -94,24 +107,41 @@ export interface VisorAvanzadoProps {
   archivos?: ArchivoVisor[]
   /** Clave del archivo que muestra `url` al abrir (se resalta en la lista). */
   claveInicial?: string
+  /** LEER (2026-11-17, el lector de la biblioteca de Yachay): las marcas de cada hoja, la barra de acciones sobre lo
+   *  seleccionado y el panel de al lado (`visorLectura.ts`). Sin ella, el visor de siempre. */
+  lectura?: LecturaVisor
 }
 
 export default function VisorAvanzado(props: VisorAvanzadoProps) {
   const { abierto, alCerrar, archivos = [], claveInicial = '' } = props
   const tema = useTheme()
   const celular = useMediaQuery(tema.breakpoints.down('md'))
+  // El teléfono: la ventana ocupa la pantalla. De ahí para arriba, el vistazo flotante.
+  const telefono = useMediaQuery(tema.breakpoints.down('sm'))
   // Archivo elegido en la lista (Outlook): mientras no se elija otro, el que trae el padre.
   const [elegido, setElegido] = useState<{ clave: string; url: string; nombre: string; descargar?: () => void } | null>(null)
   const [cargando, setCargando] = useState('')
   const [conLista, setConLista] = useState(true)
   const [listaMovil, setListaMovil] = useState(false)
   const [error, setError] = useState('')
+  // El panel de la lectura: a la derecha en la computadora (se oculta y vuelve); en el celular se alterna con el PDF.
+  const lectura = props.lectura
+  const hayPanel = !!lectura?.panel
+  const [conPanel, setConPanel] = useState(true)
+  const [panelMovil, setPanelMovil] = useState(false)
   useEffect(() => {
     if (!abierto) {
       setElegido(null)
       setError('')
+      setListaMovil(false)
+      setPanelMovil(false)
     }
   }, [abierto])
+  // Ir a una hoja desde el panel: en el celular, de vuelta al PDF.
+  const vezIrA = lectura?.irA?.vez
+  useEffect(() => {
+    if (vezIrA !== undefined) setPanelMovil(false)
+  }, [vezIrA])
   const elegir = async (a: ArchivoVisor) => {
     setCargando(a.clave)
     setError('')
@@ -129,39 +159,79 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
   const nombre = elegido?.nombre ?? props.nombre
   const alDescargar = elegido ? elegido.descargar : props.alDescargar
   const actual = elegido?.clave ?? claveInicial
-  const hayLista = archivos.length > 1
-  const panel = (cerrar?: () => void) => (
-    <PanelArchivosVisor archivos={archivos} actual={actual} cargando={cargando} alElegir={(a) => void elegir(a)} alCerrar={cerrar} />
-  )
+  const hayLista = archivos.length > 1 && !hayPanel
+  // En el celular, la lista y el PDF se alternan: con la lista a la vista, el PDF se oculta (sin desmontarlo: conserva
+  // la hoja y el zoom al volver).
+  const enLista = hayLista && celular && listaMovil
+  const enPanel = hayPanel && celular && panelMovil
+  const tituloPanel = lectura?.tituloPanel || 'Notas'
   return (
     <Dialog
-      fullScreen
+      fullScreen={telefono}
+      maxWidth={false}
       open={abierto}
       onClose={alCerrar}
       aria-label={`Visor: ${nombre}`}
-      PaperProps={{ sx: { bgcolor: PALETA.borde, display: 'flex', flexDirection: 'row', overflow: 'hidden' } }}
+      PaperProps={{
+        sx: {
+          bgcolor: PALETA.borde, display: 'flex', flexDirection: 'row', overflow: 'hidden',
+          ...(telefono ? {} : { m: 0, width: 'calc(100vw - 48px)', maxWidth: 1680, height: 'calc(100dvh - 48px)', maxHeight: 'calc(100dvh - 48px)' }),
+        },
+      }}
     >
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+      <Box sx={{ flex: 1, minWidth: 0, display: enLista || enPanel ? 'none' : 'flex', flexDirection: 'column', position: 'relative' }}>
         {abierto && url ? <Cuerpo key={url} {...props} url={url} nombre={nombre} alDescargar={alDescargar} /> : null}
         {error && <Box sx={{ position: 'absolute', top: 60, left: '50%', transform: 'translateX(-50%)', bgcolor: PALETA.superficie, color: PALETA.error, px: 2, py: 1, borderRadius: 1, boxShadow: 3, fontSize: 14 }}>{error}</Box>}
         {/* Con la lista oculta (o en el celular), un botón la trae de vuelta. */}
         {hayLista && (celular || !conLista) && (
           <Box
             component="button"
+            aria-label={`Ver la lista de archivos (${archivos.length})`}
             onClick={() => (celular ? setListaMovil(true) : setConLista(true))}
-            sx={{ position: 'absolute', right: 16, bottom: celular ? 76 : 16, display: 'flex', alignItems: 'center', gap: 0.75, px: 1.5, py: 1, border: 0, borderRadius: 5, bgcolor: PALETA.guinda, color: PALETA.sobrePrimario, font: 'inherit', fontSize: 13.5, fontWeight: 600, boxShadow: 3, cursor: 'pointer' }}
+            sx={{ position: 'absolute', right: 16, bottom: celular ? 76 : 16, display: 'flex', alignItems: 'center', gap: 0.75, px: 1.5, py: 1, border: 0, borderRadius: 5, bgcolor: PALETA.guinda, color: PALETA.sobrePrimario, font: 'inherit', fontSize: 14, fontWeight: 600, boxShadow: 3, cursor: 'pointer' }}
           >
             <ViewSidebarOutlinedIcon sx={{ fontSize: 18 }} /> Archivos ({archivos.length})
           </Box>
         )}
+        {hayPanel && (celular || !conPanel) && (
+          <Box
+            component="button"
+            aria-label={`Ver ${tituloPanel}`}
+            onClick={() => (celular ? setPanelMovil(true) : setConPanel(true))}
+            sx={{ position: 'absolute', right: 16, bottom: celular ? 76 : 16, zIndex: 3, display: 'flex', alignItems: 'center', gap: 0.75, px: 1.5, minHeight: 44, border: 0, borderRadius: 5, bgcolor: PALETA.guinda, color: PALETA.sobrePrimario, font: 'inherit', fontSize: 14, fontWeight: 600, boxShadow: 3, cursor: 'pointer' }}
+          >
+            <ViewSidebarOutlinedIcon sx={{ fontSize: 18 }} /> {tituloPanel}
+          </Box>
+        )}
       </Box>
-      {hayLista && !celular && conLista && (
-        <Box sx={{ width: 330, flexShrink: 0, borderLeft: `1px solid ${PALETA.bordeFuerte}` }}>{panel(() => setConLista(false))}</Box>
+      {hayPanel && !celular && conPanel && (
+        <Box component="aside" aria-label={tituloPanel} sx={{ width: 400, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: PALETA.superficie, borderLeft: `1px solid ${PALETA.bordeFuerte}` }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, minHeight: 52, borderBottom: `1px solid ${PALETA.borde}`, flexShrink: 0 }}>
+            <Typography variant="subtitle2" sx={{ flex: 1, fontWeight: 600 }}>{tituloPanel}</Typography>
+            <Boton titulo={`Ocultar ${tituloPanel.toLowerCase()}`} onClick={() => setConPanel(false)}><CloseIcon fontSize="small" /></Boton>
+          </Box>
+          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>{lectura?.panel}</Box>
+        </Box>
       )}
-      {hayLista && celular && (
-        <Drawer anchor="right" open={listaMovil} onClose={() => setListaMovil(false)} PaperProps={{ sx: { width: 'min(88vw, 360px)' } }}>
-          {panel(() => setListaMovil(false))}
-        </Drawer>
+      {enPanel && (
+        <Box component="aside" aria-label={tituloPanel} sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: PALETA.superficie }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.5, minHeight: 52, borderBottom: `1px solid ${PALETA.borde}`, flexShrink: 0 }}>
+            <Button onClick={() => setPanelMovil(false)} startIcon={<NavigateBeforeIcon />} sx={{ minHeight: 44, textTransform: 'none' }}>Volver al documento</Button>
+            <Typography variant="subtitle2" sx={{ flex: 1, fontWeight: 600, textAlign: 'right', pr: 1 }}>{tituloPanel}</Typography>
+          </Box>
+          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pb: 'env(safe-area-inset-bottom, 0px)' }}>{lectura?.panel}</Box>
+        </Box>
+      )}
+      {hayLista && !celular && conLista && (
+        <Box sx={{ width: 330, flexShrink: 0, borderLeft: `1px solid ${PALETA.bordeFuerte}` }}>
+          <PanelArchivosVisor archivos={archivos} actual={actual} cargando={cargando} alElegir={(a) => void elegir(a)} alCerrar={() => setConLista(false)} />
+        </Box>
+      )}
+      {enLista && (
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <PanelArchivosVisor archivos={archivos} actual={actual} cargando={cargando} alElegir={(a) => void elegir(a)}
+            alVolver={() => setListaMovil(false)} alCerrarVisor={alCerrar} />
+        </Box>
       )}
     </Dialog>
   )
@@ -247,6 +317,20 @@ function densidad(ancho: number, alto: number): number {
   return r
 }
 
+/** El texto de un rango de la capa de texto con sus saltos de línea: pdf.js pone un <br> al final de cada línea y
+ *  `Range.toString()` no los cuenta («evolutiva<br>de» saldría «evolutivade»). */
+function textoDelRango(r: Range): string {
+  const copia = r.cloneContents()
+  copia.querySelectorAll('br').forEach((b) => b.replaceWith('\n'))
+  return copia.textContent ?? ''
+}
+
+/** El área del PDF (sin el panel de al lado) donde puede ir la barra de la selección. */
+function areaDelPdf(raiz: HTMLElement | null, ventana: { ancho: number; alto: number }): { izquierda: number; ancho: number; alto: number } {
+  const r = raiz?.getBoundingClientRect()
+  return r ? { izquierda: r.left, ancho: r.right, alto: ventana.alto } : { izquierda: 0, ancho: ventana.ancho, alto: ventana.alto }
+}
+
 // --- Una hoja del área central ------------------------------------------------
 function Hoja({
   pagina,
@@ -257,6 +341,8 @@ function Hoja({
   raiz,
   pdfjs,
   consulta,
+  marcas,
+  activa,
 }: {
   pagina: PDFPageProxy
   numero: number
@@ -266,6 +352,8 @@ function Hoja({
   raiz: HTMLElement | null
   pdfjs: ModuloPdfJs
   consulta: string
+  marcas?: MarcaVisor[]
+  activa?: string
 }) {
   const caja = useRef<HTMLDivElement>(null)
   const lienzo = useRef<HTMLDivElement>(null)
@@ -342,6 +430,26 @@ function Hoja({
       }}
     >
       <Box ref={lienzo} sx={{ position: 'absolute', inset: 0 }} />
+      {/* Las marcas de la lectura: entre el dibujo y la capa de texto (que sigue encima para seleccionar), multiplicadas
+          sobre la hoja como un resaltador; lo importado, solo con su contorno. */}
+      {marcas && marcas.length > 0 && (
+        <Box aria-hidden sx={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none' }}>
+          {marcas.flatMap((m) => m.rects.filter((r) => r[0] === numero).map((r, i) => {
+            const g = rectGirado(r, giro)
+            const viva = m.id === activa
+            return (
+              <Box key={`${m.id}-${i}`} sx={{
+                position: 'absolute', left: `${g.x * 100}%`, top: `${g.y * 100}%`, width: `${g.w * 100}%`, height: `${g.h * 100}%`,
+                borderRadius: '2px',
+                ...(m.hueca
+                  ? { borderBottom: `2px solid ${m.color}`, bgcolor: `${m.color}1F` }
+                  : { bgcolor: m.color, opacity: 0.42, mixBlendMode: 'multiply' }),
+                ...(viva ? { boxShadow: `0 0 0 2px ${PALETA.texto}`, opacity: m.hueca ? 1 : 0.55 } : {}),
+              }} />
+            )
+          }))}
+        </Box>
+      )}
       <Box ref={texto} sx={{ position: 'absolute', inset: 0 }} />
     </Box>
   )
@@ -467,7 +575,7 @@ function Boton({ titulo, onClick, children, disabled, activo }: { titulo: string
 }
 
 // --- El visor ---------------------------------------------------------------------
-function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: VisorAvanzadoProps) {
+function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura }: VisorAvanzadoProps) {
   const tema = useTheme()
   const celular = useMediaQuery(tema.breakpoints.down('md'))
   const enLinea = useMemo(() => pdfEnLinea(), [])
@@ -501,6 +609,14 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: Visor
   paginaRef.current = pagina
   const inicialRef = useRef(paginaInicial)
   const total = estado.fase === 'imagen' ? 1 : paginas.length
+  // --- La lectura: marcas por hoja y la selección con su barra ------------------------------------------------------------
+  const porHoja = useMemo(() => marcasPorHoja(lectura?.marcas ?? []), [lectura?.marcas])
+  const [seleccion, setSeleccion] = useState<(SeleccionVisor & { primera: Caja; ultima: Caja }) | null>(null)
+  const [ventana, setVentana] = useState({ ancho: window.innerWidth, alto: window.innerHeight })
+  const conBarra = !!lectura?.barraSeleccion
+  const [anchoBarra, setAnchoBarra] = useState(360)
+  // Mientras el dedo está en la barra, tocar fuera de la selección no la borra (en el celular, tocar un botón deselecciona).
+  const enBarra = useRef(false)
 
   // --- Carga del archivo ----------------------------------------------------
   useEffect(() => {
@@ -627,21 +743,93 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: Visor
 
   // Hoja inicial, una sola vez por archivo, cuando ya hay medidas y caja.
   const posicionado = useRef('')
+  const listoRef = useRef(false)
+  listoRef.current = estado.fase === 'pdf' && !!raiz && caja.ancho > 0
   useLayoutEffect(() => {
     if ((estado.fase !== 'pdf' && estado.fase !== 'imagen') || !raiz || !caja.ancho || posicionado.current === url) return
     posicionado.current = url
     irA(inicialRef.current || 1)
   }, [estado.fase, raiz, caja.ancho, url, irA])
 
+  // Ir a una hoja desde fuera (el panel de la lectura) y avisar en qué hoja se está.
+  const vezIrA = lectura?.irA?.vez
+  useEffect(() => {
+    if (vezIrA !== undefined && lectura?.irA && listoRef.current) irA(lectura.irA.hoja)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vezIrA])
+  const alCambiarHoja = lectura?.alCambiarHoja
+  useEffect(() => {
+    if (estado.fase === 'pdf') alCambiarHoja?.(pagina)
+  }, [pagina, estado.fase, alCambiarHoja])
+
   const alDesplazar = () => {
     if (!raiz || !tops.length) return
     // Al fondo del todo cuenta la última hoja, aunque no llegue arriba.
     const alFondo = raiz.scrollTop > 0 && raiz.scrollTop + raiz.clientHeight >= raiz.scrollHeight - 2
     const n = alFondo ? tops.length : hojaEn(tops, raiz.scrollTop + raiz.clientHeight * 0.35) + 1
+    if (seleccion) leerSeleccion()
     if (n !== paginaRef.current) {
       setPagina(n)
       if (document.activeElement?.getAttribute('data-campo-hoja') !== '1') setCampo(String(n))
     }
+  }
+
+  // La selección dentro de las hojas: su primera hoja, su texto y sus rectángulos (fracciones de cada hoja sin girar).
+  const leerSeleccion = useCallback(() => {
+    if (!conBarra || !raiz) return
+    const s = window.getSelection()
+    if (enBarra.current) return
+    if (!s || s.isCollapsed || !s.rangeCount) { setSeleccion(null); return }
+    const rango = s.getRangeAt(0)
+    if (!raiz.contains(rango.commonAncestorContainer)) { setSeleccion(null); return }
+    const hojas = [...raiz.querySelectorAll<HTMLElement>('[data-hoja]')].filter((el) => rango.intersectsNode(el))
+    const rects: RectHoja[] = []
+    const textos: string[] = []
+    let primera: Caja | null = null
+    let ultima: Caja | null = null
+    for (const el of hojas) {
+      const n = Number(el.dataset.hoja)
+      const parte = rango.cloneRange()
+      if (!el.contains(rango.startContainer)) parte.setStart(el, 0)
+      if (!el.contains(rango.endContainer)) parte.setEnd(el, el.childNodes.length)
+      const caja = el.getBoundingClientRect()
+      const pantalla = [...parte.getClientRects()].filter((r) => r.width >= 1 && r.height >= 1)
+      rects.push(...rectsDeSeleccion(n, pantalla, caja, giro))
+      const t = textoDelRango(parte).trim()
+      if (t) textos.push(t)
+      if (pantalla.length) {
+        primera = primera ?? pantalla[0]
+        ultima = pantalla[pantalla.length - 1]
+      }
+    }
+    const texto = textos.join('\n').trim()
+    if (!texto || !rects.length || !primera || !ultima) { setSeleccion(null); return }
+    setSeleccion({ hoja: rects[0][0], texto, rects, primera, ultima })
+  }, [conBarra, raiz, giro])
+  useEffect(() => {
+    if (!conBarra) return
+    let espera = 0
+    const cambio = () => { window.clearTimeout(espera); espera = window.setTimeout(leerSeleccion, 220) }
+    const tamano = () => setVentana({ ancho: window.innerWidth, alto: window.innerHeight })
+    document.addEventListener('selectionchange', cambio)
+    window.addEventListener('resize', tamano)
+    return () => { window.clearTimeout(espera); document.removeEventListener('selectionchange', cambio); window.removeEventListener('resize', tamano) }
+  }, [conBarra, leerSeleccion])
+  const limpiarSeleccion = useCallback(() => {
+    window.getSelection()?.removeAllRanges()
+    setSeleccion(null)
+  }, [])
+  // Un toque en una marca (sin seleccionar nada): la abre en el panel.
+  const tocar = (e: React.MouseEvent) => {
+    if (!lectura?.alTocarMarca || !lectura.marcas.length) return
+    const s = window.getSelection()
+    if (s && !s.isCollapsed) return
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-hoja]')
+    if (!el) return
+    const caja = el.getBoundingClientRect()
+    const [fx, fy] = puntoSinGiro((e.clientX - caja.left) / caja.width, (e.clientY - caja.top) / caja.height, giro)
+    const m = marcaEn(porHoja.get(Number(el.dataset.hoja)) ?? [], Number(el.dataset.hoja), fx, fy)
+    if (m) lectura.alTocarMarca(m.id)
   }
 
   // --- Ctrl+rueda y pellizco ------------------------------------------------------------
@@ -830,6 +1018,11 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: Visor
       <Typography variant="body2" sx={{ color: PALETA.textoSecundario, whiteSpace: 'nowrap', px: 0.5 }}>
         de {total || '…'}
       </Typography>
+      {lectura?.rotuloHoja && listo && lectura.rotuloHoja(pagina) && (
+        <Typography variant="body2" sx={{ color: PALETA.textoTenue, whiteSpace: 'nowrap', pr: 0.5 }} aria-label={`Se cita como ${lectura.rotuloHoja(pagina)}`}>
+          · {lectura.rotuloHoja(pagina)}
+        </Typography>
+      )}
       <Boton titulo="Hoja siguiente (→)" onClick={() => irA(pagina + 1)} disabled={!listo || pagina >= total}>
         <NavigateNextIcon fontSize="small" />
       </Boton>
@@ -1028,6 +1221,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: Visor
         <Box
           ref={setRaiz}
           onScroll={alDesplazar}
+          onClick={tocar}
           tabIndex={-1}
           sx={{ flex: 1, minWidth: 0, overflow: 'auto', position: 'relative', outline: 'none', touchAction: 'pan-x pan-y', overscrollBehavior: 'contain' }}
         >
@@ -1047,7 +1241,8 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: Visor
           {estado.fase === 'pdf' && pdfjs && (
             <Box sx={{ width: 'max-content', minWidth: '100%', p: `${MARGEN}px`, pb: `${MARGEN - SEPARACION + 4}px` }}>
               {paginas.map((p, i) => (
-                <Hoja key={i} pagina={p} numero={i + 1} medida={medidas[i]} zoom={zoom} giro={giro} raiz={raiz} pdfjs={pdfjs} consulta={buscada} />
+                <Hoja key={i} pagina={p} numero={i + 1} medida={medidas[i]} zoom={zoom} giro={giro} raiz={raiz} pdfjs={pdfjs} consulta={buscada}
+                  marcas={porHoja.get(i + 1)} activa={lectura?.activa} />
               ))}
             </Box>
           )}
@@ -1094,6 +1289,29 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar }: Visor
         >
           {total > 1 ? navegacion : <span />}
           {controlesZoom}
+        </Box>
+      )}
+
+      {/* La barra de acciones sobre lo seleccionado: encima de la selección en la computadora; abajo, a todo lo ancho, en
+          el celular (el menú propio del sistema sale encima de la selección y no se pisan). */}
+      {seleccion && lectura?.barraSeleccion && (
+        <Box
+          role="toolbar"
+          aria-label="Acciones sobre lo seleccionado"
+          ref={(el: HTMLDivElement | null) => { if (el && !celular && Math.abs(el.offsetWidth - anchoBarra) > 4) setAnchoBarra(el.offsetWidth) }}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={() => { enBarra.current = true }}
+          onPointerUp={() => { window.setTimeout(() => { enBarra.current = false }, 400) }}
+          onPointerCancel={() => { enBarra.current = false }}
+          sx={celular
+            ? { position: 'fixed', left: 0, right: 0, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 52px)', zIndex: (t) => t.zIndex.modal + 1,
+                display: 'flex', gap: 0.5, alignItems: 'center', overflowX: 'auto', px: 1, py: 0.75, bgcolor: PALETA.superficie,
+                borderTop: `1px solid ${PALETA.borde}`, boxShadow: PALETA.sombra }
+            : { position: 'fixed', ...lugarDeLaBarra(seleccion.primera, seleccion.ultima, areaDelPdf(raiz, ventana), { ancho: anchoBarra, alto: 48 }), zIndex: (t) => t.zIndex.modal + 1,
+                display: 'flex', gap: 0.5, alignItems: 'center', px: 0.75, py: 0.5, bgcolor: PALETA.superficie, borderRadius: 2,
+                border: `1px solid ${PALETA.borde}`, boxShadow: PALETA.sombra }}
+        >
+          {lectura.barraSeleccion({ hoja: seleccion.hoja, texto: seleccion.texto, rects: seleccion.rects }, limpiarSeleccion)}
         </Box>
       )}
 

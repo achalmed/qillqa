@@ -18,7 +18,7 @@ def _mediateca_temporal(tmp_path_factory, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _anfitrion_activo():
-    """Los módulos piden capacidades al anfitrión del proceso (fase 10.2b: la Mediateca por «medios.v1»):
+    """Los módulos piden capacidades al anfitrión del proceso (fase 10.2b: la Mediateca por «medios.v2»):
     cada prueba corre con el de Qillqa activo, como la API (una prueba que crea otro anfitrión —la Mediateca
     sola— lo activa; la siguiente vuelve al de Qillqa)."""
     import os

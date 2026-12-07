@@ -8,8 +8,9 @@ o KeePassXC, que permita incluso autocompletar el acceso»).
   ingreso en cualquier mesa de partes guardada (extension/).
 - `POST /importar` toma el CSV que exportan Google Contraseñas o KeePassXC.
 
-Permisos (decisión de Edison 2026-10-08): todo el equipo menos el invitado ve, copia y usa;
-solo el administrador agrega, edita, borra e importa.
+Permisos: todo el equipo menos el invitado ve, copia, usa, agrega y edita (2026-10-22, Edison: «que la
+contraseña se pueda agregar por cualquier usuario»; antes, decisión del 2026-10-08, solo el administrador
+agregaba y editaba). Solo el administrador borra, importa el CSV y ve quién usó cada cuenta.
 """
 
 import copy
@@ -214,7 +215,7 @@ def _aplicar(c: Credencial, d: DatosCredencial, usuario: Usuario) -> None:
 
 @router.post("")
 async def crear(d: DatosCredencial, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    solo_admin(usuario)
+    no_invitado(usuario)
     if not (d.nombre.strip() or d.url.strip()):
         raise HTTPException(422, "Ponga al menos un nombre o la dirección del sitio.")
     c = Credencial()
@@ -234,7 +235,7 @@ async def _cargar(sesion: AsyncSession, cid: int) -> Credencial:
 
 @router.put("/{cid}")
 async def editar(cid: int, d: DatosCredencial, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    solo_admin(usuario)
+    no_invitado(usuario)
     c = await _cargar(sesion, cid)
     _aplicar(c, d, usuario)
     await sesion.commit()
@@ -466,7 +467,7 @@ async def listar_observadas(usuario: Usuario = Depends(usuario_actual), sesion: 
 async def aceptar_observada(oid: str, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     """Guarda la clave observada: actualiza la forma de ingreso de la cuenta de ese sitio y
     usuario, o crea la cuenta si no existía."""
-    solo_admin(usuario)
+    no_invitado(usuario)
     fila, lista = await _observadas(sesion)
     o = next((x for x in lista if x["id"] == oid and x["estado"] == "pendiente"), None)
     if o is None:
@@ -501,7 +502,7 @@ async def aceptar_observada(oid: str, usuario: Usuario = Depends(usuario_actual)
 
 @router.post("/observadas/{oid}/descartar")
 async def descartar_observada(oid: str, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    solo_admin(usuario)
+    no_invitado(usuario)
     fila, lista = await _observadas(sesion)
     for o in lista:
         if o["id"] == oid:

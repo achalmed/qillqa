@@ -18,9 +18,11 @@ test_chat.py y test_redaccion_chat.py.
 """
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,27 +91,44 @@ def tarjeta_de(nombre: str, datos: dict | None, texto: str = "") -> dict:
     """La tarjeta de lo que publica el sistema. Con el evento (`nombre`, `datos`) se arma campo por
     campo; sin evento (un anuncio «Tarea creada: … · vence …») se lee del texto. {} = sin tarjeta
     (se muestra el texto llano)."""
-    d = dict(datos or {})
+    from app.servicios.redaccion_chat import con_referencia
+
+    d = con_referencia(nombre, datos)   # la fuente de prensa, en APA en `referencia` (2026-11-16)
     t = lambda k: str(d.get(k) or "").strip()  # noqa: E731
     meta = lambda *xs: [x for x in xs if x]  # noqa: E731
     if nombre == "documento.numerado":
         return {"que": "Numerado", "icono": "numerado", "titulo": t("numero"), "detalle": t("asunto"), "meta": []}
     if nombre == "documento.estado":
         que, icono = _ESTADO_TARJETA.get(t("estado").upper(), (f"Pasó a {t('estado').lower().replace('_', ' ')}", "estado"))
-        return {"que": que, "icono": icono, "titulo": t("numero"), "detalle": t("asunto"), "meta": []}
+        # `estado`: Telegram pone en el de «En revisión» la indicación de aprobar con una reacción (2026-11-12).
+        return {"que": que, "icono": icono, "titulo": t("numero"), "detalle": t("asunto"), "meta": [], "estado": t("estado").upper()}
+    if nombre == "documento.cargo":   # el «Enviado» otra vez, con el cargo que llegó después (2026-11-10)
+        # Una entrega antes de completar el envío (2026-11-12): «Enviado en parte».
+        if d.get("parcial"):
+            return {"que": "Enviado en parte", "icono": "enviado", "titulo": t("numero"), "detalle": t("asunto"), "meta": ["faltan destinos"]}
+        return {"que": "Enviado", "icono": "enviado", "titulo": t("numero"), "detalle": t("asunto"), "meta": ["con cargo de recepción"]}
     if nombre == "documento.actuacion":
         return {"que": "Seguimiento", "icono": "seguimiento", "titulo": t("numero"), "detalle": t("texto"),
                 "meta": meta(t("clase").replace("_", " ").capitalize(), _fecha_legible(d.get("fecha")))}
     if nombre == "documento.seguimiento":
         return {"que": "Estado del trámite", "icono": "seguimiento", "titulo": t("numero"), "detalle": t("ubicacion"),
                 "meta": meta(t("estado_propuesto").replace("_", " "), t("expediente_entidad"))}
-    if nombre in ("entrada.registrada", "entrada.subsanada", "entrada.respondida", "entrada.asignada", "entrada.vencida"):
+    if nombre == "entrada.proyecto_ley":
+        return {"que": "Proyecto de ley recibido", "icono": "proyecto", "titulo": t("titulo"), "detalle": t("resumen"),
+                "meta": meta(t("proponente"), f"pide {t('pedido')}" if t("pedido") else "", f"plazo {_fecha_legible(d.get('plazo'))}" if d.get("plazo") else "")}
+    if nombre in ("entrada.registrada", "entrada.subsanada", "entrada.respondida", "entrada.asignada", "entrada.vencida",
+                  "entrada.por_vencer"):
         que = {"entrada.registrada": "Llegó", "entrada.subsanada": "Subsanación", "entrada.respondida": "Respondido",
-               "entrada.asignada": "Asignado", "entrada.vencida": "Venció el plazo"}[nombre]
+               "entrada.asignada": "Asignado", "entrada.vencida": "Venció el plazo", "entrada.por_vencer": "Por vencer"}[nombre]
         titulo = t("remitente") or t("expediente") or t("std_numero")
-        return {"que": que, "icono": "vencido" if nombre == "entrada.vencida" else "recibido", "titulo": titulo, "detalle": t("asunto"),
+        return {"que": que, "icono": "vencido" if nombre in ("entrada.vencida", "entrada.por_vencer") else "recibido",
+                "titulo": titulo, "detalle": t("asunto"),
                 "meta": meta(_ATENCION.get(t("atencion"), t("atencion")), f"plazo {_fecha_legible(d.get('plazo'))}" if d.get("plazo") else "",
                              t("expediente") if titulo != t("expediente") else "", t("documento"))}
+    if nombre == "entrada.vencidas":   # el resumen de una pasada (2026-11-23)
+        n = int(d.get("n") or len(d.get("recibidos") or []))
+        return {"que": "Plazos vencidos", "icono": "vencido", "titulo": f"{n} recibido{'s' if n != 1 else ''} sin respuesta",
+                "detalle": "", "meta": meta(_fecha_legible(d.get("fecha")))}
     if nombre in ("evento.creado", "evento.recordatorio"):
         return {"que": "Agendado" if nombre == "evento.creado" else "Se acerca", "icono": "agenda" if nombre == "evento.creado" else "recordatorio",
                 "titulo": t("titulo"), "detalle": "", "meta": meta(_fecha_legible(d.get("inicio")), t("lugar"))}
@@ -118,16 +137,52 @@ def tarjeta_de(nombre: str, datos: dict | None, texto: str = "") -> dict:
                 "detalle": str(d.get("resumen") or ""), "meta": meta(f"{d.get('n')} actividad(es)" if d.get("n") else "")}
     if nombre == "sr.pedido_derivado":
         return {"que": "Pedido derivado", "icono": "enviado", "titulo": t("codigo"), "detalle": t("pedido"), "meta": meta(t("numero"))}
+    if nombre == "sr.informe_aprobado":
+        return {"que": "Informe aprobado", "icono": "aprobado", "titulo": " · ".join(x for x in (t("isr"), t("codigo")) if x),
+                "detalle": t("tema"), "meta": meta(f"v{t('version')}" if t("version") else "", t("periodo"), "sin PDF" if not t("pdf") else "")}
     if nombre == "sr.actividad_registrada":
         return {"que": "Actividad de la Semana", "icono": "agenda", "titulo": t("titulo"), "detalle": "", "meta": meta(t("distrito"), _fecha_legible(d.get("fecha")))}
     if nombre == "prensa.pieza_registrada":
         return {"que": "Pieza de prensa", "icono": "prensa", "titulo": t("titular"), "detalle": "",
-                "meta": meta(t("clase").replace("_", " ").capitalize(), t("fuente"), f"sugerido: {t('accion_sugerida')}" if t("accion_sugerida") else "")}
+                # La fuente en APA (2026-11-16): `referencia`, que pone `redaccion_chat.con_referencia`.
+                "meta": meta(t("clase").replace("_", " ").capitalize(), f"sugerido: {t('accion_sugerida')}" if t("accion_sugerida") else "",
+                             f"Fuente: {t('referencia')}" if t("referencia") else "")}
+    if nombre == "noticia.registrada":
+        # El enlace va al final del aviso y Telegram muestra su vista previa (2026-11-14, prompt 30): la tarjeta la pide.
+        return {"que": "Noticia", "icono": "prensa", "titulo": t("titular"), "detalle": "",
+                "meta": meta(t("ambito").capitalize(), f"Fuente: {t('referencia')}" if t("referencia") else ""), "vista_previa": bool(t("enlace"))}
+    if nombre == "normas.afectada":
+        return {"que": "Norma afectada", "icono": "evento", "titulo": t("norma"), "detalle": f"{t('origen')} {t('tipo')}".strip(), "meta": []}
     if nombre == "pl.parte_estado":
         return {"que": "Proyecto de ley", "icono": "proyecto", "titulo": t("proyecto"), "detalle": t("parte"), "meta": meta(t("estado").lower())}
+    if nombre == "proyecto.estado":
+        return {"que": "Proyecto de ley", "icono": "proyecto", "titulo": t("proyecto"), "detalle": t("titulo"),
+                "meta": meta(f"{t('estado_anterior').lower()} → {t('estado').lower()}" if t("estado_anterior") else t("estado").lower(),
+                             f"PL N.º {t('numero_oficial')}" if t("numero_oficial") else "")}
     if nombre in ("tarea.asignada", "tarea.vencida"):
         return {"que": "Tarea asignada" if nombre == "tarea.asignada" else "Venció una tarea", "icono": "tarea", "titulo": t("titulo"), "detalle": "",
                 "meta": meta(f"vence {_fecha_legible(d.get('vence'))}" if d.get("vence") else "")}
+    if nombre in ("tarea.completada", "tarea.reabierta", "tarea.comentada"):   # 2026-11-12
+        que, icono = {"tarea.completada": ("Tarea hecha", "aprobado"), "tarea.reabierta": ("Tarea reabierta", "tarea"),
+                      "tarea.comentada": ("Avance de una tarea", "seguimiento")}[nombre]
+        vence = f"vence {_fecha_legible(d.get('vence'))}" if d.get("vence") and nombre != "tarea.completada" else ""
+        return {"que": que, "icono": icono, "titulo": t("titulo"), "detalle": t("texto") if nombre == "tarea.comentada" else "",
+                "meta": meta(vence)}
+    if nombre in ("evento.reprogramado", "evento.cancelado", "evento.descartado"):   # 2026-11-12
+        if nombre == "evento.reprogramado":
+            antes = _fecha_legible(d.get("inicio_anterior"))
+            return {"que": "Cambió de fecha", "icono": "agenda", "titulo": t("titulo"), "detalle": "",
+                    "meta": meta(_fecha_legible(d.get("inicio")), f"antes {antes}" if antes else "", t("lugar"))}
+        return {"que": "Cancelado" if nombre == "evento.cancelado" else "Solicitud descartada", "icono": "estado",
+                "titulo": t("titulo"), "detalle": "", "meta": meta(_fecha_legible(d.get("inicio")), t("lugar"))}
+    if nombre == "evento.estado":   # 2026-11-24
+        que = {"confirmado": "Confirmado", "suspendido": "Suspendido", "cancelado": "Cancelado", "realizado": "Realizado",
+               "propuesto": "Vuelve a por confirmar"}.get(t("estado"), "Cambió de estado")
+        return {"que": que, "icono": "estado", "titulo": t("titulo"), "detalle": "", "meta": meta(_fecha_legible(d.get("inicio")), t("lugar"))}
+    if nombre == "prensa.pieza_estado":   # 2026-11-12
+        estado = t("estado_texto") or t("estado").replace("_", " ").capitalize()
+        return {"que": f"Pieza {estado.lower()}" if estado else "Pieza de prensa", "icono": "prensa", "titulo": t("titular"), "detalle": "",
+                "meta": meta(t("clase").replace("_", " ").capitalize())}
     if nombre:
         from app.servicios.eventos_sistema import VOCABULARIO
 
@@ -151,8 +206,11 @@ def usa_redaccion(regla) -> bool:
     texto = (regla.texto or "").strip()
     if not texto:
         return True
+    from app.servicios.eventos_sistema import TEXTOS_ANTERIORES
+
     de_fabrica = next((r for r in REGLAS if r["de_fabrica"] == (regla.de_fabrica or "")), None)
-    return bool(de_fabrica and de_fabrica["texto"].strip() == texto)
+    # El texto de fábrica de antes también cuenta (2026-11-16, la fuente en APA: las reglas sembradas guardan el viejo).
+    return bool(de_fabrica and texto in (de_fabrica["texto"].strip(), *TEXTOS_ANTERIORES.get(de_fabrica["de_fabrica"], ())))
 
 
 
@@ -178,8 +236,16 @@ def regla_del_mensaje(acciones: list[str] | None, mensaje_id: int, canal_id: int
     return None
 
 
-def _destino(regla) -> str:
-    return (regla.destino or "")[6:] if (regla.destino or "").startswith("canal:") else ""
+def _destino(regla, datos: dict | None = None) -> str:
+    """El canal de una regla `publicar`: `canal:<id o clave>`, o `canal:{campo}` con el campo del evento (2026-11-09: lo
+    recibido va al tema que le da la Mesa de Partes, `tema_chat`; sin él, «recibidos»). Sin datos, una plantilla no
+    resuelve: "" (quien la mira sin el evento, la deja)."""
+    destino = (regla.destino or "")[6:] if (regla.destino or "").startswith("canal:") else ""
+    if "{" not in destino:
+        return destino
+    if datos is None:
+        return ""
+    return re.sub(r"\{([a-z_]+)\}", lambda m: str((datos or {}).get(m.group(1)) or "recibidos"), destino)
 
 
 async def publicar_por_regla(sesion: AsyncSession, regla, evento) -> str:
@@ -192,15 +258,17 @@ async def publicar_por_regla(sesion: AsyncSession, regla, evento) -> str:
     conversaciones = opcional("conversaciones.v1")
     if conversaciones is None:
         return "publicar→(sin chat)"
-    destino = _destino(regla)
+    destino = _destino(regla, evento.datos or {})
     canal = await conversaciones.canal(destino) if destino else None
+    if canal is None and destino != _destino(regla, {}):
+        canal = await conversaciones.canal("recibidos")   # un tema que aún no existe: al de siempre
     if canal is None or canal["archivado"]:
         return "publicar→(canal no existe)"
     que = VOCABULARIO.get(evento.nombre, {}).get("que", evento.nombre)
     # Escrito como lo escribía el equipo en Telegram (2026-10-18; `redaccion_chat.py`), salvo que quien
     # administra haya cambiado el texto de la regla: entonces manda su plantilla.
     humano = await redaccion_chat.componer(sesion, evento.nombre, evento.entidad, evento.datos) if usa_redaccion(regla) else ""
-    cuerpo = humano or texto_automatico(que, evento.datos, regla.texto)
+    cuerpo = humano or texto_automatico(que, redaccion_chat.con_referencia(evento.nombre, evento.datos), regla.texto)
     acciones = [{"texto": "Abrir", "entidad": evento.entidad}] if evento.entidad else []
     if not acciones and (evento.datos or {}).get("ruta"):  # un resumen sin entidad (la programación del día)
         acciones = [{"texto": "Abrir", "ruta": str(evento.datos["ruta"])}]
@@ -208,8 +276,310 @@ async def publicar_por_regla(sesion: AsyncSession, regla, evento) -> str:
     if humano:
         tarjeta = {**tarjeta, "estilo": "mensaje", "firma": redaccion_chat.firma_de(evento.nombre)}
     await salida(sesion, "conversaciones.publicar", {"canal_id": canal["id"], "texto": cuerpo, "entidad": evento.entidad or "",
-                                                     "evento_sistema_id": evento.id, "acciones": acciones, "tarjeta": tarjeta})
+                                                     "evento_sistema_id": evento.id, "acciones": acciones, "tarjeta": tarjeta,
+                                                     "adjuntos": await adjuntos_de(evento.nombre, evento.entidad or "", evento.datos)})
     return f"publicar→canal:{canal['id']}"
+
+
+# Qué ARCHIVOS lleva cada aviso en Telegram (2026-11-09, Edison: «los mensajes deberían enviarse junto con sus archivos…
+# el aviso de un documento recibido por Mesa de Partes debería incluir los archivos que lo acompañan. En el caso de las
+# agendas… la imagen de cada ficha»): lo recibido, con su principal y sus anexos tal como llegaron; lo numerado, firmado
+# o enviado, con su PDF (el firmado si ya está); una actividad, con su ficha. Cada módulo lo da por su contrato; si no
+# lo ofrece (otra versión, apagado), el aviso sale sin archivos. El informe aprobado de la Semana, con su PDF (2026-11-10).
+# Lo ENVIADO lleva además sus adjuntos y sus cargos de recepción (2026-11-10, Edison: «si un documento fue enviado,
+# también considerar enviar su cargo y sus adjuntos cuando corresponda»), por `documentos.v1.archivos_del_envio`.
+CON_ARCHIVOS_DEL_RECIBIDO = ("entrada.registrada", "entrada.subsanada", "entrada.proyecto_ley", "entrada.vencida",
+                             "entrada.por_vencer")
+# LOS DOS AVISOS DE PLAZOS no están en esa lista porque no tienen entidad (hablan de varios recibidos, no de uno): sus
+# archivos los reúne `_archivos_de_los_plazos` con los `id` que vienen en los datos (2026-12-03, Edison, lo que pide el
+# diputado: «esas notificaciones completas y con documentos»). El resumen de los vencidos («entrada.vencidas») iba sin
+# ningún archivo desde que salen juntos (2026-11-23), porque el que los llevaba era el aviso de uno por uno
+# («entrada.vencida»); el diario («agenda.plazos») nunca llevó ninguno.
+# APROBADO (2026-11-23, Edison: en «Por firmar y enviar» el aprobado salía solo con su imagen, «tiene que mandar el pdf
+# y la imagen»): quien firma lo recibe para firmarlo.
+CON_EL_PDF = {"documento.numerado": None, "documento.estado": ("APROBADO", "FIRMADO", "ENVIADO")}
+# La IMAGEN de la primera página (2026-11-12, Edison: «que mande con el imagen del documento… ya el imagen que genera
+# Qillqa»): lo que está en revisión, sin número ni firma, solo con su imagen; lo que espera firma (numerado, aprobado,
+# firmado), con la imagen sin firmar y su PDF; lo enviado, con la imagen del firmado delante de sus archivos.
+# Lo FIRMADO, con la imagen del firmado (2026-11-17, Edison: «cuando el documento se cambia a firmado, el bot envía la
+# imagen del documento sin firmar»); si aún no se subió el firmado, `imagen_del_documento` cae en la del generado.
+CON_LA_IMAGEN_SIN_FIRMA = ("EN_REVISION", "OBSERVADO", "OBSERVADO_ENVIADO", "APROBADO")
+CON_LA_IMAGEN_FIRMADA = ("FIRMADO",)
+MAX_ARCHIVOS_DEL_ENVIO = 6   # los que Rimay sube a Telegram (su MAX_ADJUNTOS): el documento y los cargos no se quedan fuera
+CON_LA_FICHA = ("evento.creado", "evento.recordatorio", "evento.reprogramado", "evento.estado")
+MAX_FICHAS_DEL_DIA = 8   # la programación lleva la ficha de cada actividad, hasta este tope
+
+
+async def ficha_de(agenda, evento_id: int, ocurrencia=None) -> str | None:
+    """La ficha en imagen de la actividad por «agenda.v1».ficha; de una serie, la de su `ocurrencia` (AAAA-MM-DD o el
+    inicio ISO de un recordatorio): su día, su hora, su título y su responsable, no los de la primera fecha (2026-11-11).
+    Un Minka sin `ocurrencia` en la firma da la de siempre."""
+    if agenda is None:
+        return None
+    if ocurrencia and "ocurrencia" in inspect.signature(agenda.ficha).parameters:
+        return await agenda.ficha(int(evento_id), ocurrencia=ocurrencia)
+    return await agenda.ficha(int(evento_id))
+
+
+def _id_de(entidad: str, prefijo: str) -> int | None:
+    m = re.match(rf"^{prefijo}:(\d+)$", entidad or "")
+    return int(m.group(1)) if m else None
+
+
+def con_tope_del_envio(archivos: list[dict], tope: int = MAX_ARCHIVOS_DEL_ENVIO) -> list[dict]:
+    """[{nombre, ruta}] de lo enviado (`archivos_del_envio`: documento, adjuntos, cargos) sin pasar de `tope` (pura): si
+    sobran, se quedan fuera los últimos adjuntos, nunca el documento ni sus cargos; el orden no cambia."""
+    caben = max(0, tope - sum(1 for a in archivos if a.get("clase") != "adjunto"))
+    elegidos, adjuntos = [], 0
+    for a in archivos:
+        if a.get("clase") == "adjunto":
+            if adjuntos >= caben:
+                continue
+            adjuntos += 1
+        elegidos.append({"nombre": a["nombre"], "ruta": a["ruta"]})
+    return elegidos[:tope]
+
+
+def _es_lo_enviado(nombre: str, datos: dict | None) -> bool:
+    return nombre == "documento.cargo" or (nombre == "documento.estado" and str((datos or {}).get("estado") or "") == "ENVIADO")
+
+
+async def imagen_de(doc_id: int | None, firmado: bool) -> list[dict]:
+    """[{nombre, ruta}] con la imagen de la primera página por «documentos.v1».imagen_del_documento, o [] (otra versión
+    de Gestión documental, sin PDF, o un fallo al rasterizar: el aviso sale con lo demás)."""
+    documentos = opcional("documentos.v1")
+    if not doc_id or documentos is None or not hasattr(documentos, "imagen_del_documento"):
+        return []
+    try:
+        img = await documentos.imagen_del_documento(int(doc_id), firmado=firmado)
+    except Exception:  # noqa: BLE001
+        log.warning("No se pudo sacar la imagen del documento %s.", doc_id, exc_info=True)
+        return []
+    return [{"nombre": img["nombre"], "ruta": img["ruta"]}] if img and img.get("ruta") else []
+
+
+async def adjuntos_de(nombre: str, entidad: str, datos: dict | None) -> list[dict]:
+    """[{nombre, ruta}] que el aviso de este evento lleva debajo en el grupo de Telegram. Nunca falla."""
+    return await _archivos_del_aviso(nombre, entidad, datos)
+
+
+async def _archivos_del_aviso(nombre: str, entidad: str, datos: dict | None) -> list[dict]:
+    doc_id = _id_de(entidad, "doc")
+    estado = str((datos or {}).get("estado") or "")
+    if doc_id and _es_lo_enviado(nombre, datos):
+        imagen = await imagen_de(doc_id, True)
+        documentos = opcional("documentos.v1")
+        if imagen and documentos is not None and hasattr(documentos, "archivos_del_envio"):
+            try:   # la imagen delante; el tope deja fuera los últimos adjuntos, nunca el documento ni sus cargos
+                return [*imagen, *con_tope_del_envio(list(await documentos.archivos_del_envio(doc_id)), MAX_ARCHIVOS_DEL_ENVIO - 1)]
+            except Exception:  # noqa: BLE001
+                log.warning("No se pudieron reunir los archivos del envío de %s.", entidad, exc_info=True)
+                return imagen
+        return [*imagen, *(await _archivos_previos(nombre, entidad, datos))][:MAX_ARCHIVOS_DEL_ENVIO]
+    if doc_id and nombre == "documento.estado" and estado in ("EN_REVISION", "OBSERVADO", "OBSERVADO_ENVIADO"):
+        return await imagen_de(doc_id, False)
+    if doc_id and nombre == "documento.estado" and estado in CON_LA_IMAGEN_FIRMADA:
+        return [*(await imagen_de(doc_id, True)), *(await _archivos_previos(nombre, entidad, datos))]
+    if doc_id and (nombre == "documento.numerado" or (nombre == "documento.estado" and estado in CON_LA_IMAGEN_SIN_FIRMA)):
+        return [*(await imagen_de(doc_id, False)), *(await _archivos_previos(nombre, entidad, datos))]
+    return await _archivos_previos(nombre, entidad, datos)
+
+
+async def _archivos_de_recibidos(ids: list[int]) -> list[dict]:
+    recibidos = opcional("recibidos.v1")
+    if recibidos is None:
+        return []
+    archivos: list[dict] = []
+    for i in ids:
+        archivos += list(await recibidos.adjuntos(int(i)))
+    return archivos[:MAX_ARCHIVOS_DEL_ENVIO]
+
+
+async def _archivos_de_los_plazos(ids: list[int]) -> list[dict]:
+    """[{nombre, ruta}] que lleva debajo un aviso de plazos: si es UNO, sus archivos tal como llegaron (el principal y sus
+    anexos, como el aviso de cuando llegó); si son varios, el documento PRINCIPAL de cada uno, en el orden del aviso,
+    hasta `MAX_ARCHIVOS_DEL_ENVIO` (los que Rimay sube en un álbum de Telegram). Los que no caben se abren en la Mesa de
+    Partes, como ya lo dice el texto del aviso."""
+    recibidos = opcional("recibidos.v1")
+    if recibidos is None or not ids:
+        return []
+    if len(ids) == 1:
+        return list(await recibidos.adjuntos(int(ids[0])))[:MAX_ARCHIVOS_DEL_ENVIO]
+    archivos: list[dict] = []
+    for i in ids[:MAX_ARCHIVOS_DEL_ENVIO]:
+        if suyos := list(await recibidos.adjuntos(int(i))):
+            archivos.append(suyos[0])
+    return archivos[:MAX_ARCHIVOS_DEL_ENVIO]
+
+
+def _ids_de(datos: dict | None) -> list[int]:
+    """Los `id` de los recibidos de un aviso de plazos, en su orden (pura)."""
+    return [int(r["id"]) for r in (datos or {}).get("recibidos") or [] if str(r.get("id") or "").isdigit()]
+
+
+# El aviso DIARIO sale cada mañana con lo que vence en los próximos siete días, así que mandar el documento de todos
+# subiría los mismos PDF siete mañanas seguidas —justo lo que se quiso evitar el 2026-11-23, cuando los vencidos tapaban
+# lo importante—. Van los de lo que vence HOY o MAÑANA: lo que ya toca hacer, y cada documento sube dos veces como mucho.
+# Lo demás se abre con el botón «Abrir» que el aviso trae (2026-12-03).
+DIAS_CON_DOCUMENTO_EN_LOS_PLAZOS = 1
+
+
+def _ids_que_vencen_ya(datos: dict | None) -> list[int]:
+    """Los `id` del aviso diario cuyo documento va debajo: los que vencen hoy o mañana, por la fecha del aviso (pura)."""
+    from datetime import date
+
+    def dia(valor):
+        try:
+            return date.fromisoformat(str(valor or "")[:10])
+        except ValueError:
+            return None
+
+    hoy = dia((datos or {}).get("fecha"))
+    salida = []
+    for r in (datos or {}).get("recibidos") or []:
+        plazo = dia(r.get("plazo"))
+        if not str(r.get("id") or "").isdigit() or plazo is None:
+            continue
+        if hoy is None or (plazo - hoy).days <= DIAS_CON_DOCUMENTO_EN_LOS_PLAZOS:
+            salida.append(int(r["id"]))
+    return salida
+
+
+async def recibidos_de_la_actividad(agenda, evento_id: int | None) -> list[dict]:
+    """[{nombre, ruta}] de los recibidos vinculados a una actividad (su principal y sus anexos), por «agenda.v1».detalle_evento
+    y «recibidos.v1».adjuntos; [] sin alguno de los dos o si la actividad no tiene recibidos."""
+    if agenda is None or not evento_id or not hasattr(agenda, "detalle_evento"):
+        return []
+    ficha = await agenda.detalle_evento(int(evento_id))
+    ids = [_id_de(str(v.get("id") or ""), "entrada") for v in (ficha or {}).get("vinculos") or []]
+    return await _archivos_de_recibidos([i for i in ids if i])
+
+
+async def _archivos_previos(nombre: str, entidad: str, datos: dict | None) -> list[dict]:
+    try:
+        if nombre == "entrada.respondida" and _id_de(entidad, "entrada"):
+            # «Recibidos atendidos» con lo recibido y la respuesta (2026-11-12, Edison: «todos los chats relacionados a
+            # documentos deben enviar los documentos»): la imagen y el PDF del documento con que se respondió, y el recibido.
+            respuesta = _id_de(str((datos or {}).get("documento") or ""), "doc")
+            documentos = opcional("documentos.v1")
+            e = await documentos.entregable(respuesta) if respuesta and documentos is not None else None
+            propios = [*(await imagen_de(respuesta, True)), *([{"nombre": Path(e["ruta"]).name, "ruta": e["ruta"]}] if e and e.get("ruta") else [])]
+            return [*propios, *(await _archivos_de_recibidos([_id_de(entidad, "entrada")]))][:MAX_ARCHIVOS_DEL_ENVIO]
+        if nombre == "entrada.vencidas":
+            # El resumen de la pasada, con el documento de cada recibido vencido (2026-12-03): sin entidad, por los `id`
+            # que Punku manda en `recibidos` (`entradas.resumen_de_vencidas`).
+            return await _archivos_de_los_plazos(_ids_de(datos))
+        if nombre == "agenda.plazos":
+            # El aviso diario, con el documento de lo que vence hoy o mañana (2026-12-03): por los `id` que Minka manda
+            # en `recibidos` (`programacion.recibidos_por_vencer`).
+            return await _archivos_de_los_plazos(_ids_que_vencen_ya(datos))
+        if nombre == "evento.solicitado" and _id_de(entidad, "evento"):
+            # La solicitud de reunión con el documento que la pide (2026-11-12): los recibidos vinculados a la actividad.
+            return await recibidos_de_la_actividad(opcional("agenda.v1"), _id_de(entidad, "evento"))
+        if _es_lo_enviado(nombre, datos) and _id_de(entidad, "doc"):
+            documentos = opcional("documentos.v1")
+            if documentos is not None and hasattr(documentos, "archivos_del_envio"):
+                return con_tope_del_envio(list(await documentos.archivos_del_envio(_id_de(entidad, "doc"))))
+            nombre = "documento.estado"   # una Gestión documental sin la función: solo su PDF, como antes
+        if nombre == "entrada.por_vencer" and str((datos or {}).get("vence_ya") or "") != "si":
+            # El aviso suelto sale cada mañana mientras el recibido siga abierto: su documento, solo cuando ya toca
+            # (hoy o mañana; Minka lo marca en `vence_ya`). Los demás días el aviso va con su botón «Abrir» (2026-12-03).
+            return []
+        if nombre in CON_ARCHIVOS_DEL_RECIBIDO and _id_de(entidad, "entrada"):
+            recibidos = opcional("recibidos.v1")
+            return list(await recibidos.adjuntos(_id_de(entidad, "entrada"))) if recibidos is not None else []
+        if nombre in CON_EL_PDF and _id_de(entidad, "doc"):
+            estados = CON_EL_PDF[nombre]
+            if estados is not None and str((datos or {}).get("estado") or "") not in estados:
+                return []
+            documentos = opcional("documentos.v1")
+            e = await documentos.entregable(_id_de(entidad, "doc")) if documentos is not None else None
+            if e and e.get("ruta"):
+                return [{"nombre": Path(e["ruta"]).name, "ruta": e["ruta"]}]
+            return []
+        if nombre == "sr.informe_aprobado" and (datos or {}).get("pdf") and _id_de(entidad, "sr"):
+            # El PDF aprobado de la Semana, por «semanas.v1» (2026-11-10): para revisarlo y corregirlo desde el tema.
+            semanas = opcional("semanas.v1")
+            ruta = await semanas.informe_pdf(_id_de(entidad, "sr"), str(datos.get("version") or "") or None) if semanas is not None else None
+            return [{"nombre": Path(ruta).name, "ruta": ruta}] if ruta else []
+        if nombre == "foto.oficial" and (datos or {}).get("archivo"):
+            medios = opcional("medios.v2")
+            ruta = medios.ruta_original(str(datos["archivo"])) if medios is not None else None
+            return [{"nombre": str((datos or {}).get("nombre") or Path(str(ruta)).name), "ruta": str(ruta)}] if ruta else []
+        if nombre == "agenda.programacion_diaria":
+            # La ficha en imagen de cada actividad del día, como los avisos de la Agenda (2026-11-10, Edison).
+            # De una serie, la ficha de HOY (2026-11-11: el 11/11 salió la del 21/10, su primera fecha): la ocurrencia
+            # de la actividad o, en una programación de antes, el día de la programación.
+            agenda = opcional("agenda.v1")
+            dia = (datos or {}).get("fecha")
+            # UNA sola imagen con toda la programación (2026-11-14, Edison: «en vez de mandar varias imágenes, solo una con
+            # toda la programación del día»), si Minka ya la dibuja; si no, la ficha de cada actividad, como antes.
+            if agenda is not None and hasattr(agenda, "ficha_programacion") and (datos or {}).get("actividades"):
+                ruta = await agenda.ficha_programacion(dict(datos or {}))
+                return [{"nombre": f"Programacion-{dia or 'del-dia'}.png", "ruta": ruta}] if ruta else []
+            pedidas = {a["evento_id"]: a.get("ocurrencia") or dia for a in (datos or {}).get("actividades") or [] if a.get("evento_id")}
+            fichas = []
+            for i, ocurrencia in pedidas.items():
+                if ruta := await ficha_de(agenda, int(i), ocurrencia):
+                    fichas.append({"nombre": f"Ficha-{i}.png", "ruta": ruta})
+            return fichas[:MAX_FICHAS_DEL_DIA]
+        if nombre == "evento.reprogramado" and str((datos or {}).get("estado") or "") == "propuesto":
+            # La solicitud que cambió de fecha, con el documento que la pide, como al llegar (2026-11-24).
+            return await recibidos_de_la_actividad(opcional("agenda.v1"), _id_de(entidad, "evento"))
+        if nombre in CON_LA_FICHA and _id_de(entidad, "evento"):
+            # El recordatorio es de una ocurrencia: su ficha, con su fecha (2026-11-11).
+            ocurrencia = (datos or {}).get("inicio") if nombre == "evento.recordatorio" else (datos or {}).get("ocurrencia")
+            agenda = opcional("agenda.v1")
+            ruta = await ficha_de(agenda, _id_de(entidad, "evento"), ocurrencia)
+            # Y debajo, el documento recibido que la originó (2026-11-23, el diputado: «y compartir el doc recibido por aquí
+            # también»): los recibidos vinculados a la actividad, como en la solicitud de reunión.
+            return [*([{"nombre": "Ficha.png", "ruta": ruta}] if ruta else []),
+                    *(await recibidos_de_la_actividad(agenda, _id_de(entidad, "evento")))][:MAX_ARCHIVOS_DEL_ENVIO]
+    except Exception:  # noqa: BLE001 — sin archivos, el aviso sale igual
+        log.warning("No se pudieron reunir los archivos del aviso de %s (%s).", entidad, nombre, exc_info=True)
+    return []
+
+
+async def republicar_con_el_cargo(sesion: AsyncSession, ev) -> list[str]:
+    """«documento.cargo» (2026-11-10): llegó el cargo de un documento que ya estaba ENVIADO. Las reglas `publicar` que
+    publican su «Enviado» (las de `documento.estado` que se cumplen con ENVIADO, encendidas, con su texto) lo publican
+    otra vez con este evento, ahora con el documento, sus adjuntos y sus cargos; el chat retira el aviso anterior del
+    mismo documento en su flujo, aquí y en Telegram («un aviso vivo por cosa»). Editarlo no basta: en Telegram un aviso
+    que es la leyenda de su PDF no gana archivos al editarse. En la transacción del evento; anota lo hecho en sus
+    acciones (así se reconoce la regla del mensaje al recomponerlo). → lo hecho."""
+    from app.modelos import ReglaEvento
+    from app.servicios.eventos_sistema import cumple
+
+    datos = dict(ev.datos or {})
+    # Una entrega antes de completar el envío (2026-11-12, `parcial`) publica también el aviso de Enviados («enviado a
+    # 1 de 2»): las reglas son las mismas que publican el ENVIADO.
+    if datos.get("parcial"):
+        datos["estado"] = "ENVIADO"
+    if str(datos.get("estado") or "") != "ENVIADO" or not _id_de(ev.entidad or "", "doc"):
+        return []
+    reglas = (await sesion.execute(select(ReglaEvento).where(
+        ReglaEvento.evento == "documento.estado", ReglaEvento.accion == "publicar", ReglaEvento.activa.is_(True))
+        .order_by(ReglaEvento.id))).scalars().all()
+    hechas: list[str] = []
+    for r in reglas:
+        if not cumple(r.condicion, datos):
+            continue
+        try:
+            hechas.append(f"{r.id}:{await publicar_por_regla(sesion, r, ev)}")
+        except Exception as e:  # noqa: BLE001  una regla rota no deja sin aviso a las demás
+            log.exception("No se pudo publicar otra vez el envío de %s con la regla %s", ev.entidad, r.id)
+            hechas.append(f"{r.id}:error:{type(e).__name__}")
+    ev.acciones = [*(ev.acciones or []), *hechas]
+    return hechas
+
+
+async def retirar_del_tablero(sesion: AsyncSession, entidad: str, flujo: str) -> str:
+    """La cosa salió del tablero (un documento que vuelve a borrador o se archiva, 2026-11-09): sus avisos dejan de verse
+    en los temas del flujo, aquí y en Telegram. Sale por la bandeja: el chat lo aplica tras el commit."""
+    if opcional("conversaciones.v1") is None:
+        return "retirar→(sin chat)"
+    await salida(sesion, "conversaciones.retirar", {"entidad": entidad, "flujo": flujo})
+    return f"retirar→{flujo}"
 
 
 # --- lo vinculado cambió: sus mensajes, al día -----------------------------------------------------------------
@@ -284,13 +654,102 @@ async def refrescar_mensajes_de(sesion: AsyncSession, entidad: str) -> int:
         if not filas:
             return 0
         cambios = await _recomponer(sesion, filas)
-        if cambios:
+        movidos = await _mover_si_cambio_de_tema(sesion, entidad, filas)
+        if entidad.startswith("evento:") and cambios:
+            # La ficha cambió con la actividad (otra hora, otro lugar): la imagen de debajo, también. La de cada mensaje:
+            # el recordatorio de una serie lleva la de su fecha, no la de la primera (2026-11-11).
+            from app.modelos import EventoSistema
+
+            ids = {m["id"]: m["evento_sistema_id"] for m in filas if m.get("evento_sistema_id")}
+            hechos = {e.id: e for e in (await sesion.execute(select(EventoSistema).where(
+                EventoSistema.id.in_(set(ids.values()))))).scalars()} if ids else {}
+            fichas: dict = {}
+            for c in cambios:
+                hecho = hechos.get(ids.get(c["id"]) or 0)
+                # La solicitud conserva el documento que la pide, no gana la ficha (2026-11-24: su aviso también se pone al día).
+                que = hecho.nombre if hecho is not None and hecho.nombre in (*CON_LA_FICHA, "evento.solicitado") else "evento.creado"
+                datos = dict(hecho.datos or {}) if hecho is not None and que not in ("evento.creado", "evento.solicitado") else {}
+                clave = (que, str(datos.get("inicio") or ""))
+                if clave not in fichas:
+                    fichas[clave] = await adjuntos_de(que, entidad, datos)
+                c["adjuntos"] = fichas[clave]
+        if cambios or movidos:
             async with sesion.begin_nested():
-                await salida(sesion, "conversaciones.actualizar", {"cambios": cambios})
-        return len(cambios)
+                if cambios:
+                    await salida(sesion, "conversaciones.actualizar", {"cambios": cambios})
+                if movidos:
+                    await salida(sesion, "conversaciones.mover", {"cambios": movidos})
+        return len(cambios) + len(movidos)
     except Exception:  # noqa: BLE001 — un aviso desactualizado no puede tumbar el cambio de la entidad
         log.exception("No se pudieron refrescar los mensajes de %s", entidad)
         return 0
+
+
+async def _mover_si_cambio_de_tema(sesion: AsyncSession, entidad: str, filas: list[dict]) -> list[dict]:
+    """Una actividad que cambió de tipo (de reunión a Pleno, de Pleno a comisión) lleva su aviso y sus recordatorios al
+    tema que hoy le toca (2026-11-09, Edison: «si edito una agenda que ya se envió a sus topics, el mensaje anterior debería
+    retirarse y reemplazarse por la versión vigente»). Se mueve lo que publicó una regla que ya no se cumple, al tema de
+    la ÚNICA regla del mismo evento que sí se cumple; si ninguna o varias, se deja. → [{id, canal_id}]."""
+    from app.modelos import EventoSistema, ReglaEvento
+    from app.servicios.eventos_sistema import cumple
+
+    if _id_de(entidad, "entrada"):
+        return await _mover_recibido(sesion, entidad, filas)
+    evid = _id_de(entidad, "evento")
+    agenda = opcional("agenda.v1")
+    conversaciones = opcional("conversaciones.v1")
+    if not evid or agenda is None or conversaciones is None:
+        return []
+    actual = await agenda.evento(evid)
+    if actual is None:
+        return []
+    ids = {m["evento_sistema_id"] for m in filas if m["evento_sistema_id"]}
+    eventos = {e.id: e for e in (await sesion.execute(select(EventoSistema).where(EventoSistema.id.in_(ids)))).scalars()} if ids else {}
+    reglas = [r for r in (await sesion.execute(select(ReglaEvento).where(ReglaEvento.activa.is_(True),
+                                                                          ReglaEvento.accion == "publicar"))).scalars()]
+    movidos: list[dict] = []
+    for m in filas:
+        e = eventos.get(m["evento_sistema_id"] or 0)
+        if e is None or e.nombre not in CON_LA_FICHA:
+            continue
+        datos = {**(e.datos or {}), "tipo": actual["tipo"]}
+        suya = next((r for r in reglas if r.id == regla_del_mensaje(e.acciones, m["id"], m["canal_id"])), None)
+        if suya is not None and cumple(suya.condicion, datos):
+            continue   # la regla que lo publicó aún vale: está donde debe
+        destinos = set()
+        for r in reglas:
+            if r.evento == e.nombre and cumple(r.condicion, datos) and _destino(r):
+                c = await conversaciones.canal(_destino(r))
+                if c and not c["archivado"]:
+                    destinos.add(c["id"])
+        # (Un aviso ya movido no tiene su regla en las acciones del evento: se mira solo si su tema es uno de los vigentes.)
+        if len(destinos) == 1 and m["canal_id"] not in destinos:
+            movidos.append({"id": m["id"], "canal_id": destinos.pop()})
+    return movidos
+
+
+async def _mover_recibido(sesion: AsyncSession, entidad: str, filas: list[dict]) -> list[dict]:
+    """Un recibido que cambió de tema (reclasificado, o corregido su remitente; 2026-11-12) lleva su aviso de llegada al
+    tema que hoy le toca, el de `tema_chat` de su ficha en «recibidos.v1». Solo los avisos de llegada (los que se
+    publican en «canal:{tema_chat}»), nunca los de atendido o archivado, que tienen su propio tema. → [{id, canal_id}]."""
+    from app.modelos import EventoSistema
+
+    recibidos, conversaciones = opcional("recibidos.v1"), opcional("conversaciones.v1")
+    if recibidos is None or conversaciones is None:
+        return []
+    ficha = await recibidos.ficha(_id_de(entidad, "entrada"))
+    tema = str((ficha or {}).get("tema_chat") or "")
+    canal = await conversaciones.canal(tema) if tema else None
+    if not canal or canal["archivado"]:
+        return []
+    ids = {m["evento_sistema_id"] for m in filas if m["evento_sistema_id"]}
+    eventos = {e.id: e.nombre for e in (await sesion.execute(select(EventoSistema).where(EventoSistema.id.in_(ids)))).scalars()} if ids else {}
+    movidos = [{"id": m["id"], "canal_id": canal["id"]} for m in filas
+               if eventos.get(m["evento_sistema_id"] or 0) in ("entrada.registrada", "entrada.subsanada") and m["canal_id"] != canal["id"]]
+    if movidos:   # con sus documentos de hoy: un aviso viejo no guardaba los suyos (2026-11-12)
+        archivos = await adjuntos_de("entrada.registrada", entidad, {})
+        movidos = [{**x, "adjuntos": archivos} for x in movidos]
+    return movidos
 
 
 async def redactar_avisos_viejos(sesion: AsyncSession) -> int:
@@ -334,12 +793,135 @@ async def al_sembrar_temas(evento) -> None:
             if r and r.activa and r.destino == "canal:documentos" and sorted((r.condicion or {}).get("estado") or []) == ["ENVIADO", "FIRMADO"]:
                 r.activa = False
                 log.info("Regla «%s» apagada: lo firmado y enviado va a sus temas propios.", r.nombre)
+        if (evento.datos or {}).get("tablero"):
+            await _reglas_al_tablero(sesion)
+        if "recibidos-congreso" in recien:
+            await _reglas_a_la_estructura(sesion)
         if "noticias" in recien:
             r = (await sesion.execute(select(ReglaEvento).where(ReglaEvento.de_fabrica == "canal-prensa"))).scalar_one_or_none()
             if r and r.activa and not (r.condicion or {}):
                 r.condicion = {"clase": ["nota_de_prensa", "comunicado", "entrevista", "agenda_de_medios"]}
                 log.info("Regla «%s»: las noticias van al tema Noticias.", r.nombre)
         await sesion.commit()
+
+
+# Lo que el tablero (2026-11-09) cambia en las reglas de fábrica ya sembradas, si siguen como vinieron:
+# {de_fabrica: ({campo: valor de antes}, {campo: valor nuevo})}.
+_TABLERO_REGLAS = {
+    "canal-recibidos-respondido": ({"destino": "canal:recibidos"}, {"destino": "canal:recibidos-atendidos",
+                                                                    "nombre": "Pasar a «Recibidos atendidos» lo respondido"}),
+    "canal-documentos": ({"destino": "canal:documentos"}, {"destino": "canal:documentos-listos",
+                                                           "nombre": "Pasar a «Por firmar y enviar» cada documento numerado"}),
+    "canal-documentos-listos": ({"condicion": {"estado": "FIRMADO"}}, {"condicion": {"estado": ["FIRMADO", "APROBADO"]},
+                                                                       "nombre": "Contar en «Por firmar y enviar» lo firmado (o vuelto a aprobado)"}),
+    "canal-documentos-enviados": ({"destino": "canal:documentos-enviados"}, {"nombre": "Contar en «Enviados» cada documento enviado"}),
+    "canal-borradores": ({"condicion": {"estado": ["EN_REVISION", "OBSERVADO"]}}, {
+        "condicion": {"estado": ["EN_REVISION", "OBSERVADO", "OBSERVADO_ENVIADO"]},
+        "nombre": "Contar en «En revisión» lo que pasa a revisión u observado"}),
+    "canal-seguimiento": ({"destino": "canal:seguimiento"}, {"nombre": "Pasar a «En seguimiento» cada actuación anotada"}),
+    "canal-seguimiento-estado": ({"destino": "canal:seguimiento"}, {"nombre": "Contar en «En seguimiento» el estado del trámite al pegar el seguimiento"}),
+    "canal-agenda": ({"condicion": {}}, {"nombre": "Contar en el canal Agenda cada evento agendado (salvo Pleno y comisiones)"}),
+    "canal-agenda-recordatorio": ({"condicion": {}}, {"nombre": "Recordar en el canal Agenda lo que se acerca (salvo Pleno y comisiones)"}),
+    "telegram-proyectos-recibidos": ({"activa": True, "accion": "telegram"}, {"activa": False}),
+}
+
+
+async def _reglas_al_tablero(sesion: AsyncSession) -> int:
+    """Una vez, con los temas del tablero (2026-11-09): cada regla de fábrica que nadie cambió toma su tema nuevo (lo
+    respondido, a «Recibidos atendidos»; lo numerado, a «Por firmar y enviar»; Pleno y comisiones, fuera de «Agenda»;
+    el envío directo de proyectos de ley a Telegram se apaga porque su tema ya sale allá). Sin commit. → cuántas."""
+    from app.modelos import ReglaEvento
+    from app.servicios.eventos_sistema import TIPOS_DE_AGENDA
+
+    cambiadas = 0
+    for r in (await sesion.execute(select(ReglaEvento).where(ReglaEvento.de_fabrica.in_(list(_TABLERO_REGLAS))))).scalars():
+        antes, despues = _TABLERO_REGLAS[r.de_fabrica]
+        if any((getattr(r, k) or ({} if k == "condicion" else None)) != v for k, v in antes.items()):
+            continue   # alguien la cambió: se respeta
+        despues = dict(despues)
+        if r.de_fabrica in ("canal-agenda", "canal-agenda-recordatorio"):
+            despues["condicion"] = {"tipo": list(TIPOS_DE_AGENDA)}
+        for k, v in despues.items():
+            setattr(r, k, v)
+        cambiadas += 1
+    if cambiadas:
+        log.info("Tablero del chat: %s reglas de fábrica llevadas a sus temas nuevos.", cambiadas)
+    return cambiadas
+
+
+# La estructura completa (2026-11-09): lo que cambia en las reglas ya sembradas, si siguen como vinieron.
+_ESTRUCTURA_REGLAS = {
+    "canal-recibidos": ({"destino": "canal:recibidos"}, {"destino": "canal:{tema_chat}"}),
+    "canal-recibidos-subsanado": ({"destino": "canal:recibidos"}, {"destino": "canal:{tema_chat}"}),
+    "canal-recibidos-vencido": ({"destino": "canal:recibidos"}, {"destino": "canal:{tema_chat}"}),
+    "canal-noticias": ({"destino": "canal:noticias"}, {"condicion": {"clase": "noticia_local"},
+                                                      "nombre": "Contar en «Noticias · Locales y regionales» cada noticia local"}),
+    "canal-prensa": ({"destino": "canal:prensa"}, {"condicion": {"clase": ["nota_de_prensa", "comunicado"]},
+                                                  "nombre": "Contar en «Prensa · Notas y comunicados» cada nota y comunicado"}),
+    "canal-proyectos-recibidos": ({"destino": "canal:proyectos"}, {"destino": "canal:analisis-pl",
+                                                                  "nombre": "Contar en «Análisis de proposiciones legislativas» cada proyecto recibido"}),
+}
+
+
+async def _reglas_a_la_estructura(sesion: AsyncSession) -> int:
+    """Una vez, cuando el chat siembra la estructura completa: cada regla de fábrica que nadie cambió toma su tema nuevo.
+    Sin commit. → cuántas."""
+    from app.modelos import ReglaEvento
+
+    cambiadas = 0
+    for r in (await sesion.execute(select(ReglaEvento).where(ReglaEvento.de_fabrica.in_(list(_ESTRUCTURA_REGLAS))))).scalars():
+        antes, despues = _ESTRUCTURA_REGLAS[r.de_fabrica]
+        if any(getattr(r, k) != v for k, v in antes.items()):
+            continue   # alguien la cambió: se respeta
+        for k, v in despues.items():
+            setattr(r, k, v)
+        cambiadas += 1
+    if cambiadas:
+        log.info("Estructura del chat: %s reglas de fábrica llevadas a sus temas nuevos.", cambiadas)
+    return cambiadas
+
+
+# Los plazos y lo agendado (2026-11-23, Edison: «lo agendado, solo en Agenda»; los vencidos tapaban lo importante en los
+# temas de Recibidos): las reglas de fábrica ya sembradas que siguen como vinieron se apagan; los vencidos salen en un resumen
+# por pasada a «Notificaciones · Plazos» (la regla nueva «canal-notificaciones-vencidos», que siembra `sembrar_fabrica`).
+_PLAZOS_REGLAS = {
+    "canal-atendidos-agendados": ({"activa": True, "destino": "canal:atendidos-agendados"}, {
+        "activa": False, "nombre": "Contar en «Atendidos · Agendados» lo que pasó a la agenda (apagada: lo agendado va solo a «Agenda»)"}),
+    "canal-recibidos-vencido": ({"activa": True, "destino": "canal:{tema_chat}"}, {
+        "activa": False, "nombre": "Marcar en «Recibidos por atender» el recibido vencido (apagada: los vencidos van juntos a «Notificaciones · Plazos»)"}),
+}
+AJUSTE_PLAZOS = "reglas_plazos_2026_11_23"
+
+
+def cambios_de_plazos(reglas) -> dict[int, dict]:
+    """{id de la regla: lo que cambia} de las reglas de `_PLAZOS_REGLAS` que siguen como vinieron (pura; lo que alguien cambió
+    o ya apagó, se respeta)."""
+    salida_: dict[int, dict] = {}
+    for r in reglas:
+        antes, despues = _PLAZOS_REGLAS.get(r.de_fabrica or "", (None, None))
+        if antes is None or any(getattr(r, k) != v for k, v in antes.items()):
+            continue
+        salida_[r.id] = dict(despues)
+    return salida_
+
+
+async def reglas_de_plazos(sesion: AsyncSession) -> int:
+    """UNA VEZ (ajuste `reglas_plazos_2026_11_23`): aplica `cambios_de_plazos`. Commit propio. → cuántas cambió."""
+    from app.modelos import Ajuste, ReglaEvento
+
+    if await sesion.get(Ajuste, {"despacho_id": 1, "clave": AJUSTE_PLAZOS}):
+        return 0
+    reglas = list((await sesion.execute(select(ReglaEvento).where(ReglaEvento.de_fabrica.in_(list(_PLAZOS_REGLAS))))).scalars())
+    cambios = cambios_de_plazos(reglas)
+    for r in reglas:
+        for k, v in cambios.get(r.id, {}).items():
+            setattr(r, k, v)
+    sesion.add(Ajuste(despacho_id=1, clave=AJUSTE_PLAZOS, valor={"reglas": sorted(r.de_fabrica for r in reglas if r.id in cambios),
+                                                                 "fecha": datetime.now(timezone.utc).isoformat()}))
+    await sesion.commit()
+    if cambios:
+        log.info("Plazos: %s reglas de fábrica apagadas (lo agendado, solo en Agenda; los vencidos, en un resumen).", len(cambios))
+    return len(cambios)
 
 
 # --- «redaccion.v1»: lo que el chat pide para escribir ---------------------------------------------------------
@@ -376,4 +958,69 @@ async def _tarjetas_viejas(mensajes: list[dict]) -> dict[int, dict]:
     return salida_
 
 
-REDACCION_V1 = Superficie("redaccion.v1", {"anuncio": lambda: _anuncio, "tarjetas_viejas": lambda: _tarjetas_viejas})
+async def _vista_previa_documento(doc_id: int, estado: str, responsable_id: int | None = None) -> str:
+    """El aviso de un documento al cambiar de estado, antes de cambiarlo (2026-11-17; Gestión documental, «Enviar a revisión»)."""
+    from app.servicios import redaccion_chat
+
+    return await redaccion_chat.vista_previa_documento(doc_id, estado, responsable_id)
+
+
+async def _vista_previa_recibido(ficha: dict) -> str:
+    """El aviso de llegada de un recibido aún sin registrar (2026-11-14; Punku `aviso.vista_previa`)."""
+    from app.servicios import redaccion_chat
+
+    return await redaccion_chat.vista_previa_recibido(ficha)
+
+
+async def _reenviar_recibido(ficha: dict, tema: str = "", texto: str = "", responde_a_id: int | None = None) -> dict:
+    """«Volver a enviar a Telegram» (2026-11-15, Edison, desde la ficha de un recibido): el aviso de llegada con los datos de
+    hoy (o el `texto` que escribió la persona), en el tema que se elija (o el que le da la Mesa de Partes), al chat y, por el
+    puente de Rimay, a Telegram; con `responde_a_id`, citando un aviso anterior. → {mensaje_id, canal}. LookupError si no
+    hay chat o el tema no existe."""
+    from app.db import SesionAsincrona
+    from app.servicios import redaccion_chat
+
+    conversaciones = opcional("conversaciones.v1")
+    if conversaciones is None:
+        raise LookupError("El chat no está disponible.")
+    entidad = f"entrada:{int(ficha['id'])}"
+    async with SesionAsincrona() as sesion:
+        d = await redaccion_chat.datos_de_recibido(sesion, {k: v for k, v in ficha.items() if k != "aviso_texto"}, {})
+    hoy = datetime.now(redaccion_chat._zona()).date()
+    cuerpo = (texto or "").strip() or redaccion_chat.recibido(d, hoy, "registrada")
+    canal = await conversaciones.canal(tema or str(ficha.get("tema_chat") or "") or "recibidos") or await conversaciones.canal("recibidos")
+    if canal is None or canal["archivado"]:
+        raise LookupError("El tema del chat no existe.")
+    tarjeta = {**tarjeta_de("entrada.registrada", d, cuerpo), "estilo": "mensaje", "firma": redaccion_chat.firma_de("entrada.registrada")}
+    mid = await conversaciones.publicar_sistema({
+        "canal_id": canal["id"], "texto": cuerpo, "entidad": entidad, "acciones": [{"texto": "Abrir", "entidad": entidad}],
+        "tarjeta": tarjeta, "adjuntos": await adjuntos_de("entrada.registrada", entidad, {}), "responde_a_id": responde_a_id})
+    return {"mensaje_id": mid, "canal": canal["nombre"]}
+
+
+async def _avisos_de_recibido(entidad: str, limite: int = 10) -> list[dict]:
+    """Los avisos vigentes del chat sobre un recibido, del más nuevo al más viejo, para elegir cuál citar al volver a
+    enviarlo: [{id, tema, creado_en, resumen}]."""
+    conversaciones = opcional("conversaciones.v1")
+    if conversaciones is None:
+        return []
+    salida_: list[dict] = []
+    temas: dict[int, str] = {}
+    for m in list(reversed(await conversaciones.del_sistema(entidad)))[:limite]:
+        cid = int(m["canal_id"])
+        if cid not in temas:
+            temas[cid] = ((await conversaciones.canal(str(cid))) or {}).get("nombre", "")
+        primera = next((x for x in str(m.get("texto") or "").splitlines() if x.strip()), "")
+        salida_.append({"id": m["id"], "tema": temas[cid], "creado_en": m.get("creado_en"),
+                        "resumen": re.sub(r"[*_]", "", primera).strip()[:120]})
+    return salida_
+
+
+REDACCION_V1 = Superficie("redaccion.v1", {"anuncio": lambda: _anuncio, "tarjetas_viejas": lambda: _tarjetas_viejas,
+                                           # La vista previa del aviso en la ventana de registro de la Mesa de Partes.
+                                           "vista_previa_recibido": lambda: _vista_previa_recibido,
+                                           # El aviso de un documento antes de cambiar su estado (2026-11-17).
+                                           "vista_previa_documento": lambda: _vista_previa_documento,
+                                           # Volver a enviar el aviso de un recibido, citando uno anterior (2026-11-15).
+                                           "reenviar_recibido": lambda: _reenviar_recibido,
+                                           "avisos_de_recibido": lambda: _avisos_de_recibido})

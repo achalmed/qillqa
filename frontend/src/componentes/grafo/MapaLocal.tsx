@@ -4,10 +4,12 @@
  * elemento al centro y lo que está conectado con él, a 1 salto, con los
  * archivos de sus documentos (firmado, cargos de recepción, adjuntos,
  * expediente). Pasar el cursor muestra una tarjeta con qué es; pulsar un punto
- * lleva a su página o abre su archivo; el clic derecho (o pulsar el del
- * centro) abre el menú de acciones; arrastrar un punto lo deja fijo donde se
- * suelta (doble clic o «Reordenar» lo sueltan); «Ampliar» abre el mapa
- * completo enfocado ahí (/mapa?foco=…).
+ * abre su menú, con «Ver» primero (su PDF o su ficha, en una ventana tipo Zen
+ * encima de la página) y «Abrir» (su módulo) después; un archivo se ve al
+ * pulsarlo; arrastrar un punto lo deja fijo donde se suelta (doble clic o
+ * «Reordenar» lo sueltan). «Ampliar» abre este mismo mapa, grande, en una
+ * ventana tipo Zen (2026-11-14, Edison: «que no saque a la persona de donde
+ * está»); desde ahí, «Mapa completo» lleva a /mapa?foco=… para quien lo quiera.
  *
  * Pide solo la vecindad (`GET /api/grafo?foco=`); el dibujo y la interacción
  * son los del mapa completo (componentes/grafo/estilo.ts e Interaccion.tsx),
@@ -19,29 +21,42 @@ import ForceGraph2D, { type ForceGraphMethods, type LinkObject, type NodeObject 
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
+import Dialog from '@mui/material/Dialog'
 import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 import CircularProgress from '@mui/material/CircularProgress'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
+import CloseIcon from '@mui/icons-material/Close'
 import { api } from '../../api'
 import { MODO } from '../../paleta'
 import {
+  ARCHIVOS,
   LIENZO,
+  MODOS_MAPA,
   atraccionAlCentro,
   coloresDe,
+  dibujarColumnas,
   dibujarEtiquetas,
   dibujarNodo,
+  disponerRecorrido,
   fijado,
+  guardarModo,
+  enlacesDelRecorrido,
+  modoGuardado,
   soltar,
   zonaNodo,
   idDe,
   type Arista,
+  type Columna,
   type DatosGrafo,
+  type ModoMapa,
   type Nodo,
   type TipoNodo,
 } from './estilo'
+import { Segmentado } from '@qillqa/tiqsi/estilo'
+import IconoForma from './IconoForma'
 import {
   EVENTO_REFERENCIAS,
   EVENTO_RELACIONES,
@@ -59,14 +74,33 @@ const SUBTIPO: Record<string, string> = {
   documento: 'Documento', proyecto: 'Proyecto de ley', semana: 'Semana de representación', pedido: 'Pedido',
   persona: 'Persona', institucion: 'Institución', norma: 'Norma', libro: 'Libro (biblioteca)', entrada: 'Documento recibido',
 }
-import { MenuNodo, TarjetaNodo, focoDe, urlArchivo, useArchivos, useClicNodo, type MenuAbierto } from './Interaccion'
+import { MenuNodo, TarjetaNodo, urlArchivo, useArchivos, useClicNodo, type MenuAbierto } from './Interaccion'
 
 // El mapa local va en el modo de la aplicación (2026-10-19, apariencia oscura).
 const L = LIENZO[MODO]
 const COLORES = coloresDe(MODO)
 
-export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: { foco: string; alto?: number; titulo?: string }) {
-  const navegar = useNavigate()
+/** «gobierno_regional» → «Gobierno regional» (la leyenda nunca muestra una clave). */
+const legible = (t: string) => {
+  const s = t.replace(/_/g, ' ').trim()
+  return s ? s[0].toUpperCase() + s.slice(1) : s
+}
+
+export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaciones', ampliado = false, alSalir }: {
+  foco: string
+  alto?: number
+  titulo?: string
+  /** Dentro de la ventana de «Ampliar»: llena la ventana, se acerca y se arrastra, y ofrece el mapa completo. */
+  ampliado?: boolean
+  /** Ampliado: cerrar la ventana (antes de ir a otra página, para que no quede abierta encima). */
+  alSalir?: () => void
+}) {
+  const ir = useNavigate()
+  const navegar = (ruta: string) => {
+    alSalir?.()
+    ir(ruta)
+  }
+  const [grande, setGrande] = useState(false)
   const [datos, setDatos] = useState<DatosGrafo | null>(null)
   const [encima, setEncima] = useState<Nodo | null>(null)
   const [tarjeta, setTarjeta] = useState<{ nodo: Nodo; x: number; y: number } | null>(null)
@@ -74,9 +108,17 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
   const [fijados, setFijados] = useState(0)
   const caja = useRef<HTMLDivElement>(null)
   const [ancho, setAncho] = useState(300)
+  // Ampliado, el alto es el de la ventana (lo mide el mismo observador del ancho).
+  const [altoCaja, setAltoCaja] = useState(0)
   const grafo = useRef<ForceGraphMethods<NodeObject<Nodo>, LinkObject<Nodo, Arista>>>()
   const ajustado = useRef(false)
-  const { ver, descargar, aviso } = useArchivos()
+  const { ver, verNodo, descargar, aviso } = useArchivos()
+  // Recorrido (ordenado, por defecto) o Libre (como Obsidian), recordado en este navegador (2026-11-08).
+  const [modo, setModo] = useState<ModoMapa>(modoGuardado)
+  const elegirModo = (m: ModoMapa) => {
+    setModo(m)
+    guardarModo(m)
+  }
 
   useEffect(() => {
     setDatos(null)
@@ -132,7 +174,10 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
   useEffect(() => {
     const el = caja.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => setAncho(e.contentRect.width))
+    const ro = new ResizeObserver(([e]) => {
+      setAncho(e.contentRect.width)
+      setAltoCaja(e.contentRect.height)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -177,9 +222,27 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
         aristas.push({ source: foco, target: id, tipo: 'pendiente', fiable: false, etiqueta: 'citado (sin guardar)' })
       }
     }
-    return { nodes: nodos, links: aristas } as { nodes: NodeObject<Nodo>[]; links: LinkObject<Nodo, Arista>[] }
-  }, [datos, pendientes, foco])
+    let columnas: Columna[] = []
+    let enlaces = aristas
+    if (modo === 'recorrido' && nodos.length > 1) {
+      columnas = disponerRecorrido(nodos, aristas)
+      enlaces = enlacesDelRecorrido(nodos, aristas)
+    } else {
+      for (const n of nodos) if (n.dispuesto) soltar(n)
+    }
+    return { nodes: nodos, links: enlaces, columnas, originales: aristas } as { nodes: NodeObject<Nodo>[]; links: LinkObject<Nodo, Arista>[]; columnas: Columna[]; originales: Arista[] }
+  }, [datos, pendientes, foco, modo])
   const vecinos = datos ? grafoDatos.nodes.length - 1 : 0
+  // En «Recorrido», la caja crece con la columna más larga (2026-11-14, Edison: «esa parte podemos ordenar mejor»): con diez
+  // documentos en una columna, 220 px y 64 de margen dejaban el mapa a la cuarta parte, ilegible en el celular.
+  const alto = useMemo(() => {
+    if (ampliado) return Math.max(240, altoCaja)
+    if (modo !== 'recorrido' || !grafoDatos.columnas.length) return altoBase
+    const porColumna = new Map<number, number>()
+    for (const n of grafoDatos.nodes) porColumna.set(Math.round(n.fx ?? 0), (porColumna.get(Math.round(n.fx ?? 0)) ?? 0) + 1)
+    const filas = Math.max(1, ...porColumna.values())
+    return Math.min(440, Math.max(altoBase, filas * 26 + 90))
+  }, [modo, grafoDatos, altoBase, ampliado, altoCaja])
 
   const contarFijados = () => setFijados(grafoDatos.nodes.filter((n) => fijado(n as Nodo)).length)
   const soltarNodo = (n: Nodo) => {
@@ -188,49 +251,74 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
     grafo.current?.d3ReheatSimulation()
   }
   const reordenar = () => {
-    grafoDatos.nodes.forEach((n) => soltar(n as Nodo))
+    if (modo === 'recorrido') disponerRecorrido(grafoDatos.nodes as Nodo[], grafoDatos.originales)
+    else grafoDatos.nodes.forEach((n) => soltar(n as Nodo))
     setFijados(0)
+    ajustado.current = false   // al asentarse, la vista se vuelve a encajar
     grafo.current?.d3ReheatSimulation()
   }
+  // Al cambiar de modo, la vista se vuelve a encajar CUANDO LOS PUNTOS SE ASIENTAN (`onEngineStop`): en «Libre» se
+  // mueven un rato y encajar antes dejaba la vista enorme sin volver (2026-11-08, Edison).
+  useEffect(() => {
+    ajustado.current = false
+    grafo.current?.d3ReheatSimulation()
+  }, [modo])
+  // Al instante y después el tope: con animación, el tope leía el acercamiento de ANTES y deshacía el encuadre.
+  const encajar = (_ms: number) => {
+    const g = grafo.current
+    if (!g) return
+    // El margen, proporcional a la caja (en una de 220 px, 64 arriba y abajo dejaban menos de la mitad para el mapa).
+    g.zoomToFit(0, modo === 'recorrido' ? Math.min(64, Math.round(Math.min(ancho, alto) * 0.14)) : 36)
+    if (g.zoom() > 2.2) g.zoom(2.2, 0)
+  }
+  // Si el panel cambia de ancho (al abrirse, al girar el celular) o la caja de alto (el Recorrido crece con su columna), la
+  // vista se vuelve a encajar.
+  useEffect(() => {
+    if (!ajustado.current) return
+    const t = window.setTimeout(() => encajar(0), 60)
+    return () => window.clearTimeout(t)
+  }, [ancho, alto])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pulsar: el del centro abre el menú; un archivo se abre; lo demás lleva a
-  // su página (o, si no tiene, al mapa completo enfocado en él).
+  // Pulsar: un archivo se ve; lo demás abre su menú, con «Ver» (su PDF o su ficha, encima de la página) primero y
+  // «Abrir» (su módulo) después. Antes, pulsar llevaba a su página y sacaba a la persona de donde estaba (2026-11-14).
   const { alClic, marcarArrastre } = useClicNodo((nodo, e) => {
-    if (nodo.id === foco) {
-      setMenu({ nodo, x: e.clientX, y: e.clientY })
-      return
-    }
     const url = urlArchivo(nodo)
     if (nodo.tipo === 'archivo' && url) {
-      void ver(url)
+      void ver(url, nodo.nombre ?? '')
       return
     }
-    // Normas, libros y lo citado sin guardar no tienen página: su menú (abrir la norma,
-    // copiar la cita APA).
-    if (nodo.tipo === 'norma' || nodo.tipo === 'libro' || nodo.pendiente) {
-      setMenu({ nodo, x: e.clientX, y: e.clientY })
-      return
-    }
-    navegar(nodo.ruta && !nodo.ruta.startsWith('/directorio') ? nodo.ruta : `/mapa?foco=${encodeURIComponent(focoDe(nodo))}`)
+    setMenu({ nodo, x: e.clientX, y: e.clientY })
   }, soltarNodo)
 
+  // La leyenda: cada tipo y, de los archivos, cada clase con su forma (firmado, cargo de recepción, expediente…).
   const leyenda = useMemo(() => {
     if (!datos) return []
-    const nodos = grafoDatos.nodes as Nodo[]
-    return [...new Set(nodos.filter((n) => n.id !== foco).map((n) => n.tipo))].map((t) => ({
-      tipo: t,
-      nombre: t === 'archivo' ? 'Archivos' : (nodos.find((n) => n.tipo === t)?.subtipo ?? t),
+    const nodos = (grafoDatos.nodes as Nodo[]).filter((n) => n.id !== foco)
+    const tipos = [...new Set(nodos.filter((n) => n.tipo !== 'archivo').map((n) => n.tipo))].map((t) => ({
+      clave: t, tipo: t as TipoNodo, categoria: '', nombre: legible(nodos.find((n) => n.tipo === t)?.subtipo ?? t),
     }))
+    const clases = [...new Set(nodos.filter((n) => n.tipo === 'archivo').map((n) => n.categoria || 'adjunto'))].map((c) => ({
+      clave: `archivo:${c}`, tipo: 'archivo' as TipoNodo, categoria: c, nombre: ARCHIVOS.find((a) => a.categoria === c)?.nombre ?? 'Archivo',
+    }))
+    return [...tipos, ...clases]
   }, [datos, grafoDatos, foco])
 
   return (
-    <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2.5, overflow: 'hidden', bgcolor: L.fondo }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.75, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
-        <HubOutlinedIcon sx={{ fontSize: 17, color: 'primary.main' }} />
-        <Typography sx={{ fontSize: 13, fontWeight: 650, flex: 1 }}>
-          {titulo}
-          {datos && <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}> · {vecinos} conectado{vecinos === 1 ? '' : 's'}</Box>}
-        </Typography>
+    <Box sx={{ overflow: 'hidden', bgcolor: L.fondo, ...(ampliado ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : { border: '1px solid', borderColor: 'divider', borderRadius: 2.5 }) }}>
+      {/* El título en su línea y, si no caben al lado, los controles en la de abajo a la derecha (2026-11-13, Edison: en el
+          celular «Relaciones de este documento» se partía en tres líneas y el número de conectados se montaba). */}
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, px: 1.5, py: 0.75, borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: '1 1 auto', minWidth: 0 }}>
+          <HubOutlinedIcon sx={{ fontSize: 17, color: 'primary.main', flexShrink: 0 }} />
+          <Typography sx={{ fontSize: 13, fontWeight: 600, minWidth: 0 }}>
+            {titulo}
+            {datos && <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400, whiteSpace: 'nowrap' }}> · {vecinos} conectado{vecinos === 1 ? '' : 's'}</Box>}
+          </Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
+        {datos && vecinos > 1 && (
+          <Segmentado valor={modo} alElegir={elegirModo} etiqueta="Cómo ver el mapa" opciones={MODOS_MAPA} />
+        )}
         {fijados > 0 && (
           <Tooltip title={`Soltar ${fijados === 1 ? 'el punto fijado' : `los ${fijados} puntos fijados`} y reacomodar`}>
             <IconButton size="small" onClick={reordenar} sx={{ p: 0.25 }} aria-label="Reordenar">
@@ -238,11 +326,23 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
             </IconButton>
           </Tooltip>
         )}
-        <Button size="small" startIcon={<OpenInFullIcon sx={{ fontSize: '15px !important' }} />} onClick={() => navegar(`/mapa?foco=${encodeURIComponent(foco)}`)} sx={{ textTransform: 'none', py: 0, minHeight: 0 }}>
-          Ampliar
-        </Button>
+        {ampliado ? (
+          <Button size="small" startIcon={<HubOutlinedIcon sx={{ fontSize: '15px !important' }} />} onClick={() => navegar(`/mapa?foco=${encodeURIComponent(foco)}`)} sx={{ textTransform: 'none', py: 0, minHeight: 0 }}>
+            Mapa completo
+          </Button>
+        ) : (
+          <Button size="small" startIcon={<OpenInFullIcon sx={{ fontSize: '15px !important' }} />} onClick={() => setGrande(true)} sx={{ textTransform: 'none', py: 0, minHeight: 0 }}>
+            Ampliar
+          </Button>
+        )}
+        {ampliado && alSalir && (
+          <Tooltip title="Cerrar (Esc)">
+            <IconButton size="small" onClick={alSalir} aria-label="Cerrar" sx={{ p: 0.5 }}><CloseIcon sx={{ fontSize: 18 }} /></IconButton>
+          </Tooltip>
+        )}
+        </Box>
       </Box>
-      <Box ref={caja} onContextMenu={(e) => e.preventDefault()} sx={{ position: 'relative', height: alto }}>
+      <Box ref={caja} onContextMenu={(e) => e.preventDefault()} sx={{ position: 'relative', ...(ampliado ? { flex: 1, minHeight: 0 } : { height: alto }) }}>
         {!datos && (
           <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
             <CircularProgress size={20} />
@@ -269,29 +369,32 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
                 lienzo: L,
                 apagado: encima !== null && encima.id !== (n as Nodo).id && (n as Nodo).id !== foco,
                 elegido: (n as Nodo).id === foco,
+                tema: MODO,
               })
             }
-            onRenderFramePost={(ctx, escala) =>
+            onRenderFramePost={(ctx, escala) => {
+              if (modo === 'recorrido') dibujarColumnas(grafoDatos.columnas, ctx, escala, L)
               dibujarEtiquetas(grafoDatos.nodes as Nodo[], ctx, escala, {
                 lienzo: L,
                 rotular: (n) => encima === null || n.id === encima.id || n.id === foco,
                 siempre: new Set([foco, ...(encima ? [encima.id] : [])]),
               })
-            }
+            }}
+            linkDirectionalArrowLength={modo === 'recorrido' ? 3.4 : 0}
+            linkDirectionalArrowRelPos={0.94}
+            linkDirectionalArrowColor={() => L.lineaViva}
             nodePointerAreaPaint={(n, color, ctx) => zonaNodo(n as Nodo, color, ctx)}
             nodeLabel={() => ''}
             linkColor={() => L.linea}
             linkWidth={(l) => ((l as Arista).fiable ? 1 : 0.7)}
             linkLineDash={(l) => ((l as Arista).tipo === 'pendiente' ? [1.5, 2.5] : (l as Arista).fiable ? null : [3, 3])}
-            cooldownTicks={120}
+            cooldownTicks={modo === 'recorrido' ? 2 : 120}
             onEngineStop={() => {
               // Encajar la primera vez, sin acercar de más cuando hay pocos
               // puntos; después de un arrastre la vista se queda donde está.
-              const g = grafo.current
-              if (!g || ajustado.current) return
+              if (!grafo.current || ajustado.current) return
               ajustado.current = true
-              g.zoomToFit(0, 36)
-              if (g.zoom() > 2.2) g.zoom(2.2)
+              encajar(300)
             }}
             onNodeHover={(n) => {
               const nodo = (n as Nodo) ?? null
@@ -310,12 +413,13 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
               // Donde se suelta, se queda; los vecinos se acomodan alrededor.
               n.fx = n.x
               n.fy = n.y
+              ;(n as Nodo).dispuesto = false
               marcarArrastre()
               contarFijados()
             }}
             enableNodeDrag
-            enableZoomInteraction={false}
-            enablePanInteraction={false}
+            enableZoomInteraction={ampliado}
+            enablePanInteraction={ampliado}
           />
         )}
         {tarjeta && !menu && (
@@ -325,15 +429,15 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
             y={tarjeta.y}
             ancho={ancho}
             lienzo={L}
-            pista={tarjeta.nodo.id === foco ? 'Clic: acciones' : tarjeta.nodo.tipo === 'archivo' ? 'Clic: ver · clic derecho: más' : tarjeta.nodo.tipo === 'norma' || tarjeta.nodo.tipo === 'libro' ? 'Clic: acciones' : 'Clic: abrir · clic derecho: más'}
+            pista={tarjeta.nodo.tipo === 'archivo' ? 'Clic: ver · clic derecho: más' : 'Clic: ver o abrir'}
           />
         )}
       </Box>
       {datos && datos.aristas.length > 0 && (
         <Box sx={{ display: 'flex', gap: 1.5, px: 1.5, py: 0.6, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexWrap: 'wrap' }}>
           {leyenda.map((t) => (
-            <Box key={t.tipo} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 11, color: 'text.secondary' }}>
-              <Box sx={{ width: t.tipo === 'archivo' ? 6 : 7, height: t.tipo === 'archivo' ? 8 : 7, borderRadius: t.tipo === 'archivo' || t.tipo === 'externo' ? '1px' : '50%', bgcolor: COLORES[t.tipo] }} />
+            <Box key={t.clave} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 11, color: 'text.secondary' }}>
+              <IconoForma tipo={t.tipo} categoria={t.categoria} colores={COLORES} tema={MODO} />
               {t.nombre}
             </Box>
           ))}
@@ -343,11 +447,18 @@ export default function MapaLocal({ foco, alto = 220, titulo = 'Relaciones' }: {
         menu={menu}
         cerrar={() => setMenu(null)}
         navegar={navegar}
-        ver={(u) => void ver(u)}
+        verNodo={verNodo}
         descargar={(u, nombre) => void descargar(u, nombre)}
         alSoltar={soltarNodo}
       />
       {aviso}
+      {/* «Ampliar»: este mismo mapa, grande, en una ventana tipo Zen encima de la página (2026-11-14). */}
+      {grande && (
+        <Dialog open onClose={() => setGrande(false)} maxWidth={false} aria-label={`${titulo}, ampliado`}
+          PaperProps={{ sx: { width: 'min(1280px, calc(100vw - 48px))', height: 'calc(100dvh - 64px)', maxHeight: 'calc(100dvh - 64px)', m: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', bgcolor: L.fondo } }}>
+          <MapaLocal foco={foco} titulo={titulo} ampliado alSalir={() => setGrande(false)} />
+        </Dialog>
+      )}
     </Box>
   )
 }

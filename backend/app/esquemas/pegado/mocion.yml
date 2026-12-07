@@ -1,0 +1,99 @@
+# backend/app/esquemas/pegado/mocion.yml — contrato de pegado: moción de orden del día redactada con el prompt 21
+# Contrato de pegado: una moción de orden del día de la Cámara de Diputados (las doce clases del STD) que el editor de
+# Qillqa prellena: el formulario del tipo `mocion` y el cuerpo, que son los CONSIDERANDOS. El número lo pone la Cámara
+# al recibirla; nunca viaja en el bloque (2026-10-26).
+tipo: mocion
+version: 1
+titulo: Moción de orden del día
+modulo: documentos
+prompt: "prompts/06 legislativo/prompt_21_mocion_de_orden_del_dia.md"
+campos:
+  tipo_mocion:
+    etiqueta: Tipo de moción
+    tipo: opcion
+    # Los nombres de qillqasqa/servicios/mociones.py (las opciones del campo «Tipo Moción» del STD).
+    valores:
+      - Conformación de comisiones de investigación
+      - Comisiones ordinarias con facultades de investigación
+      - Conformación de comisiones especiales
+      - Pedidos de interpelación al Consejo de Ministros o ministros
+      - Pedidos de invitación a Consejo de Ministros o ministros para informar ante Pleno o comisiones
+      - Pedidos de invitación a gobernadores regionales para exponer ante el Pleno o comisiones
+      - Censura al Consejo de Ministros o a ministros
+      - Censura a la Mesa Directiva
+      - Pedidos para que el Pleno se pronuncie sobre interés nacional
+      - Pedido de vacancia presidencial
+      - Pedidos de declaración de necesidad pública o interés nacional
+      - Mociones de saludo
+    sinonimos:
+      Conformación de comisiones de investigación: [comisión investigadora, comisión de investigación, investigadora]
+      Comisiones ordinarias con facultades de investigación: [facultades de investigación, facultades investigadoras]
+      Conformación de comisiones especiales: [comisión especial]
+      Pedidos de interpelación al Consejo de Ministros o ministros: [interpelación]
+      Pedidos de invitación a Consejo de Ministros o ministros para informar ante Pleno o comisiones: [invitación a ministro, invitación al ministro, invitación a ministros]
+      Pedidos de invitación a gobernadores regionales para exponer ante el Pleno o comisiones: [invitación a gobernador, gobernador regional]
+      Censura al Consejo de Ministros o a ministros: [censura, censura a ministro, censura al ministro]
+      Censura a la Mesa Directiva: [censura a la mesa]
+      Pedidos para que el Pleno se pronuncie sobre interés nacional: [pronunciamiento, interés nacional]
+      Pedido de vacancia presidencial: [vacancia, vacancia presidencial]
+      Pedidos de declaración de necesidad pública o interés nacional: [necesidad pública, declaración de necesidad pública]
+      Mociones de saludo: [saludo, moción de saludo]
+    obligatorio: true
+    destino: tipo_mocion
+  asunto:
+    etiqueta: Sumilla
+    tipo: texto
+    obligatorio: true
+    destino: asunto
+    ayuda: "«Moción por la cual se propone …»; es también el «Título» del STD"
+  autores:
+    etiqueta: Autor(es)
+    tipo: lista
+    destino: autores
+    cruza: persona
+    ayuda: un diputado por línea; el primero es el autor principal
+  adherentes:
+    etiqueta: Adherentes
+    tipo: lista
+    destino: adherentes
+    cruza: persona
+  grupo:
+    etiqueta: Grupo parlamentario
+    tipo: texto
+    destino: grupo
+    ayuda: "«Grupo Parlamentario …» o «Multipartidario»"
+  fecha:
+    etiqueta: Fecha
+    tipo: fecha
+    destino: fecha
+  cuerpo:
+    etiqueta: Considerandos
+    tipo: texto_largo
+    obligatorio: true
+    destino: cuerpo
+    ayuda: "un párrafo por considerando, que empieza con «Que,» y termina en punto y coma; subtítulos «I. …» en su propia línea; sin «CONSIDERANDO:» (lo pone la clase)"
+  acuerdo:
+    etiqueta: Acuerdos
+    tipo: lista
+    obligatorio: true
+    destino: acuerdo
+    ayuda: uno por línea, con verbo en infinitivo y sin ordinal (Qillqa pone «PRIMERO.», «SEGUNDO.»…); el último dispone la remisión
+  pliego:
+    etiqueta: Pliego interpelatorio
+    tipo: lista
+    destino: pliego
+    ayuda: solo la interpelación; una pregunta por línea, sin número; «I. …» abre un eje
+  formula:
+    etiqueta: Fórmula del acuerdo
+    tipo: opcion
+    valores: [La Cámara de Diputados del Congreso de la República, El Pleno de la Cámara de Diputados, La Cámara de Diputados, El Congreso de la República]
+    destino: formula
+  firmas_minimas:
+    etiqueta: Firmas que exige
+    tipo: entero
+    destino: null
+    ayuda: solo se muestra; Qillqa las cuenta y avisa antes de numerar
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null

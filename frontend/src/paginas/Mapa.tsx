@@ -59,6 +59,7 @@ import Marco from '../componentes/Marco'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
+import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import {
   LIENZO,
   TIPOS,
@@ -66,20 +67,27 @@ import {
   coloresDe,
   dibujarEtiquetas,
   dibujarNodo as dibujar,
+  dibujarColumnas,
+  disponerRecorrido,
   fijado,
+  guardarModo,
+  enlacesDelRecorrido,
   idDe,
+  modoGuardado,
+  MODOS_MAPA,
   soltar,
   zonaNodo,
   radio,
   type Arista,
+  type Columna,
   type DatosGrafo,
+  type ModoMapa,
   type Nodo,
   type TemaMapa,
   type TipoNodo,
 } from '../componentes/grafo/estilo'
-import { MenuNodo, TarjetaNodo, focoDe, idDocumento, urlArchivo, useArchivos, useClicNodo, type MenuAbierto } from '../componentes/grafo/Interaccion'
+import { MenuNodo, TarjetaNodo, focoDe, urlArchivo, useArchivos, useClicNodo, verDe, type MenuAbierto } from '../componentes/grafo/Interaccion'
 import { ETIQUETA_ESTADO_PROYECTO } from '@qillqa/qillqasqa/publico'
-import { MODO } from '../paleta'
 import { RUTA_ESTADISTICAS, textoCorrespondencia, textoRespuesta } from '../correspondencia'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 
@@ -130,14 +138,14 @@ export default function Mapa() {
     return { nodos: [...datosApi.nodos, ...archivosFoco.nodos], aristas: [...datosApi.aristas, ...archivosFoco.aristas] }
   }, [datosApi, archivosFoco])
 
-  // Arranca en el modo de la aplicación (2026-10-19, apariencia oscura); si la persona
-  // eligió uno aquí, se respeta el suyo.
+  // Arranca OSCURO aunque la aplicación esté en claro (Edison, 2026-10-28: «el Mapa de relaciones, de forma
+  // predeterminada en modo oscuro»); si la persona eligió uno aquí, se respeta el suyo.
   const [tema, setTema] = useState<TemaMapa>(() => {
     try {
       const guardado = localStorage.getItem(TEMA_GUARDADO)
-      return guardado === 'oscuro' || guardado === 'claro' ? guardado : MODO
+      return guardado === 'oscuro' || guardado === 'claro' ? guardado : 'oscuro'
     } catch {
-      return MODO
+      return 'oscuro'
     }
   })
   const L = LIENZO[tema]
@@ -145,7 +153,7 @@ export default function Mapa() {
 
   // Capas (lo que se ve).
   const [tiposVisibles, setTiposVisibles] = useState<Set<TipoNodo>>(
-    () => new Set(['proyecto', 'documento', 'externo', 'entrada', 'archivo', 'semana', 'persona', 'institucion', 'rendicion']),
+    () => new Set(['proyecto', 'documento', 'externo', 'entrada', 'archivo', 'semana', 'persona', 'institucion', 'rendicion', 'caso']),
   )
   const [inferidas, setInferidas] = useState(true)
   const [copias, setCopias] = useState(false)
@@ -158,12 +166,14 @@ export default function Mapa() {
   const [tarjeta, setTarjeta] = useState<{ nodo: Nodo; x: number; y: number } | null>(null)
   const [menu, setMenu] = useState<MenuAbierto>(null)
   const [fijados, setFijados] = useState(0)
-  const { ver, descargar, aviso } = useArchivos()
+  const { ver, verNodo, descargar, aviso } = useArchivos()
   const [saltos, setSaltos] = useState<1 | 2>(1)
+  // Enfocado en algo, «Recorrido» (ordenado, por defecto) o «Libre» (como Obsidian; 2026-11-08). Sin foco, siempre libre.
+  const [modo, setModo] = useState<ModoMapa>(modoGuardado)
 
   // Lo visible, según capas y enfoque.
   const visible = useMemo(() => {
-    if (!datos) return { nodes: [] as Nodo[], links: [] as Arista[] }
+    if (!datos) return { nodes: [] as Nodo[], links: [] as Arista[], columnas: [] as Columna[], dibujo: [] as Arista[] }
     const equipo = tiposVisibles.has('usuario')
     let links = datos.aristas.filter(
       (a) =>
@@ -208,14 +218,39 @@ export default function Mapa() {
         nueva.forEach((x) => cerca.add(x))
         frontera = nueva
       }
+      // Cada respuesta con su persona y su institución, aunque estén más allá de los saltos (2026-11-08).
+      const respuestas = [...cerca].filter((x) => x.startsWith('entrada:') || x.startsWith('ext:'))
+      links.forEach((a) => {
+        const [s, t] = [idDe(a.source), idDe(a.target)]
+        for (const [r, o] of [[s, t], [t, s]]) {
+          if (respuestas.includes(r) && (o.startsWith('persona:') || o.startsWith('inst:'))) cerca.add(o)
+        }
+      })
       ids = cerca
       links = links.filter((a) => cerca.has(idDe(a.source)) && cerca.has(idDe(a.target)))
     }
     const nodes = datos.nodos.filter(
       (n) => tiposVisibles.has(n.tipo) && (ids.has(n.id) || (sueltos && !foco && (n.tipo === 'documento' || n.tipo === 'proyecto'))),
     )
-    return { nodes, links }
-  }, [datos, tiposVisibles, inferidas, copias, sueltos, foco, saltos])
+    let columnas: Columna[] = []
+    // Lo que se DIBUJA en el recorrido es la cadena (documento → firmado → cargo → respuesta); las conexiones de la ficha
+    // siguen siendo las de los datos (`links`).
+    let dibujo = links
+    if (foco && porId.has(foco) && modo === 'recorrido' && nodes.length > 1) {
+      columnas = disponerRecorrido(nodes, links, { dx: 130, dy: 34 })
+      dibujo = enlacesDelRecorrido(nodes, links)
+    } else {
+      for (const n of datos.nodos) if (n.dispuesto) soltar(n)
+    }
+    return { nodes, links, columnas, dibujo }
+  }, [datos, tiposVisibles, inferidas, copias, sueltos, foco, saltos, modo])
+  const recorrido = visible.columnas.length > 0
+  useEffect(() => {
+    ajustado.current = false
+    grafo.current?.d3ReheatSimulation()
+    const t = window.setTimeout(() => grafo.current?.zoomToFit(400, 80), 120)
+    return () => window.clearTimeout(t)
+  }, [modo])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Vecinos de cada nodo visible (para iluminar y para la ficha).
   const vecinos = useMemo(() => {
@@ -241,6 +276,12 @@ export default function Mapa() {
   // Tamaño del lienzo: el del contenedor.
   const contenedor = useRef<HTMLDivElement>(null)
   const [tam, setTam] = useState({ ancho: 800, alto: 600 })
+  // En el recorrido los puntos ya están en su lugar: la vista se encaja cuando cambian los datos o el lienzo.
+  useEffect(() => {
+    if (!recorrido) return
+    const t = window.setTimeout(() => grafo.current?.zoomToFit(400, 90), 150)
+    return () => window.clearTimeout(t)
+  }, [recorrido, visible, tam.ancho, tam.alto])
   useEffect(() => {
     const el = contenedor.current
     if (!el) return
@@ -304,12 +345,14 @@ export default function Mapa() {
         lienzo: L,
         apagado: iluminados !== null && !iluminados.has(n.id),
         elegido: seleccion?.id === n.id,
+        tema,
       })
     },
-    [iluminados, seleccion, colores, L],
+    [iluminados, seleccion, colores, L, tema],
   )
   const dibujarRotulos = useCallback(
     (ctx: CanvasRenderingContext2D, escala: number) => {
+      if (visible.columnas.length) dibujarColumnas(visible.columnas, ctx, escala, L)
       dibujarEtiquetas(visible.nodes, ctx, escala, {
         lienzo: L,
         rotular: (n) =>
@@ -329,7 +372,8 @@ export default function Mapa() {
     grafo.current?.d3ReheatSimulation()
   }
   const reordenar = () => {
-    datos?.nodos.forEach(soltar)
+    if (recorrido) disponerRecorrido(visible.nodes, visible.links, { dx: 130, dy: 34 })
+    else datos?.nodos.forEach(soltar)
     setFijados(0)
     grafo.current?.d3ReheatSimulation()
   }
@@ -390,7 +434,7 @@ export default function Mapa() {
             ref={grafo}
             width={tam.ancho}
             height={tam.alto}
-            graphData={visible as { nodes: NodeObject<Nodo>[]; links: LinkObject<Nodo, Arista>[] }}
+            graphData={{ nodes: visible.nodes, links: visible.dibujo } as { nodes: NodeObject<Nodo>[]; links: LinkObject<Nodo, Arista>[] }}
             backgroundColor="rgba(0,0,0,0)"
             nodeId="id"
             nodeRelSize={4}
@@ -406,7 +450,10 @@ export default function Mapa() {
             linkDirectionalParticleWidth={1.6}
             linkDirectionalParticleSpeed={0.005}
             linkDirectionalParticleColor={() => L.particula}
-            cooldownTicks={180}
+            linkDirectionalArrowLength={recorrido ? 4 : 0}
+            linkDirectionalArrowRelPos={0.94}
+            linkDirectionalArrowColor={() => L.lineaViva}
+            cooldownTicks={recorrido ? 2 : 180}
             onEngineStop={() => {
               if (!ajustado.current) {
                 ajustado.current = true
@@ -430,6 +477,7 @@ export default function Mapa() {
               // Donde se suelta, se queda; sus vecinos se siguen acomodando.
               n.fx = n.x
               n.fy = n.y
+              ;(n as Nodo).dispuesto = false
               marcarArrastre()
               contarFijados()
             }}
@@ -469,7 +517,7 @@ export default function Mapa() {
                 <Box component="li" {...props} key={n.id} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start !important' }}>
                   <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: colores[n.tipo], mt: 0.75, flexShrink: 0 }} />
                   <Box sx={{ minWidth: 0 }}>
-                    <Typography sx={{ fontSize: 13.5, fontWeight: 600 }} noWrap>{n.etiqueta}</Typography>
+                    <Typography sx={{ fontSize: 14, fontWeight: 600 }} noWrap>{n.etiqueta}</Typography>
                     <Typography sx={{ fontSize: 12, color: 'text.secondary' }} noWrap>{n.subtipo}{n.titulo ? ` · ${n.titulo}` : ''}</Typography>
                   </Box>
                 </Box>
@@ -526,7 +574,7 @@ export default function Mapa() {
             })}
             <Box sx={{ height: '1px', bgcolor: L.borde, my: 1.25 }} />
             {[
-              { v: inferidas, set: setInferidas, t: 'Relaciones inferidas', d: 'Del texto: destinatario, copia o referencia que coinciden con el directorio o con otro documento (punteadas).' },
+              { v: inferidas, set: setInferidas, t: 'Relaciones inferidas', d: 'Destinatario, copia o referencia que coinciden con el directorio u otro documento.' },
               { v: copias, set: setCopias, t: 'Copias (c.c.)', d: 'Las copias de rutina (Oficialía, Mesa Directiva) unen casi todo con casi todo.' },
               { v: sueltos, set: setSueltos, t: 'Mostrar lo que no se conecta', d: 'Documentos y proyectos sin ninguna relación todavía.' },
             ].map((o) => (
@@ -546,9 +594,8 @@ export default function Mapa() {
                 </Box>
               </Tooltip>
             ))}
-            <Typography sx={{ fontSize: 11.5, color: L.tenue, mt: 1, lineHeight: 1.45 }}>
-              Línea continua: relación guardada en el sistema. Punteada: inferida del texto. Tamaño: cuántas conexiones tiene.
-              Arrastre un punto para dejarlo fijo (marca pequeña); doble clic lo suelta. Clic derecho: acciones.
+            <Typography sx={{ fontSize: 12, color: L.tenue, mt: 1, lineHeight: 1.45 }} title="Arrastre un punto para fijarlo; doble clic lo suelta. Clic derecho: acciones.">
+              Continua: relación guardada; punteada: inferida; tamaño: cuántas conexiones tiene.
             </Typography>
           </Box>
         )}
@@ -558,9 +605,13 @@ export default function Mapa() {
           <Box sx={{ ...panel, position: 'absolute', bottom: { xs: 76, md: 16 }, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.75, zIndex: 3, borderRadius: 5 }}>
             <CenterFocusStrongOutlinedIcon sx={{ fontSize: 18, color: L.acento }} />
             <Typography sx={{ fontSize: 13, whiteSpace: 'nowrap', maxWidth: { xs: 120, sm: 280 }, overflow: 'hidden', textOverflow: 'ellipsis' }}>Vecindad de {porId.get(foco)?.etiqueta}</Typography>
-            <ToggleButtonGroup size="small" exclusive value={saltos} onChange={(_, v) => v && setSaltos(v)} sx={{ '& .MuiToggleButton-root': { color: L.tenue, borderColor: L.borde, py: 0.1, px: 1, fontSize: 12 }, '& .Mui-selected': { color: `${L.texto} !important` } }}>
+            <ToggleButtonGroup size="small" exclusive value={saltos} onChange={(_, v) => v && setSaltos(v)} sx={{ bgcolor: 'transparent', '& .MuiToggleButton-root': { color: L.tenue, borderColor: L.borde, py: 0.1, px: 1, fontSize: 12 }, '& .Mui-selected': { color: `${L.texto} !important`, bgcolor: `${L.acento}2E !important` } }}>
               <ToggleButton value={1}>1 salto</ToggleButton>
               <ToggleButton value={2}>2 saltos</ToggleButton>
+            </ToggleButtonGroup>
+            <ToggleButtonGroup size="small" exclusive value={modo} onChange={(_, v: ModoMapa | null) => { if (v) { setModo(v); guardarModo(v) } }}
+              sx={{ bgcolor: 'transparent', '& .MuiToggleButton-root': { color: L.tenue, borderColor: L.borde, py: 0.1, px: 1, fontSize: 12, textTransform: 'none' }, '& .Mui-selected': { color: `${L.texto} !important`, bgcolor: `${L.acento}2E !important` } }}>
+              {MODOS_MAPA.map((m) => <ToggleButton key={m.v} value={m.v} title={m.titulo}>{m.t}</ToggleButton>)}
             </ToggleButtonGroup>
             <Button size="small" onClick={() => enfocar(null)} sx={{ color: L.acento, textTransform: 'none' }}>Ver todo</Button>
           </Box>
@@ -599,7 +650,7 @@ export default function Mapa() {
             <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
               <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: colores[seleccion.tipo], mt: 0.7, flexShrink: 0 }} />
               <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography sx={{ fontSize: 11.5, letterSpacing: 0.6, textTransform: 'uppercase', color: L.tenue, fontWeight: 600 }}>
+                <Typography sx={{ fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase', color: L.tenue, fontWeight: 600 }}>
                   {seleccion.subtipo}
                   {seleccion.estado ? ` · ${ETIQUETA_ESTADO_PROYECTO[seleccion.estado] ?? seleccion.estado.replace(/_/g, ' ').toLowerCase()}` : ''}
                 </Typography>
@@ -607,7 +658,7 @@ export default function Mapa() {
               </Box>
               <IconButton size="small" onClick={() => setSeleccion(null)} sx={{ color: L.tenue, mt: -0.5 }}><CloseIcon fontSize="small" /></IconButton>
             </Box>
-            {seleccion.titulo && <Typography sx={{ fontSize: 13.5, color: L.texto, opacity: 0.85, mt: 1, lineHeight: 1.5 }}>{seleccion.titulo}</Typography>}
+            {seleccion.titulo && <Typography sx={{ fontSize: 14, color: L.texto, opacity: 0.85, mt: 1, lineHeight: 1.5 }}>{seleccion.titulo}</Typography>}
             {(seleccion.fecha || seleccion.institucion) && (
               <Typography sx={{ fontSize: 12, color: L.tenue, mt: 0.75 }}>
                 {[seleccion.institucion, seleccion.fecha].filter(Boolean).join(' · ')}
@@ -615,7 +666,7 @@ export default function Mapa() {
             )}
             {/* Correspondencia: lo mismo que Estadísticas (src/correspondencia.ts). */}
             {(seleccion.correspondencia?.enviados || seleccion.respuesta) && (
-              <Typography sx={{ fontSize: 12.5, color: L.texto, mt: 0.75 }}>
+              <Typography sx={{ fontSize: 13, color: L.texto, mt: 0.75 }}>
                 {textoCorrespondencia(seleccion.correspondencia) || textoRespuesta(seleccion.respuesta)}
               </Typography>
             )}
@@ -635,14 +686,24 @@ export default function Mapa() {
                   )}
                 </>
               )}
+              {/* «Ver» primero, en una ventana encima del mapa (2026-11-14): el PDF de un oficio o de un recibido, la ficha de
+                  una persona o de una institución. «Abrir» lleva a su módulo; es la acción rellena solo si no hay qué ver. */}
+              {seleccion.tipo !== 'archivo' && verDe(seleccion) && (
+                <Button size="small" variant="contained" startIcon={verDe(seleccion)!.tipo === 'pdf' ? <PictureAsPdfOutlinedIcon /> : <BadgeOutlinedIcon />} onClick={() => verNodo(seleccion)} sx={{ textTransform: 'none', bgcolor: L.acento, color: L.sobreAcento, '&:hover': { bgcolor: L.acento, filter: 'brightness(1.08)' } }}>
+                  {verDe(seleccion)!.texto}
+                </Button>
+              )}
               {seleccion.ruta && (
-                <Button size="small" variant="contained" startIcon={<OpenInNewIcon />} onClick={() => navegar(seleccion.ruta!)} sx={{ textTransform: 'none', bgcolor: L.acento, color: L.sobreAcento, '&:hover': { bgcolor: L.acento, filter: 'brightness(1.08)' } }}>
+                <Button size="small" variant={seleccion.tipo !== 'archivo' && verDe(seleccion) ? 'outlined' : 'contained'} startIcon={<OpenInNewIcon />} onClick={() => navegar(seleccion.ruta!)}
+                  sx={seleccion.tipo !== 'archivo' && verDe(seleccion)
+                    ? { textTransform: 'none', color: L.texto, borderColor: L.borde }
+                    : { textTransform: 'none', bgcolor: L.acento, color: L.sobreAcento, '&:hover': { bgcolor: L.acento, filter: 'brightness(1.08)' } }}>
                   Abrir
                 </Button>
               )}
-              {seleccion.tipo === 'documento' && idDocumento(seleccion) !== null && (
-                <Button size="small" variant="outlined" startIcon={<PictureAsPdfOutlinedIcon />} onClick={() => void ver(urlArchivo(seleccion)!)} sx={{ textTransform: 'none', color: L.texto, borderColor: L.borde }}>
-                  Ver PDF
+              {seleccion.tipo === 'entrada' && urlArchivo(seleccion) && (
+                <Button size="small" variant="outlined" startIcon={<DownloadOutlinedIcon />} onClick={() => void descargar(urlArchivo(seleccion)!)} sx={{ textTransform: 'none', color: L.texto, borderColor: L.borde }}>
+                  Descargar
                 </Button>
               )}
               {(seleccion.correspondencia?.enviados || seleccion.respuesta) && (
@@ -674,7 +735,7 @@ export default function Mapa() {
                 <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colores[c.otro.tipo], mt: 0.7, flexShrink: 0 }} />
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>{c.otro.etiqueta}</Typography>
-                  <Typography sx={{ fontSize: 11.5, color: L.tenue }} noWrap>
+                  <Typography sx={{ fontSize: 12, color: L.tenue }} noWrap>
                     {c.arista.etiqueta}
                     {c.arista.fiable ? '' : ' · inferida'}
                     {c.otro.titulo ? ` · ${c.otro.titulo}` : ''}
@@ -701,7 +762,7 @@ export default function Mapa() {
           menu={menu}
           cerrar={() => setMenu(null)}
           navegar={navegar}
-          ver={(u) => void ver(u)}
+          verNodo={verNodo}
           descargar={(u, nombre) => void descargar(u, nombre)}
           alEnfocar={(n) => enfocar(focoDe(n))}
           enMapaCompleto

@@ -2,11 +2,67 @@
 # Contrato de pegado: documento recibido (Recibidos). Lo produce prompts/06 legislativo/prompt_13_registro_de_recibido.
 # version 2 (2026-10-18): categoría del documento con confianza y alternativas (una duda se confirma, nunca se fuerza),
 # relación con lo registrado, expediente y reunión para los cruces.
+# version 3 (2026-10-27): si es un pedido de información y de qué subtipo, con su confianza.
+# version 4 (2026-10-27, la misma noche): corregido: si RESPONDE un pedido de información de la entidad y de qué tipo
+# (atiende, parcial, deriva, prorroga), con su confianza (punku/entradas.py::PEDIDOS).
+# version 5 (2026-10-28): a qué documento PROPIO responde, por partes (serie, número, año, expediente y registro del STD),
+# para vincularlo solo: la cita con año y siglas de la entidad se vincula; lo demás se propone (punku/api_entradas.py).
+# version 6 (2026-10-31): con varios archivos, UN resultado: el documento principal y `anexos` («nombre: qué contiene»,
+# en orden). Los bloques de las versiones 2 a 5 se leen sin aviso (`compatibles`).
+# version 7 (2026-10-31, la misma tarde): `principal`, el nombre del archivo que es el documento principal; Punku lo pone
+# primero y deja los demás como sus anexos (punku/entradas.py::indice_principal). La 6 se lee sin aviso.
+# version 8 (2026-11-03, Edison: «ese señor ha enviado varios tipos de documentos, oficios, memorandos, informes: el prompt
+# debe reconocer cada documento y registrarlo con sus datos»): el bloque es el PRIMER documento del envío, con `archivos`
+# (sus archivos: el suyo primero y luego sus anexos), y `documentos` trae los OTROS documentos distintos, cada uno con todas
+# las claves (`@campos`); Punku registra un recibido por documento. La clase `memorando` y la categoría `proyecto_ley`
+# (una propuesta o un proyecto de ley que llega: su ficha la hace el prompt 25). La 7 se lee sin aviso.
+# version 9 (2026-11-07, el laboratorio documental: docs/arquitectura.md §Laboratorio): el tipo documental de la tipología
+# abierta (punku/tipologia.yml), los CÓDIGOS del documento (CUI, proyecto de ley, expediente, pedido…), las RELACIONES
+# que propone con su evidencia (respuesta, anexo, ampliación, rectificación, continuación, agenda, representación…), la
+# ubicación, las personas y funcionarios, los compromisos y lo que pide a la entidad, la actividad de representación y la
+# ficha de CADA anexo (`fichas_anexos`: documento, fecha, asunto y resumen del informe técnico que viene con el oficio).
+# `relacion` admite además anexo, ampliacion y rectificacion. La 8 se lee sin aviso.
+# version 10 (2026-11-11, Edison: «la elección de tema hay que reforzarla bien, no podemos confundirnos; asegurarnos con
+# varios datos que el prompt entrega»; el Oficio N° 029-2026-FENDUPP-H salió con remitente «Congreso de la República»):
+# QUIÉN envía, por el membrete y la firma, nunca por el destinatario ni el canal (`remitente_tipo` con su confianza), su
+# SEDE (`remitente_departamento`, que no es `departamento`: de qué lugar trata), lo que lo prueba (`remitente_evidencia`)
+# y la pista de que llegó en papel (`indicio_impreso`, que no decide el tema: «En físico» lo confirma una persona). Viajan
+# con su nombre a la ficha de la Mesa de Partes, que elige el tema con ellos (Punku, `tema_chat`). La 9 se lee sin aviso.
+# version 11 (2026-11-12, Edison: «la Mesa de Partes y su prompt de registro deben IDENTIFICAR los documentos que piden
+# incorporar artículos al presupuesto 2027 y ETIQUETARLOS»): `pedido_presupuesto`, si el documento pide incluir artículos
+# o disposiciones en la Ley de Presupuesto (o en un crédito suplementario), con el año fiscal y cada artículo (título,
+# texto, entidad, pliego, monto, CUI, sustento). Viaja a la ficha de la Mesa de Partes, que pone la etiqueta «Presupuesto
+# <año>» y pasa cada artículo al consolidado (punku/presupuesto.py). La 10 se lee sin aviso: sin el bloque, la regla lo
+# reconoce por el asunto.
+# version 12 (2026-11-14, Edison: «un prompt de extracción muy avanzado para cada documento entrante… y un mapa de
+# relaciones guardado de forma estructurada para que lo usen otros módulos»): `extraccion`, lo que el documento dice con su
+# cita literal: montos, plazos, normas con sus artículos y el texto citado, cada CUI con su lugar y lo que pide, las
+# instituciones con su papel y los documentos que cita. Va a `ficha_extra.extraccion` (punku/extraccion.py) y el MAPA lo
+# deriva Qillqa, no el modelo (docs/plataforma/propuesta-laboratorio-documental.md §14). La 11 se lee sin aviso.
+# version 13 (2026-11-14, Edison: «los tipos de caso que le sirvan a la entidad los próximos cinco años»): `tipo_caso`, el
+# tipo de caso que el registro PROPONE (una clave de la lista que Qillqa añade al final del prompt, tras la tipología). Va a
+# `ficha_extra.tipo_caso`; la regla de Punku lo pesa con la materia y las señales (`casos.proponer_casos`) y la persona
+# decide en la sección «Casos» del recibido (docs/plataforma/propuesta-tipos-de-caso.md). La 12 se lee sin aviso.
+# version 14 (2026-11-14, Edison: el registro de la Mesa de Partes; docs/plataforma/propuesta-registro-recibidos.md): el
+# CANAL de ingreso con su evidencia y su confianza (`via` con mesa_virtual, whatsapp y telegram; `via_evidencia`,
+# `via_confianza`), A QUIÉN va dirigido (`dirigido`: a la entidad, con copia, se nos remite o distribución masiva, con
+# `dirigido_finalidad` y `destinatarios_total`), su NATURALEZA real para el aviso (no todo es una solicitud de reunión), el
+# TIPO DE RESPUESTA (`respuesta_tipo`: autoriza, confirma, informa, niega…) y la DELEGACIÓN (`responde_a_dirigido_a`,
+# `responde_por_delegacion`: lo dirigimos al rector y firma la decana), y `anexo_de` (el documento del que el archivo es
+# anexo, para sumarlo al recibido ya registrado). La 13 se lee sin aviso.
+# version 15 (2026-11-15, Edison: el Oficio N° 1153-2026-D-FCSYH salió con el remitente de quien mandó el correo «por
+# encargo de la Sra. Decana», no de quien firma): `enviado_por`, la persona o la oficina que ENVÍA el correo o el mensaje
+# (va a la evidencia del canal), separada de `remitente`, que es siempre quien firma. Qillqa comprueba que el remitente esté
+# en el texto del documento. La 14 se lee sin aviso.
 tipo: documento-recibido
-version: 2
+version: 15
+compatibles: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 titulo: Documento recibido
 modulo: entradas
 prompt: "prompts/06 legislativo/prompt_13_registro_de_recibido.md"
+# Un bloque opcional a medias (una agenda sin fecha, un código sin valor) se deja de lado con un aviso: no impide
+# registrar el documento (2026-11-09).
+incompletos: omitir
 campos:
   documento:
     etiqueta: Documento
@@ -14,20 +70,20 @@ campos:
     destino: documento
     forma: cita
     ejemplo: "Oficio N.º 0123-2026-GR/UNIDAD"
-    ayuda: tipo y número con su sufijo institucional completo, tal como aparece en el encabezado
+    ayuda: "tipo y número con su código COMPLETO, íntegro y tal como está impreso en el encabezado (con el año y todas las siglas: «Informe N.° 007-2026-UNIV-FAC/AREA-EP»); nunca acortado ni copiado de otro documento del envío"
   clase:
     etiqueta: Clase
     tipo: opcion
-    valores: [oficio, carta, solicitud, invitacion, citacion, informe, otro]
-    sinonimos: {invitacion: [invitación], citacion: [citación, convocatoria], solicitud: [memorial, pedido], carta: [carta simple, carta notarial]}
+    valores: [oficio, memorando, carta, solicitud, invitacion, citacion, comunicado, informe, informe_tecnico, acta, resolucion, expediente_tecnico, proyecto_ley, hoja_calculo, presentacion, fotografia, otro]
+    sinonimos: {invitacion: [invitación], citacion: [citación, convocatoria], solicitud: [memorial, pedido], carta: [carta simple, carta notarial], oficio: [oficio múltiple, oficio multiple], memorando: [memorándum, memorandum, memo, memorando múltiple], comunicado: [pronunciamiento], informe_tecnico: [informe técnico], resolucion: [resolución, resolución directoral, resolución ministerial], expediente_tecnico: [expediente técnico], proyecto_ley: [proyecto de ley, propuesta de ley], hoja_calculo: [hoja de cálculo, cuadro], presentacion: [presentación], fotografia: [fotografía, panel fotográfico]}
     destino: clase
   categoria:
     etiqueta: Categoría
     tipo: opcion
-    valores: [comunicacion, respuesta, invitacion, seguimiento, pronunciamiento, anexo]
-    sinonimos: {comunicacion: [comunicación nueva, comunicación, nueva, nuevo], respuesta: [respuesta a oficio, respuesta a solicitud, responde, contestación], invitacion: [invitación, citación, citacion, agenda, convocatoria], seguimiento: [seguimiento de expediente, expediente, trámite en curso, continuación], pronunciamiento: [respuesta de institución, respuesta de gremio, posición, pronunciamiento institucional, gremio], anexo: [anexo, informe, adjunto, documentación complementaria]}
+    valores: [comunicacion, respuesta, invitacion, seguimiento, pronunciamiento, anexo, proyecto_ley]
+    sinonimos: {comunicacion: [comunicación nueva, comunicación, nueva, nuevo], respuesta: [respuesta a oficio, respuesta a solicitud, responde, contestación], invitacion: [invitación, citación, citacion, agenda, convocatoria], seguimiento: [seguimiento de expediente, expediente, trámite en curso, continuación], pronunciamiento: [respuesta de institución, respuesta de gremio, posición, pronunciamiento institucional, gremio], anexo: [anexo, informe, adjunto, documentación complementaria], proyecto_ley: [proyecto de ley, propuesta de ley, iniciativa legislativa, proposición de ley, proposicion de ley]}
     destino: categoria
-    ayuda: "qué es para el despacho: comunicacion = nueva; respuesta = contesta un documento propio; invitacion = invita, cita o agenda; seguimiento = continúa un expediente o trámite en curso; pronunciamiento = posición de una institución o gremio sobre un tema; anexo = anexo o informe que completa otro documento"
+    ayuda: "la relación con el despacho (2026-11-08: usar solo comunicacion, respuesta, seguimiento o anexo; las demás quedan por compatibilidad, porque la invitación y el proyecto de ley ya los dice la clase): comunicacion = nueva; respuesta = contesta un documento propio; invitacion = invita, cita o agenda; seguimiento = continúa un expediente o trámite en curso; pronunciamiento = posición de una institución o gremio sobre un tema; anexo = anexo o informe que completa otro documento; proyecto_ley = trae una propuesta o un proyecto de ley (pide firmarlo, adherirse, patrocinarlo u opinar)"
   categoria_confianza:
     etiqueta: Confianza en la categoría
     tipo: opcion
@@ -39,11 +95,24 @@ campos:
     tipo: lista
     destino: null
     ayuda: "las categorías del vocabulario que también podrían valer, de más a menos probable; se ofrecen a la persona"
+  respuesta_pedido:
+    etiqueta: Respuesta a un pedido de información
+    tipo: opcion
+    valores: [atiende, parcial, deriva, prorroga, no_es_respuesta]
+    sinonimos: {atiende: [atiende el pedido, respuesta completa, remite la información, responde], parcial: [atiende en parte, respuesta parcial, en parte, incompleta], deriva: [deriva, deriva o no la tiene, traslada, no es competente, no tiene la información], prorroga: [pide más plazo, prórroga, ampliación de plazo], no_es_respuesta: [no, no es respuesta, no es respuesta a un pedido]}
+    destino: pedido
+    ayuda: "si contesta un pedido de información que hizo el despacho (control político, Reglamento de la Cámara de Diputados, art. 159 e): atiende = remite lo pedido; parcial = remite solo una parte o deja algo pendiente; deriva = lo traslada a otra entidad o dice no tener la información; prorroga = pide más plazo; no_es_respuesta = todo lo demás (también lo que piden a la entidad)"
+  respuesta_pedido_confianza:
+    etiqueta: Confianza en la respuesta al pedido
+    tipo: opcion
+    valores: [alta, media, baja]
+    destino: null
+    ayuda: "baja = Qillqa pide confirmar el tipo antes de registrar y la ficha queda «por revisar»"
   relacion:
     etiqueta: Relación con lo registrado
     tipo: opcion
-    valores: [nuevo, respuesta, actualizacion, continuacion]
-    sinonimos: {nuevo: [nueva, primera vez], respuesta: [responde, contesta], actualizacion: [actualización, reemplaza, corrige, fe de erratas], continuacion: [continuación, continúa, siguiente entrega, segunda parte]}
+    valores: [nuevo, respuesta, actualizacion, continuacion, anexo, ampliacion, rectificacion]
+    sinonimos: {nuevo: [nueva, primera vez], respuesta: [responde, contesta], actualizacion: [actualización, reemplaza], continuacion: [continuación, continúa, siguiente entrega, segunda parte], anexo: [complementa, documentación complementaria], ampliacion: [ampliación, amplía, ampliación de información], rectificacion: [rectificación, rectifica, corrige, fe de erratas]}
     destino: null
     anexar_a: nota
     ayuda: "nuevo = nada previo; respuesta = contesta algo de la entidad; actualizacion = corrige o reemplaza algo ya recibido; continuacion = sigue un expediente, oficio, reunión o actividad en curso"
@@ -53,6 +122,37 @@ campos:
     destino: null
     cruza: documento
     ayuda: "el número de expediente, registro o trámite que el documento cita (el de la entidad o el del Congreso), o null; Qillqa busca el oficio propio que lleva ese expediente"
+  responde_a_documento:
+    etiqueta: Documento nuestro al que responde
+    tipo: texto
+    destino: null
+    ayuda: "el documento de la entidad que este contesta, literal y completo como lo cita (con sus siglas: «Oficio N.° 0123-2026-2027-…»), o null si no contesta nada nuestro"
+  responde_a_serie:
+    etiqueta: Serie del documento al que responde
+    tipo: opcion
+    valores: [oficio, oficio_multiple, memorando, carta, informe, solicitud, acta]
+    sinonimos: {oficio: [OF], oficio_multiple: [oficio múltiple, OM], memorando: [memorándum, MEM], carta: [CARTA], informe: [INF], solicitud: [SOL], acta: [ACT]}
+    destino: null
+  responde_a_numero:
+    etiqueta: Número del documento al que responde
+    tipo: texto
+    destino: null
+    ayuda: "solo el número correlativo («0123»), sin la serie ni el año"
+  responde_a_anio:
+    etiqueta: Año del documento al que responde
+    tipo: texto
+    destino: null
+    ayuda: "AAAA, el año que trae su número; null si no lo trae"
+  responde_a_expediente:
+    etiqueta: Expediente de nuestro documento
+    tipo: texto
+    destino: null
+    ayuda: "el número de expediente, hoja de trámite o registro que la entidad dio a NUESTRO documento, si lo cita"
+  responde_a_std:
+    etiqueta: Registro del STD de nuestro documento
+    tipo: texto
+    destino: null
+    ayuda: "el número del Sistema de Trámite Documentario del Congreso con que salió NUESTRO documento, si lo cita (6 a 8 cifras)"
   reunion:
     etiqueta: Reunión o actividad a la que se refiere
     tipo: texto
@@ -60,27 +160,121 @@ campos:
     cruza: evento
     ayuda: "la reunión, sesión o actividad ya realizada o programada a la que el documento da seguimiento (nombre y, si consta, la fecha AAAA-MM-DD), o null; Qillqa propone vincularla a la Agenda"
   via:
-    etiqueta: Vía de ingreso
+    etiqueta: Canal de ingreso
     tipo: opcion
-    valores: [std, correo, mesa_partes, mano, otro]
-    sinonimos: {std: [sistema de trámite documentario, trámite documentario, STD], correo: [correo institucional, email, e-mail], mesa_partes: [mesa de partes, mesa de partes virtual, MPV], mano: [en mano, personalmente, mensajería]}
+    valores: [std, correo, mesa_partes, mesa_virtual, whatsapp, telegram, mano, otro]
+    sinonimos: {std: [sistema de trámite documentario, trámite documentario, STD], correo: [correo institucional, correo electrónico, email, e-mail, gmail, outlook], mesa_partes: [mesa de partes, mesa de partes física, ventanilla, sello de recepción], mesa_virtual: [mesa de partes virtual, mesa de partes digital, MPV, plataforma de trámite], whatsapp: [WhatsApp, wasap], telegram: [Telegram], mano: [en mano, entregado en mano, personalmente, mensajería, en una actividad]}
     destino: via
+    ayuda: "POR QUÉ CANAL llegó, por sus indicios: la cabecera o el asunto de un correo (De, Para, Enviado) = correo; el sello de recepción en papel = mesa_partes; el cargo o la constancia de una mesa de partes digital = mesa_virtual; una captura o un reenvío de WhatsApp o de Telegram = whatsapp o telegram; el registro del Sistema de Trámite Documentario del Congreso sin otro indicio = std; entregado en una reunión o actividad = mano. Si no hay indicio, null: la persona lo pone"
+  via_evidencia:
+    etiqueta: Evidencia del canal
+    tipo: texto
+    destino: null
+    ayuda: "lo que muestra el canal, literal y breve: «cabecera de correo: De mesadepartes@… Enviado el 12/11/2026», «sello: Mesa de Partes, recibido 13/11/2026», «captura de WhatsApp»"
+  enviado_por:
+    etiqueta: Quién lo envió
+    tipo: texto
+    destino: null
+    ayuda: "la persona u oficina que ENVÍA el correo, el mensaje o la constancia (la cabecera «De:», la firma del correo, «por encargo de…»), con su cargo si consta; NO es el remitente: el remitente es quien firma el documento. null si no hay correo ni mensaje o si lo envía el mismo que firma"
+  via_confianza:
+    etiqueta: Confianza en el canal
+    tipo: opcion
+    valores: [alta, media, baja]
+    destino: null
+    ayuda: "alta = un indicio claro (cabecera de correo, sello); media = una pista; baja = se supone. Con media o baja la persona lo confirma"
+  dirigido:
+    etiqueta: A quién va dirigido
+    tipo: opcion
+    valores: [despacho, copia, traslado, masivo]
+    sinonimos: {despacho: [a la entidad, directo, al congresista, al diputado, al senador], copia: [con copia, cc, c.c., copia informativa], traslado: [se nos remite, para conocimiento, para revisión, para consideración, remitido, dirigido a otro], masivo: [distribución masiva, correo masivo, a muchos destinatarios, oficio múltiple a todos los despachos]}
+    destino: dirigido
+    ayuda: "despacho = va dirigido a la entidad o al congresista; copia = va a otra entidad y el despacho figura con copia; traslado = va a otro (un proyecto de ley, un expediente, un informe, un oficio a otra entidad) y se nos manda para conocimiento, revisión o consideración; masivo = un correo o un oficio múltiple a muchos destinatarios (80 o más, o una lista de distribución) en el que el despacho es uno más"
+  dirigido_finalidad:
+    etiqueta: Para qué se nos remite
+    tipo: opcion
+    valores: [conocimiento, revision, consideracion, opinion]
+    sinonimos: {conocimiento: [para conocimiento, para su conocimiento, informativo], revision: [para revisión, para su revisión, revisar], consideracion: [para consideración, para su consideración, evaluación], opinion: [para opinión, opinar, emitir opinión]}
+    destino: null
+    ayuda: "con `copia`, `traslado` o `masivo`: lo que dice el documento o el correo que lo remite; null si no lo dice"
+  destinatarios_total:
+    etiqueta: Número de destinatarios
+    tipo: entero
+    destino: destinatarios_total
+    ayuda: "cuántos destinatarios trae la cabecera del correo o la lista de distribución (Para, CC), si consta; null si no consta"
+  naturaleza:
+    etiqueta: Naturaleza del documento
+    tipo: opcion
+    valores: [invitacion_evento, invitacion_actividad, invitacion_ceremonia, solicitud_reunion, citacion, pedido, informacion, denuncia, respuesta, proyecto_ley, otro]
+    sinonimos: {invitacion_evento: [invitación a un evento, foro, seminario, congreso, conversatorio, taller, feria, conferencia], invitacion_actividad: [invitación a una actividad, inauguración, visita, inspección, faena, jornada, entrega de obra], invitacion_ceremonia: [invitación a una ceremonia, ceremonia, aniversario, juramentación, homenaje, desfile, misa, condecoración, graduación], solicitud_reunion: [solicitud de reunión, pide reunión, audiencia, cita], citacion: [citación, sesión de comisión, convocatoria a sesión], pedido: [pedido a la entidad, solicitud de apoyo, gestión, intercesión], informacion: [información, comunica, informa, remite información], denuncia: [denuncia, queja, reclamo], respuesta: [respuesta, contestación], proyecto_ley: [proyecto de ley, propuesta de ley]}
+    destino: null
+    ayuda: "QUÉ ES en realidad, para el aviso del chat: no todo lo que invita es una solicitud de reunión. invitacion_evento = foro, seminario, congreso, feria, taller; invitacion_actividad = inauguración, visita de obra, inspección, jornada; invitacion_ceremonia = aniversario, juramentación, homenaje, desfile, misa; solicitud_reunion = piden reunirse con el congresista o el despacho; citacion = una sesión del Congreso o de una comisión; pedido = piden a la entidad apoyo, una gestión o que interceda; informacion = informa o remite algo; denuncia = denuncia, queja o reclamo; respuesta = contesta algo de la entidad; proyecto_ley = trae un proyecto o una propuesta de ley"
+  respuesta_tipo:
+    etiqueta: Tipo de respuesta
+    tipo: opcion
+    valores: [autoriza, confirma, informa, atiende, parcial, niega, deriva, prorroga, acusa_recibo, pide_datos, otro]
+    sinonimos: {autoriza: [autorización, autoriza el uso, concede, aprueba, otorga], confirma: [confirmación, confirma la participación, confirma asistencia, acepta], informa: [informe, remite información, comunica], atiende: [atiende el pedido, remite lo pedido], parcial: [atiende en parte, respuesta parcial], niega: [negativa, deniega, rechaza, declina, improcedente], deriva: [derivación, traslada, no es competente, deriva a otra entidad], prorroga: [pide más plazo, prórroga, ampliación de plazo], acusa_recibo: [acuse de recibo, toma conocimiento], pide_datos: [pide más datos, solicita precisar, requiere información adicional]}
+    destino: null
+    ayuda: "si contesta un documento de la entidad, QUÉ HACE la respuesta (no todo es atender un pedido de información): autoriza = concede lo que pedimos (el uso de un auditorio, una visita); confirma = confirma una participación o un dato; informa = informa sin que se lo pidiéramos como pedido de información; atiende y parcial = remite lo pedido, todo o en parte; niega = lo rechaza; deriva = lo pasa a otra entidad o dice no ser competente; prorroga = pide más plazo; acusa_recibo = solo dice que lo recibió; pide_datos = pide que precisemos algo; null si no contesta nada nuestro"
+  responde_a_dirigido_a:
+    etiqueta: A quién dirigimos nuestro documento
+    tipo: texto
+    destino: null
+    ayuda: "si responde a un documento de la entidad, a quién se lo dirigimos, como lo cita la respuesta o como consta en nuestro documento («Rector de la Universidad Nacional…», con su nombre si lo trae); null si no consta"
+  responde_por_delegacion:
+    etiqueta: Responde por delegación
+    tipo: booleano
+    destino: null
+    ayuda: "true si firma la respuesta una persona distinta de aquella a quien dirigimos nuestro documento (lo dirigimos al rector y firma la decana, por encargo o por competencia); false si firma el mismo destinatario; null si no se sabe"
+  anexo_de:
+    etiqueta: Es anexo de
+    tipo: texto
+    destino: null
+    ayuda: "solo si ESTE archivo no tiene número propio y se presenta como anexo de otro documento («Anexo 2 del Oficio N.° 045-2026-…», «adjunto al Informe…»): el número completo de ese documento; Qillqa busca el recibido ya registrado y propone sumarlo. null en todo lo demás"
   remitente:
     etiqueta: Remitente
     tipo: texto
     destino: remitente
     cruza: persona
-    ayuda: la persona que firma, con su nombre completo; si firma una unidad, el nombre de la unidad
+    ayuda: "QUIEN FIRMA EL DOCUMENTO, siempre: el nombre completo tal como está bajo la firma o en el sello de la firma (nunca el del membrete, el de la sumilla de quien proyectó, el del destinatario ni el de quien envió el correo «por encargo», que va en `enviado_por`); con grado o título si lo trae («Dra. Ana María Quispe Huamán»). Debe poder leerse en el documento. Si firma una unidad sin persona, el nombre de la unidad"
   remitente_cargo:
     etiqueta: Cargo del remitente
     tipo: texto
     destino: remitente_cargo
+    ayuda: "el cargo que está bajo la firma, completo («Decana de la Facultad de Ciencias Sociales»)"
   remitente_institucion:
     etiqueta: Institución
     tipo: texto
     destino: null
     cruza: institucion
-    ayuda: la entidad del membrete; Qillqa la casa con el directorio y pone su id
+    ayuda: "la entidad a la que PERTENECE QUIEN FIRMA (su cargo y su sello lo dicen): de ordinario la del membrete; si firma una facultad, una gerencia o una oficina, la entidad de la que depende («Universidad Nacional…»). Qillqa la casa con el directorio y pone su id"
+  remitente_tipo:
+    etiqueta: Tipo de remitente
+    tipo: opcion
+    valores: [congreso, entidad_publica, organizacion, empresa, particular]
+    sinonimos: {congreso: [Congreso, Congreso de la República, órgano del Congreso, interno, Cámara de Diputados, Senado], entidad_publica: [entidad pública, institución pública, entidad del Estado, sector público, gobierno regional, gobierno local, municipalidad], organizacion: [organización, organización social, sociedad civil, sindicato, federación, gremio, asociación, ONG], empresa: [empresa privada, privada, empresa pública], particular: [persona natural, ciudadano, ciudadana, a título personal]}
+    destino: remitente_tipo
+    ayuda: "QUIÉN envía, por el MEMBRETE y la FIRMA, nunca por el destinatario («dirigido a» el Congreso o un diputado) ni por el canal (el STD, el correo) ni por quien lo reenvía: congreso = una dependencia del Congreso firma con su membrete (comisión, despacho congresal, Oficialía Mayor, Mesa Directiva, grupo parlamentario); entidad_publica = ministerio, gobierno regional o local, UGEL, DIRESA, hospital, universidad pública, organismo autónomo; organizacion = sindicato, federación, gremio, asociación, colegio profesional, ONG, comunidad campesina, junta de usuarios, ronda; empresa = privada o empresa pública con forma de empresa (EPS, SEDA); particular = persona a título propio, aunque mencione un cargo pasado"
+  remitente_tipo_confianza:
+    etiqueta: Confianza en el tipo de remitente
+    tipo: opcion
+    valores: [alta, media, baja]
+    destino: remitente_tipo_confianza
+    ayuda: "alta = membrete y firma lo dicen; media = solo uno de los dos; baja = OCR dudoso, sin membrete o con señales en pugna (la Mesa de Partes no lo da por Congreso)"
+  remitente_departamento:
+    etiqueta: Sede del remitente
+    tipo: texto
+    destino: remitente_departamento
+    ayuda: "el departamento (nombre oficial del ubigeo, con tildes) donde tiene su SEDE quien envía, por su membrete, dirección, sello o firma; no el lugar del que trata el documento (eso es `departamento`); null si no consta"
+  remitente_evidencia:
+    etiqueta: Evidencia del remitente
+    tipo: texto
+    destino: remitente_evidencia
+    ayuda: "lo que prueba el tipo y la sede, literal y breve: «membrete: Federación Nacional de Docentes Universitarios del Perú; firma: Secretario General; dirección: Huancayo»"
+  indicio_impreso:
+    etiqueta: Indicio de que llegó impreso
+    tipo: booleano
+    destino: indicio_impreso
+    ayuda: "true si hay pistas de papel (sello de recepción en papel, firma a mano, escaneo o foto de un documento entregado en mano); false si es un documento digital nativo (firma digital, enviado por correo o STD); null si no se sabe. NO decide el tema: «En físico» lo confirma una persona"
   fecha_documento:
     etiqueta: Fecha del documento
     tipo: fecha
@@ -158,7 +352,368 @@ campos:
     esquema: agenda-actividades/actividad
     destino: null
     ayuda: solo si el documento convoca a una actividad con fecha; Qillqa propone crearla en la Agenda
+  principal:
+    etiqueta: Documento principal
+    tipo: texto
+    destino: null
+    ayuda: "con varios archivos, el nombre del archivo que es el documento principal (el oficio, la carta o la solicitud que remite a los demás), tal como llegó; con uno solo, null"
+  anexos:
+    etiqueta: Anexos
+    tipo: lista
+    destino: null
+    ayuda: "con varios archivos, los que NO son el documento principal, uno por línea y en el orden en que llegaron: «nombre del archivo: qué contiene»; con uno solo, lista vacía"
   observaciones:
     etiqueta: Observaciones del modelo
     tipo: lista
     destino: null
+  archivos:
+    etiqueta: Archivos de este documento
+    tipo: lista
+    destino: null
+    ayuda: "los nombres de los archivos que forman ESTE documento, tal como llegaron: el suyo primero y después los de sus anexos (con un solo archivo, ese)"
+  tipo_documental:
+    etiqueta: Tipo documental
+    tipo: texto
+    destino: tipo_documental
+    ayuda: "una clave de la tipología que el prompt trae al final (expediente_tecnico, presupuestal, solicitud_legislativa, respuesta_pedido…); si ninguna sirve, `otro` y el tipo en `observaciones`"
+  tipo_caso:
+    etiqueta: Tipo de caso propuesto
+    tipo: texto
+    destino: null
+    ayuda: "el asunto de la entidad en que se reúne el documento: una clave de los tipos de caso que el prompt trae al final (proyecto_inversion, demanda_laboral, emergencia…); null si es agenda, cortesía o no cabe ninguno. Solo propone: la persona decide"
+  departamento:
+    etiqueta: Departamento
+    tipo: texto
+    destino: departamento
+  provincia:
+    etiqueta: Provincia
+    tipo: texto
+    destino: provincia
+  distrito:
+    etiqueta: Distrito
+    tipo: texto
+    destino: distrito
+  identificadores:
+    etiqueta: Códigos del documento
+    tipo: lista_bloques
+    esquema: identificador
+    destino: null
+    ayuda: "cada código que identifica un asunto, literal: cui (siete dígitos), snip, pl (proyecto de ley «1234/2025»), expediente, pedido, oficio, informe, resolucion, norma, hoja_ruta; otro tipo, con su nombre"
+  relaciones:
+    etiqueta: Relaciones con otros documentos
+    tipo: lista_bloques
+    esquema: relacion
+    destino: null
+    ayuda: "lo que este documento contesta, amplía, rectifica, continúa o anexa, con la EVIDENCIA (la cita o el número que lo dice); nunca por parecido"
+  personas:
+    etiqueta: Personas y funcionarios
+    tipo: lista_bloques
+    esquema: persona
+    destino: null
+  compromisos:
+    etiqueta: Compromisos
+    tipo: lista_bloques
+    esquema: compromiso
+    destino: null
+  pedidos_al_despacho:
+    etiqueta: Lo que pide a la entidad
+    tipo: lista
+    destino: null
+  actividad_representacion:
+    etiqueta: Actividad de representación
+    tipo: texto
+    destino: null
+    ayuda: "si se recibió en una actividad de la Semana de representación: cuál (lugar, fecha, entidad visitada)"
+  fichas_anexos:
+    etiqueta: Ficha de cada anexo
+    tipo: lista_bloques
+    esquema: ficha_anexo
+    destino: null
+    ayuda: "un elemento por anexo que es un documento en sí (un informe técnico, una resolución, un cuadro): su archivo, documento, tipo, fecha, asunto y resumen"
+  pedido_presupuesto:
+    etiqueta: Pedido para la Ley de Presupuesto
+    tipo: bloque
+    esquema: pedido_presupuesto
+    destino: pedido_presupuesto
+    ayuda: "SOLO si el documento PIDE incluir artículos, disposiciones o financiamiento en el TEXTO de la Ley de Presupuesto del Sector Público de un año fiscal o de una ley de crédito suplementario («inclusión de articulados», «incorporar el siguiente artículo», «disposición complementaria final»); null si no lo pide (un informe de ejecución o un pedido de información NO lo es; pedir priorizar un CUI sin articulado tampoco: eso son sus `identificadores`). Un artículo por cada uno que propone, con su texto literal"
+  extraccion:
+    etiqueta: Extracción del documento
+    tipo: bloque
+    esquema: extraccion
+    destino: extraccion
+    ayuda: "lo que el documento DICE, cada dato con su cita literal breve: montos, plazos, normas y artículos (con el texto del artículo si lo transcribe), CUI, instituciones y documentos citados; listas vacías si no hay. Nada se deduce ni se completa"
+  documentos:
+    etiqueta: Otros documentos del envío
+    tipo: lista_bloques
+    esquema: "@campos"
+    destino: null
+    ayuda: "los OTROS documentos distintos que llegaron juntos (otro oficio, un memorando, un informe con su propio número), cada uno con todas las claves de este bloque y sus `archivos`; un anexo de este documento no va aquí"
+bloques:
+  extraccion:
+    montos:
+      etiqueta: Montos
+      tipo: lista_bloques
+      esquema: monto_citado
+    plazos:
+      etiqueta: Plazos
+      tipo: lista_bloques
+      esquema: plazo_citado
+    normas:
+      etiqueta: Normas y artículos
+      tipo: lista_bloques
+      esquema: norma_citada
+    cuis:
+      etiqueta: Proyectos de inversión (CUI)
+      tipo: lista_bloques
+      esquema: cui_citado
+    instituciones:
+      etiqueta: Instituciones
+      tipo: lista_bloques
+      esquema: institucion_citada
+    documentos_citados:
+      etiqueta: Documentos citados
+      tipo: lista_bloques
+      esquema: documento_citado
+  monto_citado:
+    concepto:
+      etiqueta: Concepto
+      tipo: texto
+      obligatorio: true
+      ayuda: "a qué corresponde («costo de inversión actualizado», «monto solicitado», «PIM 2026»)"
+    monto:
+      etiqueta: Monto
+      tipo: texto
+      obligatorio: true
+      ayuda: "en cifras, tal como lo escribe («S/ 1 234 567,89»)"
+    moneda:
+      etiqueta: Moneda
+      tipo: texto
+    cui:
+      etiqueta: CUI
+      tipo: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+  plazo_citado:
+    que:
+      etiqueta: Qué
+      tipo: texto
+      obligatorio: true
+    fecha:
+      etiqueta: Fecha
+      tipo: texto
+      ayuda: "AAAA-MM-DD si el documento la dice; null si solo da días"
+    dias:
+      etiqueta: Días
+      tipo: texto
+    tipo_dias:
+      etiqueta: Tipo de días
+      tipo: opcion
+      valores: [habiles, calendario]
+      sinonimos: {habiles: [hábiles, días hábiles], calendario: [calendarios, naturales, días calendario]}
+    cita:
+      etiqueta: Cita
+      tipo: texto
+  norma_citada:
+    norma:
+      etiqueta: Norma
+      tipo: texto
+      obligatorio: true
+      ayuda: "tipo y número tal como aparece («Ley N.º 32185», «Decreto Supremo N.º 284-2018-EF»)"
+    articulos:
+      etiqueta: Artículos
+      tipo: lista
+      ayuda: "«artículo 17», «numeral 17.2», «segunda disposición complementaria final»"
+    cita:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      ayuda: "el texto del artículo tal como lo transcribe el documento; null si solo lo nombra"
+    uso:
+      etiqueta: Uso
+      tipo: opcion
+      valores: [fundamento, pide_aplicar, pide_modificar, menciona]
+      sinonimos: {fundamento: [base legal, sustento], pide_aplicar: [aplicar, cumplir], pide_modificar: [modificar, derogar]}
+  cui_citado:
+    cui:
+      etiqueta: CUI
+      tipo: texto
+      obligatorio: true
+    nombre:
+      etiqueta: Nombre del proyecto
+      tipo: texto
+    entidad:
+      etiqueta: Entidad o unidad ejecutora
+      tipo: texto
+    departamento:
+      etiqueta: Departamento
+      tipo: texto
+    provincia:
+      etiqueta: Provincia
+      tipo: texto
+    distrito:
+      etiqueta: Distrito
+      tipo: texto
+    monto:
+      etiqueta: Monto
+      tipo: texto
+    pide:
+      etiqueta: Qué pide sobre él
+      tipo: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+  institucion_citada:
+    nombre:
+      etiqueta: Nombre
+      tipo: texto
+      obligatorio: true
+    siglas:
+      etiqueta: Siglas
+      tipo: texto
+    rol:
+      etiqueta: Papel
+      tipo: opcion
+      valores: [remitente, destinatario, competente, ejecutora, mencionada]
+      sinonimos: {competente: [responsable], ejecutora: [unidad ejecutora, ejecuta], mencionada: [menciona, citada]}
+  documento_citado:
+    documento:
+      etiqueta: Documento
+      tipo: texto
+      obligatorio: true
+    relacion:
+      etiqueta: Relación
+      tipo: opcion
+      valores: [responde, referencia, anexo, antecedente]
+      sinonimos: {responde: [respuesta, contesta], referencia: [ref, cita], antecedente: [antecedentes]}
+  pedido_presupuesto:
+    pide:
+      etiqueta: Pide incluir articulado
+      tipo: booleano
+      obligatorio: true
+    anio_fiscal:
+      etiqueta: Año fiscal de la ley
+      tipo: texto
+      ayuda: "AAAA de la ley que se pide modificar («Año Fiscal 2027»); null si no lo dice"
+    instrumento:
+      etiqueta: Ley
+      tipo: opcion
+      valores: [ley_presupuesto, credito_suplementario, otro]
+      sinonimos: {ley_presupuesto: [ley de presupuesto, presupuesto del sector público, ley anual de presupuesto], credito_suplementario: [crédito suplementario, credito suplementario]}
+    proyecto_ley:
+      etiqueta: Proyecto de ley
+      tipo: texto
+      ayuda: "el número del proyecto de ley de presupuesto o de crédito suplementario que cita («14799/2025-PE»), o null"
+    confianza:
+      etiqueta: Confianza
+      tipo: opcion
+      valores: [alta, media, baja]
+    evidencia:
+      etiqueta: Evidencia
+      tipo: texto
+      ayuda: "lo que lo prueba, literal y breve: «asunto: solicitud de inclusión de articulados en el proyecto de Ley de Presupuesto 2027»"
+    articulos:
+      etiqueta: Artículos propuestos
+      tipo: lista_bloques
+      esquema: articulo_propuesto
+  articulo_propuesto:
+    numero:
+      etiqueta: Número
+      tipo: texto
+      ayuda: "como lo numera el documento («X», «XX», «1»), o null"
+    titulo:
+      etiqueta: Título del artículo
+      tipo: texto
+      obligatorio: true
+      ayuda: "el epígrafe literal («Financiamiento de la Beca …»), sin «Artículo X.»"
+    texto:
+      etiqueta: Texto propuesto
+      tipo: texto_largo
+      ayuda: "el texto literal del artículo, con sus numerales; párrafos separados por una línea en blanco"
+    entidad:
+      etiqueta: Entidad que lo pide
+      tipo: texto
+      ayuda: "si el documento reúne pedidos de varias entidades, la de este artículo; si no, null (es la del remitente)"
+    pliego:
+      etiqueta: Pliego
+      tipo: texto
+      ayuda: "el pliego en cuyo presupuesto se autoriza o incorpora («Ministerio de Educación», «Gobierno Regional de …»)"
+    monto:
+      etiqueta: Monto
+      tipo: texto
+      ayuda: "en cifras, tal como lo escribe («S/ 14 000 000,00»); null si el artículo no fija monto"
+    cui:
+      etiqueta: CUI
+      tipo: texto
+      ayuda: "el CUI de siete cifras que financia, si lo nombra"
+    sustento:
+      etiqueta: Sustento
+      tipo: texto_largo
+      ayuda: "por qué lo pide (la brecha, la norma que implementa, la población), en dos líneas, sin opinión"
+  identificador:
+    tipo:
+      etiqueta: Tipo
+      tipo: texto
+      obligatorio: true
+    valor:
+      etiqueta: Valor
+      tipo: texto
+      obligatorio: true
+  relacion:
+    tipo:
+      etiqueta: Relación
+      tipo: opcion
+      valores: [respuesta, anexo, ampliacion, rectificacion, continuacion, agenda, representacion, proyecto_ley, pedido, cui, expediente, entidad]
+      sinonimos: {respuesta: [responde, contesta], ampliacion: [ampliación, amplía], rectificacion: [rectificación, rectifica, corrige], continuacion: [continuación, continúa], representacion: [semana de representación, representación]}
+      obligatorio: true
+    referencia:
+      etiqueta: A qué
+      tipo: texto
+      obligatorio: true
+    evidencia:
+      etiqueta: Evidencia
+      tipo: texto
+  persona:
+    nombre:
+      etiqueta: Nombre
+      tipo: texto
+      obligatorio: true
+    cargo:
+      etiqueta: Cargo
+      tipo: texto
+    entidad:
+      etiqueta: Entidad
+      tipo: texto
+    rol:
+      etiqueta: Rol
+      tipo: texto
+  compromiso:
+    descripcion:
+      etiqueta: Compromiso
+      tipo: texto
+      obligatorio: true
+    quien:
+      etiqueta: Quién
+      tipo: texto
+    plazo:
+      etiqueta: Plazo
+      tipo: fecha
+  ficha_anexo:
+    archivo:
+      etiqueta: Archivo
+      tipo: texto
+      obligatorio: true
+    documento:
+      etiqueta: Documento
+      tipo: texto
+    tipo_documental:
+      etiqueta: Tipo documental
+      tipo: texto
+    fecha_documento:
+      etiqueta: Fecha
+      tipo: fecha
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+    resumen:
+      etiqueta: Resumen
+      tipo: texto

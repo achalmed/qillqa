@@ -1,0 +1,161 @@
+# backend/app/esquemas/pegado/proyecto-ley-recibido.yml — contrato de pegado: la propuesta de ley que trae un recibido
+# Lo produce prompts/06 legislativo/prompt_25_proyecto_de_ley_recibido (2026-11-03, Edison: «nos llegan varias
+# proposiciones de proyectos de ley al correo, al STD o por WhatsApp; identificar los datos y compartir a Telegram, y que
+# la mesa de partes ya tenga esa capacidad»). Se pega en el recibido de la Mesa de Partes (Punku: «Proyecto de ley»), que
+# guarda la ficha en el recibido y emite `entrada.proyecto_ley` (canal Proyectos de ley y grupo de Telegram).
+# Requisitos y vocabularios: Reglamento de la Cámara de Diputados, arts. 106, 107 y 110; Constitución, arts. 79 y 107.
+tipo: proyecto-ley-recibido
+version: 1
+titulo: Proyecto de ley recibido
+modulo: entradas
+prompt: "prompts/06 legislativo/prompt_25_proyecto_de_ley_recibido.md"
+# Un bloque opcional a medias (una agenda sin fecha, un código sin valor) se deja de lado con un aviso: no impide
+# registrar el documento (2026-11-09).
+incompletos: omitir
+campos:
+  titulo:
+    etiqueta: Sumilla
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+    ayuda: la sumilla o el título de la propuesta, literal («Ley que …»)
+  numero:
+    etiqueta: N.º del proyecto
+    tipo: texto
+    destino: numero
+    ayuda: solo si ya fue presentado y la fuente lo trae
+  situacion:
+    etiqueta: Situación
+    tipo: opcion
+    valores: [propuesta, presentado, desconocido]
+    sinonimos: {propuesta: [borrador, sin presentar, por presentar, idea], presentado: [presentada, registrado, con número, en comisión], desconocido: [no se sabe, no consta]}
+    destino: situacion
+  origen:
+    etiqueta: Quién propone
+    tipo: opcion
+    valores: [diputado, poder_ejecutivo, otro_poder, institucion_autonoma, gobierno_regional, gobierno_local, colegio_profesional, ciudadania, organizacion, otro]
+    sinonimos: {diputado: [diputada, congresista, despacho congresal, grupo parlamentario, bancada], poder_ejecutivo: [ejecutivo, presidencia de la república, ministerio], otro_poder: [poder judicial, otro poder del estado], institucion_autonoma: [institución autónoma, organismo constitucional autónomo, institución pública autónoma], gobierno_regional: [gobierno regional, región], gobierno_local: [municipalidad, gobierno local, alcaldía], colegio_profesional: [colegio profesional, colegio], ciudadania: [ciudadano, ciudadana, ciudadanos, iniciativa ciudadana, vecino], organizacion: [organización, gremio, sindicato, sociedad civil, asociación, ong, frente de defensa]}
+    obligatorio: true
+    destino: origen
+    ayuda: "quién tiene la iniciativa (Constitución, art. 107); un gremio u organización que pide presentarla es `organizacion`"
+  proponente:
+    etiqueta: Proponente
+    tipo: texto
+    destino: proponente
+    cruza: persona
+    ayuda: la persona o entidad que impulsa la propuesta, no quien la reenvía
+  proponente_cargo:
+    etiqueta: Cargo del proponente
+    tipo: texto
+    destino: proponente_cargo
+  grupo_parlamentario:
+    etiqueta: Grupo parlamentario
+    tipo: texto
+    destino: grupo_parlamentario
+  pedido:
+    etiqueta: Qué pide a la entidad
+    tipo: opcion
+    valores: [firmar, adherirse, patrocinar, opinar, apoyar, conocimiento]
+    sinonimos: {firmar: [firma, respaldo, suscribir, coautoría], adherirse: [adhesión, adherir, adhiera], patrocinar: [presentar, presentarlo, que lo presente, hacerlo suyo, iniciativa], opinar: [opinión, aportes, comentarios, observaciones], apoyar: [apoyo, voto, votación, respaldar en comisión, respaldar en el pleno], conocimiento: [para conocimiento, informativo, difusión]}
+    obligatorio: true
+    destino: pedido
+    ayuda: "firmar = un diputado del mismo grupo pide su firma (art. 107); adherirse = uno de otro grupo; patrocinar = quien no tiene iniciativa pide que el despacho la presente"
+  plazo:
+    etiqueta: Plazo para responder
+    tipo: fecha
+    destino: plazo
+  contacto:
+    etiqueta: Contacto
+    tipo: texto
+    destino: contacto
+  via:
+    etiqueta: Vía de ingreso
+    tipo: opcion
+    valores: [std, correo, whatsapp, mesa_partes, mano, otro]
+    sinonimos: {std: [sistema de trámite documentario, trámite documentario, STD], correo: [correo institucional, email, e-mail, correo electrónico], whatsapp: [wsp, wasap, mensaje de whatsapp], mesa_partes: [mesa de partes, mesa de partes virtual, MPV], mano: [en mano, personalmente, mensajería]}
+    destino: via
+  fecha_recepcion:
+    etiqueta: Fecha de recepción
+    tipo: fecha
+    destino: fecha_recepcion
+  documento:
+    etiqueta: Documento que la remite
+    tipo: texto
+    destino: documento
+  materia:
+    etiqueta: Materia
+    tipo: texto
+    destino: materia
+  sectores:
+    etiqueta: Sectores
+    tipo: lista
+    destino: sectores
+  problema:
+    etiqueta: Problema público
+    tipo: texto_largo
+    destino: problema
+  propuesta:
+    etiqueta: Qué propone
+    tipo: lista
+    destino: propuesta
+  normas:
+    etiqueta: Normas que toca
+    tipo: lista_bloques
+    esquema: norma
+    destino: normas
+  partes:
+    etiqueta: Partes que trae (art. 106)
+    tipo: bloque
+    esquema: partes
+    destino: partes
+  alertas:
+    etiqueta: Alertas
+    tipo: lista
+    destino: alertas
+    ayuda: lo que el texto dispone y choca con un requisito, con su artículo (Reglamento, arts. 106, 107 y 110)
+  prioridad:
+    etiqueta: Prioridad
+    tipo: opcion
+    valores: [alta, media, baja]
+    destino: prioridad
+  resumen:
+    etiqueta: En resumen
+    tipo: texto
+    destino: resumen
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  norma:
+    norma:
+      etiqueta: Norma
+      tipo: texto
+      obligatorio: true
+    articulos:
+      etiqueta: Artículos
+      tipo: texto
+    efecto:
+      etiqueta: Efecto
+      tipo: opcion
+      valores: [modifica, incorpora, deroga, cita]
+      sinonimos: {modifica: [modificar, modificación, sustituye], incorpora: [incorporar, agrega, añade, adiciona], deroga: [derogar, derogación, deja sin efecto], cita: [menciona, remite, referencia]}
+  partes:
+    exposicion_motivos:
+      etiqueta: Exposición de motivos
+      tipo: booleano
+    antecedentes:
+      etiqueta: Antecedentes
+      tipo: booleano
+    costo_beneficio:
+      etiqueta: Análisis costo-beneficio
+      tipo: booleano
+    formula_legal:
+      etiqueta: Fórmula legal
+      tipo: booleano
+    beneficiarios:
+      etiqueta: Lista de beneficiarios
+      tipo: booleano
+    firmas:
+      etiqueta: Firmas
+      tipo: entero

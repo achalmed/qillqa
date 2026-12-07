@@ -8,7 +8,6 @@
  */
 import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
-import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
@@ -23,6 +22,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { api } from '../../api'
 import { PALETA } from '../../paleta'
 import { MODULOS } from '../../navegacion'
+import { TablaDesplazable } from '@qillqa/tiqsi'
 
 interface Resumen {
   dias: number
@@ -47,7 +47,7 @@ const cuando = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-P
 function Bloque({ titulo, children, nota }: { titulo: string; nota?: string; children: React.ReactNode }) {
   return (
     <Box sx={{ border: '1px solid', borderColor: PALETA.borde, borderRadius: 2, bgcolor: PALETA.superficie, p: { xs: 1.5, sm: 2 }, minWidth: 0 }}>
-      <Typography sx={{ fontWeight: 650, mb: nota ? 0 : 1 }}>{titulo}</Typography>
+      <Typography sx={{ fontWeight: 600, mb: nota ? 0 : 1 }}>{titulo}</Typography>
       {nota && <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>{nota}</Typography>}
       {children}
     </Box>
@@ -90,7 +90,7 @@ export default function Uso({ alAvisar }: { alAvisar: (texto: string) => void })
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <ToggleButtonGroup size="small" exclusive value={dias} onChange={(_, v) => v && setDias(v)} sx={{ '& .MuiToggleButton-root': { textTransform: 'none', py: 0.25, px: 1.25, fontSize: 12.5 } }}>
+        <ToggleButtonGroup size="small" exclusive value={dias} onChange={(_, v) => v && setDias(v)} sx={{ '& .MuiToggleButton-root': { textTransform: 'none', py: 0.25, px: 1.25, fontSize: 13 } }}>
           <ToggleButton value={1}>Hoy</ToggleButton>
           <ToggleButton value={7}>7 días</ToggleButton>
           <ToggleButton value={30}>30 días</ToggleButton>
@@ -107,9 +107,7 @@ export default function Uso({ alAvisar }: { alAvisar: (texto: string) => void })
         </Bloque>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Bloque titulo="Aparatos" nota="Por el ancho de la ventana; los anchos más frecuentes, en píxeles.">
-            <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 1 }}>
-              {r?.aparatos.map((a) => <Chip key={a.aparato} size="small" label={`${APARATO[a.aparato] ?? a.aparato}: ${a.vistas} (${a.personas} p.)`} sx={{ bgcolor: PALETA.superficieMedia }} />)}
-            </Box>
+            <Typography variant="body2" sx={{ mb: 1 }}>{r?.aparatos.map((a) => `${APARATO[a.aparato] ?? a.aparato}: ${a.vistas} (${a.personas} p.)`).join(' · ') || '—'}</Typography>
             <Typography variant="caption" color="text.secondary">{r?.anchos.map((a) => `${a.ancho} px (${a.vistas})`).join(' · ') || '—'}</Typography>
           </Bloque>
           <Bloque titulo="Versiones de la web en uso" nota="Una versión vieja en la lista es una pestaña que no se recargó tras publicar.">
@@ -124,8 +122,8 @@ export default function Uso({ alAvisar }: { alAvisar: (texto: string) => void })
         </Box>
       </Box>
 
-      <Bloque titulo="Cuentas" nota="Supervisión: el estado es el real aunque la persona haya apagado «mostrar mi estado» (los demás la ven desconectada). Lo demás sale de las vistas registradas.">
-        <Box sx={{ overflowX: 'auto' }}>
+      <Bloque titulo="Cuentas" nota="El estado es el real aunque la persona lo oculte; lo demás sale de las vistas registradas.">
+        <TablaDesplazable soloHorizontal etiqueta="Uso por cuenta">
           <Table size="small" sx={{ '& td, & th': { whiteSpace: 'nowrap', px: 1 } }}>
             <TableHead>
               <TableRow>
@@ -147,7 +145,7 @@ export default function Uso({ alAvisar }: { alAvisar: (texto: string) => void })
               ))}
             </TableBody>
           </Table>
-        </Box>
+        </TablaDesplazable>
       </Bloque>
 
       <Bloque titulo={`Errores recientes${r ? ` (${r.errores_total})` : ''}`} nota="Mensaje y pila recortados de JavaScript; sin ningún contenido del documento.">

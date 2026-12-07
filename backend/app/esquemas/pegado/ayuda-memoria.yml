@@ -1,0 +1,57 @@
+# backend/app/esquemas/pegado/ayuda-memoria.yml — contrato de pegado: ayuda memoria para Inteligencia Legislativa
+# Contrato de pegado: la ayuda memoria que el asesor escribe con su chat a partir del paquete de fuentes de un tema de
+# Inteligencia Legislativa (Yachay Y3, 2026-10-28). Lo produce prompts/06 legislativo/prompt_22_ayuda_memoria. Lo lee
+# `POST /api/inteligencia/notas/pegar`: cada afirmación queda como un párrafo con su clase y su cita, y el verificador
+# (sin IA) comprueba que el texto citado esté en la unidad citada.
+tipo: ayuda-memoria
+version: 1
+titulo: Ayuda memoria
+modulo: inteligencia
+prompt: "prompts/06 legislativo/prompt_22_ayuda_memoria.md"
+campos:
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  resumen:
+    etiqueta: En pocas líneas
+    tipo: texto_largo
+    destino: resumen
+  afirmaciones:
+    etiqueta: Afirmaciones
+    tipo: lista_bloques
+    esquema: afirmacion
+    obligatorio: true
+  recomendaciones:
+    etiqueta: Recomendaciones
+    tipo: lista
+    destino: recomendaciones
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  afirmacion:
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [H, D, I, E, Hi, P]
+      sinonimos: {H: [hecho, hecho comprobado], D: [dato, dato oficial], I: [interpretacion, interpretación, interpretación jurídica], E: [estimacion, estimación, estimación económica], Hi: [hipotesis, hipótesis, HI], P: [propuesta, recomendación]}
+      obligatorio: true
+      destino: clase
+    texto:
+      etiqueta: Afirmación
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+      destino: cita
+      ayuda: el código de la unidad del paquete («u123»); null si la afirmación no se apoya en una fuente del paquete
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+      ayuda: el pasaje LITERAL de la unidad que sostiene la afirmación (el verificador lo busca en ella)

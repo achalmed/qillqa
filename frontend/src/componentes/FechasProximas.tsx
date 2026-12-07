@@ -1,14 +1,19 @@
 // Próximas fechas del Inicio (2026-10-08, Edison: «feriados del Perú y aniversarios de distritos…
-// sutiles pero informativos, que no ocupen mucho espacio ni quiten protagonismo a la agenda»).
-// Una franja de una o dos líneas: los feriados y días no laborables de los próximos 30 días, las
-// fechas cívicas de los próximos 7 y los aniversarios de creación de distritos de los próximos 15.
-// Reemplaza a la tarjeta grande de aniversarios.
+// sutiles pero informativos, que no ocupen mucho espacio ni quiten protagonismo a la agenda»): los
+// feriados y días no laborables de los próximos 30 días, las fechas cívicas de los próximos 7 y los
+// aniversarios de creación de distritos de los próximos 15.
+// Desde el 2026-11-09 es una lista de una línea por fecha en la columna lateral del Inicio (en pantalla
+// ancha, pegada bajo la barra al desplazar); en el celular y la tableta baja al final de la página. Antes
+// era una franja sobre los módulos que los empujaba hacia abajo.
+// Desde el 2026-11-14 es la última tarjeta de la columna lateral (bajo la Agenda, Mis tareas y la Mesa de Partes: lo de
+// hoy arriba) y habla su gramática común (PanelHoy de Minka, ResumenRecibidos de Punku): encabezado de 44 px con ícono de
+// 20, título de 14 en 600 y la cifra a la derecha; filas de una línea con la fecha en una columna fija de 76 px. Sin
+// íconos por fila: el feriado lleva su fecha en rojo, el aniversario se lee en el texto y el detalle sale al pasar.
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Box, ButtonBase, Tooltip, Typography } from '@mui/material'
-import CakeOutlinedIcon from '@mui/icons-material/CakeOutlined'
-import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
-import EventBusyOutlinedIcon from '@mui/icons-material/EventBusyOutlined'
+import { Box, ButtonBase, Typography } from '@mui/material'
+import Tooltip from '@mui/material/Tooltip'
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
 import { api } from '../api'
 import { PALETA } from '../paleta'
 import type { Distrito } from './Distritos'
@@ -57,7 +62,8 @@ export default function FechasProximas() {
             texto: `Aniv. de ${d.distrito}`,
             detalle: `${d.provincia}${d.anios ? ` · ${d.anios} años de su creación` : ''}${d.norma ? ` · ${d.norma}` : ''}`,
             clase: 'aniversario',
-            ir: `/directorio?pestana=distritos&q=${encodeURIComponent(d.distrito)}`,
+            // A la fecha en Distritos, con la propuesta de su moción de saludo (2026-10-27).
+            ir: `/directorio?pestana=distritos&orden=proximo&fecha=${d.fecha_aniversario!.slice(5, 10)}`,
           })),
       ].sort((a, b) => a.fecha.localeCompare(b.fecha))
       setFechas(lista)
@@ -65,29 +71,35 @@ export default function FechasProximas() {
   }, [])
 
   if (!fechas?.length) return null
-  const ICONO = { feriado: EventBusyOutlinedIcon, civica: FlagOutlinedIcon, aniversario: CakeOutlinedIcon }
-  const COLOR = { feriado: PALETA.error, civica: PALETA.textoTenue, aniversario: PALETA.dorado }
+  const MAX = 8
+  // Las medidas de la columna lateral (iguales en las cuatro tarjetas).
+  const unaLinea = { minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const
+  const altoFila = { minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 } }
   return (
-    <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', px: 1.5, py: 1, borderRadius: 2, bgcolor: PALETA.superficieTenue, border: `1px solid ${PALETA.borde}` }}>
-      <Typography sx={{ fontSize: 12, fontWeight: 700, color: PALETA.textoTenue, textTransform: 'uppercase', letterSpacing: 0.6, mr: 0.5 }}>Próximas fechas</Typography>
-      {fechas.slice(0, 8).map((f) => {
-        const Icono = ICONO[f.clase]
-        return (
-          <Tooltip key={`${f.fecha}-${f.texto}`} title={`${f.detalle} · ${fechaCorta(f.fecha)}`}>
-            <ButtonBase
-              onClick={() => navegar(f.ir)}
-              sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.75, py: 0.25, borderRadius: 5, fontSize: 12.5, color: PALETA.textoSecundario, '&:hover': { bgcolor: PALETA.superficieMedia } }}
-            >
-              <Icono sx={{ fontSize: 15, color: COLOR[f.clase] }} />
-              <Box component="span" sx={{ fontWeight: 600, color: f.clase === 'feriado' ? PALETA.error : PALETA.texto }}>{fechaCorta(f.fecha)}</Box>
-              <Box component="span" sx={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.texto}</Box>
-            </ButtonBase>
-          </Tooltip>
-        )
-      })}
-      {fechas.length > 8 && (
-        <ButtonBase onClick={() => navegar('/directorio?pestana=distritos&orden=proximo')} sx={{ fontSize: 12.5, color: 'primary.main', fontWeight: 600, px: 0.5 }}>
-          +{fechas.length - 8}
+    <Box component="section" aria-label="Próximas fechas"
+      sx={{ border: '1px solid', borderColor: PALETA.borde, borderRadius: '10px', bgcolor: 'background.paper', overflow: 'hidden', pb: 0.5 }}>
+      <Box component="h3" sx={{ m: 0, display: 'flex', alignItems: 'center', gap: 1, px: 2, minHeight: 44 }}>
+        <CalendarMonthOutlinedIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
+        <Typography component="span" sx={{ ...unaLinea, fontSize: 14, fontWeight: 600 }}>Próximas fechas</Typography>
+        <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums', minWidth: 20, textAlign: 'right' }}>{fechas.length}</Typography>
+        {/* El hueco del «›» de las otras tarjetas: la cifra queda en la misma vertical. */}
+        <Box component="span" aria-hidden sx={{ width: 20, flexShrink: 0 }} />
+      </Box>
+      {fechas.slice(0, MAX).map((f) => (
+        <Tooltip key={`${f.fecha}-${f.texto}`} title={`${f.detalle} · ${fechaCorta(f.fecha)}`} placement="left">
+          <ButtonBase onClick={() => navegar(f.ir)}
+            sx={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, px: 2, py: 0.5, ...altoFila, '&:hover': { bgcolor: 'action.hover' } }}>
+            <Box component="span" sx={{ width: 76, flexShrink: 0, fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: f.clase === 'feriado' ? PALETA.error : 'text.primary' }}>
+              {fechaCorta(f.fecha)}
+            </Box>
+            <Box component="span" sx={{ ...unaLinea, fontSize: 14, color: 'text.primary' }}>{f.texto}</Box>
+          </ButtonBase>
+        </Tooltip>
+      ))}
+      {fechas.length > MAX && (
+        <ButtonBase onClick={() => navegar('/directorio?pestana=distritos&orden=proximo')}
+          sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', px: 2, ...altoFila, fontSize: 13, fontWeight: 600, color: 'primary.main', '&:hover': { textDecoration: 'underline' } }}>
+          {fechas.length - MAX} más
         </ButtonBase>
       )}
     </Box>

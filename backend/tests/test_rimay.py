@@ -71,7 +71,8 @@ def test_publicar_compone_en_qillqa_y_sale_por_la_bandeja(monkeypatch):
     assert tipo == "conversaciones.publicar"
     assert datos == {"canal_id": 33, "texto": "Numerado OF-0012", "entidad": "doc:12", "evento_sistema_id": 501,
                      "acciones": [{"texto": "Abrir", "entidad": "doc:12"}],
-                     "tarjeta": {"que": "Numerado", "icono": "numerado", "titulo": "OF-0012", "detalle": "Pedido", "meta": []}}
+                     "tarjeta": {"que": "Numerado", "icono": "numerado", "titulo": "OF-0012", "detalle": "Pedido", "meta": []},
+                     "adjuntos": []}   # sin «documentos.v1» montado, el aviso sale sin su PDF
 
 
 def test_publicar_sin_canal_o_sin_chat_no_deja_nada(monkeypatch):
@@ -154,3 +155,82 @@ def test_el_slug_del_chat_es_el_de_siempre():
         assert chat.slug(nombre) == re.sub(r"[^a-z0-9ñ]+", "-", re.sub(r"^comision de ", "", normalizar(nombre)).strip()).strip("-")[:60]
 
 
+
+
+# --- 2026-11-09: los avisos con sus archivos y el aviso que cambia de tema -----------------------------------------
+
+
+class _Modulos:
+    def __init__(self, **contratos):
+        self.contratos = contratos
+
+    def __call__(self, nombre):
+        return self.contratos.get(nombre)
+
+
+def test_cada_aviso_lleva_sus_archivos(monkeypatch):
+    async def adjuntos(eid):
+        return [{"nombre": "Oficio.pdf", "ruta": f"/r/{eid}.pdf"}, {"nombre": "Cuadro.xlsx", "ruta": "/r/c.xlsx"}]
+
+    async def entregable(did):
+        return {"id": did, "ruta": "/d/OF-12-2026_Pedido.pdf", "firmado": True}
+
+    async def ficha(evid):
+        return f"/cache/evento-{evid}.png"
+
+    monkeypatch.setattr(avisos_chat, "opcional", _Modulos(**{"recibidos.v1": NS(adjuntos=adjuntos),
+                                                            "documentos.v1": NS(entregable=entregable), "agenda.v1": NS(ficha=ficha)}))
+    a = lambda *x: asyncio.run(avisos_chat.adjuntos_de(*x))  # noqa: E731
+    assert [x["nombre"] for x in a("entrada.registrada", "entrada:5", {})] == ["Oficio.pdf", "Cuadro.xlsx"]
+    # Lo respondido lleva lo recibido (2026-11-12, Edison: «todos los chats relacionados a documentos deben enviar los documentos»).
+    assert [x["nombre"] for x in a("entrada.respondida", "entrada:5", {})] == ["Oficio.pdf", "Cuadro.xlsx"]
+    assert a("documento.numerado", "doc:12", {}) == [{"nombre": "OF-12-2026_Pedido.pdf", "ruta": "/d/OF-12-2026_Pedido.pdf"}]
+    assert a("documento.estado", "doc:12", {"estado": "ENVIADO"})[0]["ruta"].endswith(".pdf")
+    assert a("documento.estado", "doc:12", {"estado": "EN_REVISION"}) == []       # en revisión, sin PDF
+    assert a("evento.creado", "evento:4", {}) == [{"nombre": "Ficha.png", "ruta": "/cache/evento-4.png"}]
+
+    async def roto(_):
+        raise RuntimeError("apagado")
+    monkeypatch.setattr(avisos_chat, "opcional", _Modulos(**{"recibidos.v1": NS(adjuntos=roto)}))
+    assert a("entrada.registrada", "entrada:5", {}) == []                         # nunca hace fallar el aviso
+
+
+def test_la_actividad_que_cambia_de_tipo_lleva_su_aviso_a_su_tema(monkeypatch):
+    """De reunión a Pleno: el aviso (y su recordatorio) pasan de «Agenda» a «Pleno»; lo que sigue en regla, se queda."""
+    from app.servicios.eventos_sistema import TIPOS_DE_AGENDA
+
+    reglas = [NS(id=1, evento="evento.creado", accion="publicar", activa=True, destino="canal:agenda", condicion={"tipo": list(TIPOS_DE_AGENDA)}),
+              NS(id=2, evento="evento.creado", accion="publicar", activa=True, destino="canal:pleno", condicion={"tipo": "pleno"}),
+              NS(id=3, evento="evento.recordatorio", accion="publicar", activa=True, destino="canal:agenda", condicion={"tipo": list(TIPOS_DE_AGENDA)}),
+              NS(id=4, evento="evento.recordatorio", accion="publicar", activa=True, destino="canal:pleno", condicion={"tipo": "pleno"})]
+    eventos = [NS(id=10, nombre="evento.creado", datos={"tipo": "despacho"}, acciones=["1:publicar→canal:33"]),
+               NS(id=11, nombre="evento.recordatorio", datos={"tipo": "despacho"}, acciones=["3:publicar→canal:33"])]
+    canales = {"agenda": {"id": 33, "nombre": "Agenda", "archivado": False}, "pleno": {"id": 40, "nombre": "Pleno", "archivado": False}}
+
+    class Sesion:
+        def __init__(self):
+            self.n = 0
+
+        async def execute(self, _q):
+            self.n += 1
+            filas = eventos if self.n == 1 else reglas
+            return NS(scalars=lambda: filas)
+
+    async def evento(_):
+        return {"tipo": "pleno"}
+
+    async def canal(dest):
+        return canales.get(dest)
+
+    monkeypatch.setattr(avisos_chat, "opcional", _Modulos(**{"agenda.v1": NS(evento=evento), "conversaciones.v1": NS(canal=canal)}))
+    filas = [{"id": 500, "canal_id": 33, "evento_sistema_id": 10}, {"id": 501, "canal_id": 33, "evento_sistema_id": 11}]
+    assert asyncio.run(avisos_chat._mover_si_cambio_de_tema(Sesion(), "evento:4", filas)) == [
+        {"id": 500, "canal_id": 40}, {"id": 501, "canal_id": 40}]
+
+    async def sigue(_):
+        return {"tipo": "externa"}
+    monkeypatch.setattr(avisos_chat, "opcional", _Modulos(**{"agenda.v1": NS(evento=sigue), "conversaciones.v1": NS(canal=canal)}))
+    assert asyncio.run(avisos_chat._mover_si_cambio_de_tema(Sesion(), "evento:4", filas)) == []
+    # Ya movido una vez (su regla no está en las acciones): de vuelta a la Agenda si deja de ser Pleno.
+    assert asyncio.run(avisos_chat._mover_si_cambio_de_tema(Sesion(), "evento:4", [{"id": 500, "canal_id": 40, "evento_sistema_id": 10}])) == [
+        {"id": 500, "canal_id": 33}]

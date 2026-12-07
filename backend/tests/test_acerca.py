@@ -36,3 +36,12 @@ def test_la_ficha_pone_postgres_tras_python():
     assert {"FastAPI", "SQLAlchemy", "LuaLaTeX", "Biber"} <= set(nombres)
     assert f["version"] == acerca.VERSION
     assert f["arranque"]
+
+
+def test_la_version_sale_del_changelog():
+    """La versión es la última publicada del CHANGELOG (2026-11-12), no un número escrito a mano aparte."""
+    assert acerca.version_del_changelog("# Cambios\n\n## [Unreleased]\n\n- algo\n\n## 0.3.0 — 2026-12-01\n\n## 0.2.0 — 2026-10-01\n") == "0.3.0"
+    assert acerca.version_del_changelog("## [Unreleased]\n## 0.1.x — 2026-09-04\n") is None
+    assert acerca.version_del_changelog("") is None
+    texto = (acerca.RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert acerca.VERSION == acerca.version_del_changelog(texto)

@@ -213,7 +213,9 @@ def test_el_canal_de_lo_que_quedo_en_la_salida(tmp_path):
 
 def test_medios_v2_no_tiene_modelos_ni_funciones_con_sesion():
     """«medios.v2» (2026-10-21): quien la usa pide operaciones; la Mediateca abre su sesión."""
-    from rikchay.contrato import V1, V2
+    from rikchay import contrato
+
+    V2 = contrato.V2
 
     for nombre in ("Foto", "AlbumFoto", "Uso", "Version", "registrar", "version_editada", "con_vinculo"):
         with pytest.raises(AttributeError):
@@ -221,4 +223,6 @@ def test_medios_v2_no_tiene_modelos_ni_funciones_con_sesion():
     for nombre in ("registrar_archivo", "fotos_vigentes", "llevar_a", "vincular", "huella_de_archivo", "album",
                    "fotos_para_editor", "ingresar", "derivado", "ruta_original", "estado_hacia_semana"):
         assert callable(getattr(V2, nombre)), nombre
-    assert V1.Foto is not None   # la v1 sigue ofrecida, sin uso, hasta extraer la Mediateca
+    # La v1 (con sus modelos) se retiró el 2026-11-12 (Rikchay wip/2026-11-12-sin-medios-v1); una Mediateca anterior aún
+    # la tiene, sin uso.
+    assert not hasattr(contrato, "V1") or contrato.V1.Foto is not None

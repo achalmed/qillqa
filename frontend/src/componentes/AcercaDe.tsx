@@ -68,12 +68,12 @@ export default function AcercaDe() {
           <Typography id="acerca-titulo" component="h2" sx={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.4, lineHeight: 1.2 }}>{QILLQA.nombre}</Typography>
           <Typography sx={{ fontSize: 14, color: 'text.secondary' }}>{QILLQA.lema} · {QILLQA.significado}</Typography>
           <Typography sx={{ fontSize: 13, mt: 0.75, fontVariantNumeric: 'tabular-nums' }}>Versión {versionConCommit(c.version, c.commit)}</Typography>
-          <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{enFuncionamiento()}</Typography>
+          <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{enFuncionamiento()}</Typography>
           <Box sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 1, mt: 2 }}>
             <Button size="small" variant="outlined" startIcon={<GitHubIcon />} href={QILLQA.repositorio} target="_blank" rel="noopener">Código en GitHub</Button>
             <Button size="small" variant="outlined" startIcon={<LanguageIcon />} href={QILLQA.sitio} target="_blank" rel="noopener">Sitio de la demo</Button>
           </Box>
-          <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 2 }}>
+          <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 2 }}>
             © {new Date(c.construida).getFullYear()} {QILLQA.autor} · Licencia {QILLQA.licencia}
           </Typography>
         </Box>

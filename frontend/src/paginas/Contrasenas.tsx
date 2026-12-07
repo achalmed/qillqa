@@ -1,11 +1,11 @@
 // Módulo Contraseñas (2026-10-08, Edison: «gestionar los usuarios y contraseñas de todas las mesas
 // de partes a las que entra el diputado… similar a Google Contraseñas o KeePassXC»). Lista a la
 // izquierda (buscador, categorías, favoritas) y la ficha a la derecha: usuario y clave para ver o
-// copiar, abrir el sitio, notas, institución, quién la usó. El administrador agrega, edita,
+// copiar, abrir el sitio, notas, institución, quién la usó. El equipo agrega y edita (2026-10-22); el administrador,
 // borra e importa el CSV de Google o KeePassXC. Las claves van cifradas en el servidor
 // (api/contrasenas.py) y cada vez que alguien ve o copia una queda registrado. La extensión del
 // Qillqa (extension/) autocompleta el ingreso en el sitio.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   Alert, Autocomplete, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
@@ -35,6 +35,7 @@ import { confirmar } from '../componentes/Dialogos'
 import { copiarEn } from '../componentes/VentanaApoyo'
 import { extensionInstalada } from '../mesaExtension'
 import { PALETA } from '../paleta'
+import { Desplazable } from '@qillqa/tiqsi'
 
 export interface Ingreso { id: string; tipo: string; usuario: string; tiene_clave: boolean }
 export interface Cuenta {
@@ -122,6 +123,8 @@ function Campo({ etiqueta, children }: { etiqueta: string; children: React.React
 
 export default function Contrasenas() {
   const admin = esAdmin()
+  // Agregar y editar: todo el equipo menos el invitado (2026-10-22); borrar, importar y «Quién la usó», el administrador.
+  const equipo = localStorage.getItem('qillqa_rol') !== 'invitado'
   const tema = useTheme()
   const celular = useMediaQuery(tema.breakpoints.down('md'))
   const [params, setParams] = useSearchParams()
@@ -159,10 +162,10 @@ export default function Contrasenas() {
   useEffect(cargar, [cargar])
   // Accesos directos del menú: ?nueva=1 y ?importar=1.
   useEffect(() => {
-    if (params.get('nueva') && admin) setEdicion({ ...VACIA })
+    if (params.get('nueva') && equipo) setEdicion({ ...VACIA })
     if (params.get('importar') && admin) setImportar(true)
     if (params.get('nueva') || params.get('importar')) setParams({}, { replace: true })
-  }, [params, setParams, admin])
+  }, [params, setParams, admin, equipo])
 
   const categorias = useMemo(() => [...new Set((lista ?? []).map((c) => c.categoria).filter(Boolean))].sort(), [lista])
   const filtradas = useMemo(() => {
@@ -229,11 +232,11 @@ export default function Contrasenas() {
           ))}
         </Box>
       </Box>
-      <Box sx={{ flex: 1, overflowY: 'auto', px: 0.75, pb: 2 }}>
+      <Desplazable sx={{ flex: 1 }} sxContenido={{ px: 0.75, pb: 2 }}>
         {!lista && <LinearProgress sx={{ mx: 1 }} />}
         {lista && !filtradas.length && (
           <Typography sx={{ p: 2, color: PALETA.textoTenue, fontSize: 14 }}>
-            {lista.length ? 'Ninguna cuenta coincide.' : admin ? 'Aún no hay cuentas. Agréguelas o importe el CSV de Google o KeePassXC.' : 'Aún no hay cuentas guardadas.'}
+            {lista.length ? 'Ninguna cuenta coincide.' : admin ? 'Aún no hay cuentas. Agréguelas o importe el CSV de Google o KeePassXC.' : equipo ? 'Aún no hay cuentas. Agréguelas con «Agregar».' : 'Aún no hay cuentas guardadas.'}
           </Typography>
         )}
         {filtradas.map((c) => {
@@ -250,8 +253,8 @@ export default function Contrasenas() {
               <Inicial c={c} />
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 {/* El nombre entero, en dos líneas (no «Ministerio de Ener…»); debajo, el servicio. */}
-                <Typography sx={{ fontWeight: 600, fontSize: 14.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{c.nombre}</Typography>
-                <Typography noWrap sx={{ fontSize: 12.5, color: PALETA.textoTenue }}>
+                <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{c.nombre}</Typography>
+                <Typography noWrap sx={{ fontSize: 13, color: PALETA.textoTenue }}>
                   {[servicio(c), c.ingresos.length > 1 ? `${c.ingresos.length} formas de ingreso` : c.usuario].filter(Boolean).join(' · ')}
                 </Typography>
               </Box>
@@ -259,7 +262,7 @@ export default function Contrasenas() {
             </Box>
           )
         })}
-      </Box>
+      </Desplazable>
     </Box>
   )
 
@@ -280,7 +283,7 @@ export default function Contrasenas() {
       </Box>
       <Box sx={{ border: `1px solid ${PALETA.borde}`, borderRadius: 3, px: 2, bgcolor: PALETA.superficie }}>
         <Campo etiqueta="Sitio">
-          <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontSize: 14.5 }}>{c.url || '—'}</Typography>
+          <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontSize: 14 }}>{c.url || '—'}</Typography>
           {c.url && <Button size="small" endIcon={<OpenInNewIcon />} href={c.url} target="_blank" rel="noopener noreferrer">Abrir</Button>}
         </Campo>
         {c.ingresos.map((i, n) => {
@@ -289,17 +292,17 @@ export default function Contrasenas() {
             <Box key={i.id} sx={{ py: 1.25, borderBottom: `1px solid ${PALETA.borde}` }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
                 <Typography sx={{ fontSize: 12, color: PALETA.textoTenue }}>{c.ingresos.length > 1 ? `Forma de ingreso ${n + 1}` : 'Ingreso'}</Typography>
-                <Chip size="small" label={i.tipo} sx={{ height: 20, fontSize: 11.5, bgcolor: PALETA.guindaSuave, color: PALETA.guinda, fontWeight: 600 }} />
+                <Chip size="small" label={i.tipo} sx={{ height: 20, fontSize: 12, bgcolor: PALETA.guindaSuave, color: PALETA.guinda, fontWeight: 600 }} />
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 32 }}>
                 <Typography sx={{ width: 92, flexShrink: 0, fontSize: 13, color: PALETA.textoTenue }}>{i.tipo === 'Correo' ? 'Correo' : i.tipo === 'DNI' ? 'N.º de DNI' : 'Usuario'}</Typography>
-                <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontSize: 15, fontWeight: 500 }}>{i.usuario || '—'}</Typography>
+                <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontSize: 16, fontWeight: 400 }}>{i.usuario || '—'}</Typography>
                 {i.usuario && <Tooltip title="Copiar"><IconButton onClick={() => void copiar(i.usuario, i.tipo)}><ContentCopyIcon fontSize="small" /></IconButton></Tooltip>}
               </Box>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 32 }}>
                 <Typography sx={{ width: 92, flexShrink: 0, fontSize: 13, color: PALETA.textoTenue }}>Contraseña</Typography>
-                <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontFamily: visible[k] ? 'ui-monospace, monospace' : 'inherit', fontSize: 15, letterSpacing: visible[k] ? 0.5 : 2, color: i.tiene_clave ? 'inherit' : PALETA.textoTenue }}>
-                  {!i.tiene_clave ? (admin ? 'sin contraseña: pulse Editar' : 'sin contraseña') : visible[k] ?? '••••••••••'}
+                <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontFamily: visible[k] ? 'ui-monospace, monospace' : 'inherit', fontSize: 16, letterSpacing: visible[k] ? 0.5 : 2, color: i.tiene_clave ? 'inherit' : PALETA.textoTenue }}>
+                  {!i.tiene_clave ? (equipo ? 'sin contraseña: pulse Editar' : 'sin contraseña') : visible[k] ?? '••••••••••'}
                 </Typography>
                 {i.tiene_clave && (
                   <>
@@ -318,7 +321,7 @@ export default function Contrasenas() {
             <Typography sx={{ whiteSpace: 'pre-line', fontSize: 14 }}>{c.notas}</Typography>
           </Campo>
         )}
-        <Box sx={{ py: 1.25, color: PALETA.textoTenue, fontSize: 12.5 }}>
+        <Box sx={{ py: 1.25, color: PALETA.textoTenue, fontSize: 13 }}>
           Modificada {fecha(c.actualizado_en)}{c.actualizado_por ? ` por ${c.actualizado_por}` : ''} · Último uso: {fecha(c.ultimo_uso)}
         </Box>
       </Box>
@@ -328,19 +331,19 @@ export default function Contrasenas() {
           <Button size="small" onClick={() => navegar('/mesas-de-partes')}>Instalarla</Button>
         </Alert>
       )}
-      {admin && (
+      {equipo && (
         <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap' }}>
           <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => setEdicion(aEdicion(c))}>Editar</Button>
-          <Button variant="outlined" color="error" startIcon={<DeleteOutlineIcon />} onClick={() => void borrar(c)}>Eliminar</Button>
-          <Button onClick={() => void verAccesos(c)}>Quién la usó</Button>
+          {admin && <Button variant="outlined" color="error" startIcon={<DeleteOutlineIcon />} onClick={() => void borrar(c)}>Eliminar</Button>}
+          {admin && <Button onClick={() => void verAccesos(c)}>Quién la usó</Button>}
         </Box>
       )}
       {accesos && (
         <Box sx={{ mt: 2 }}>
           <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 0.5 }}>Quién la vio, copió o autocompletó</Typography>
           {accesos.length ? accesos.map((a) => (
-            <Typography key={`${a.en}-${a.quien}`} sx={{ fontSize: 13.5 }}>{fecha(a.en)} · {a.quien} · {a.accion}</Typography>
-          )) : <Typography sx={{ fontSize: 13.5, color: PALETA.textoTenue }}>Nadie todavía.</Typography>}
+            <Typography key={`${a.en}-${a.quien}`} sx={{ fontSize: 14 }}>{fecha(a.en)} · {a.quien} · {a.accion}</Typography>
+          )) : <Typography sx={{ fontSize: 14, color: PALETA.textoTenue }}>Nadie todavía.</Typography>}
         </Box>
       )}
     </Box>
@@ -351,9 +354,9 @@ export default function Contrasenas() {
     </Box>
   )
 
-  const acciones = admin ? (
+  const acciones = equipo ? (
     <Box sx={{ display: 'flex', gap: 1 }}>
-      <Button color="inherit" startIcon={<UploadFileOutlinedIcon />} onClick={() => setImportar(true)}>{celular ? '' : 'Importar'}</Button>
+      {admin && <Button color="inherit" startIcon={<UploadFileOutlinedIcon />} onClick={() => setImportar(true)}>{celular ? '' : 'Importar'}</Button>}
       <Button color="inherit" startIcon={<AddIcon />} onClick={() => setEdicion({ ...VACIA })}>{celular ? '' : 'Agregar'}</Button>
     </Box>
   ) : undefined
@@ -366,20 +369,31 @@ export default function Contrasenas() {
         </Alert>
       )}
       {observadas.length > 0 && (
-        <Alert severity="info" sx={{ m: 1.5, mb: 0 }}>
+        <Alert severity="info" sx={{ m: 1.5, mb: 0, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}>
           La extensión vio {observadas.length === 1 ? 'un ingreso' : `${observadas.length} ingresos`} con una clave nueva o distinta:
-          {observadas.map((o) => (
-            <Box key={o.id} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 0.5 }}>
-              <Typography variant="body2"><b>{o.host}</b> · {o.usuario || 'sin usuario'} · {o.visto_por}, {new Date(o.en).toLocaleString('es-PE')}</Typography>
-              {admin && <Button size="small" variant="contained" onClick={() => void resolverObservada(o.id, 'aceptar')}>Guardar la clave</Button>}
-              {admin && <Button size="small" onClick={() => void resolverObservada(o.id, 'descartar')}>Descartar</Button>}
-            </Box>
-          ))}
+          {/* Una rejilla (Edison 2026-11-14, «alinear botones»): el texto, de largo variable, se recorta con elipsis y
+              los dos botones quedan en su columna a la derecha en todas las filas. En el celular, el texto arriba y los
+              botones debajo, a la derecha. */}
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr auto auto', sm: 'minmax(0, 1fr) auto auto' }, columnGap: 1, rowGap: { xs: 0.25, sm: 0.5 }, alignItems: 'center', mt: 0.5 }}>
+            {observadas.map((o) => {
+              const texto = `${o.host} · ${o.usuario || 'sin usuario'} · ${o.visto_por}, ${new Date(o.en).toLocaleString('es-PE')}`
+              return (
+                <Fragment key={o.id}>
+                  <Typography variant="body2" title={texto}
+                    sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', gridColumn: { xs: equipo ? '1 / -1' : 'auto', sm: equipo ? 'auto' : '1 / -1' } }}>
+                    <b>{o.host}</b> · {o.usuario || 'sin usuario'} · {o.visto_por}, {new Date(o.en).toLocaleString('es-PE')}
+                  </Typography>
+                  {equipo && <Button size="small" variant="contained" sx={{ gridColumn: { xs: 2, sm: 'auto' }, whiteSpace: 'nowrap' }} onClick={() => void resolverObservada(o.id, 'aceptar')}>Guardar la clave</Button>}
+                  {equipo && <Button size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => void resolverObservada(o.id, 'descartar')}>Descartar</Button>}
+                </Fragment>
+              )
+            })}
+          </Box>
         </Alert>
       )}
       <Box sx={{ flex: '1 1 0', minHeight: 0, display: 'flex', bgcolor: PALETA.fondo, height: { xs: 'auto', md: '100%' } }}>
         {(!celular || !c) && <Box sx={{ width: { xs: '100%', md: 380 }, flexShrink: 0, minHeight: 0 }}>{panelLista}</Box>}
-        {(!celular || c) && <Box sx={{ flex: 1, minWidth: 0, overflowY: 'auto', display: 'flex' }}>{ficha}</Box>}
+        {(!celular || c) && <Desplazable sx={{ flex: 1, minWidth: 0 }} sxContenido={{ display: 'flex', minHeight: '100%' }}>{ficha}</Desplazable>}
       </Box>
       {edicion && <DialogoCuenta inicial={edicion} categorias={categorias} alCerrar={() => setEdicion(null)} alGuardar={(id) => { setEdicion(null); cargar(); if (id) setSel(id); decir('Cuenta guardada.') }} />}
       <DialogoImportar abierto={importar} alCerrar={() => setImportar(false)} alTerminar={(t) => { setImportar(false); cargar(); decir(t) }} />
@@ -483,7 +497,7 @@ function DialogoCuenta({ inicial, categorias, alCerrar, alGuardar }: { inicial: 
         <TextField size="small" label="Sitio (dirección de ingreso)" placeholder="https://…" value={e.url} onChange={(ev) => setE({ ...e, url: ev.target.value })} />
         <TextField size="small" label="Nombre" placeholder="Ministerio de Educación (MINEDU) · Mesa de partes en línea" value={e.nombre} onChange={(ev) => setE({ ...e, nombre: ev.target.value })} />
         <Typography sx={{ fontSize: 13, color: PALETA.textoTenue, mt: 0.5 }}>
-          Formas de ingreso: si el sitio deja entrar con DNI y también con correo, agréguelas aquí, cada una con su contraseña.
+          Si el sitio admite varias formas de ingreso (DNI, correo), agregue cada una con su clave.
         </Typography>
         {e.ingresos.map((i, n) => (
           <FilaIngreso
@@ -502,9 +516,9 @@ function DialogoCuenta({ inicial, categorias, alCerrar, alGuardar }: { inicial: 
             Otra forma de ingreso
           </Button>
           <Box sx={{ flex: 1 }} />
-          <Typography sx={{ fontSize: 12.5, color: PALETA.textoTenue, whiteSpace: 'nowrap' }}>Generar: {largo} caracteres</Typography>
+          <Typography sx={{ fontSize: 13, color: PALETA.textoTenue, whiteSpace: 'nowrap' }}>Generar: {largo} caracteres</Typography>
           <Slider size="small" min={10} max={32} value={largo} onChange={(_, v) => setLargo(v as number)} sx={{ width: 110 }} />
-          <FormControlLabel control={<Switch size="small" checked={simbolos} onChange={(ev) => setSimbolos(ev.target.checked)} />} label={<Typography sx={{ fontSize: 12.5 }}>Símbolos</Typography>} />
+          <FormControlLabel control={<Switch size="small" checked={simbolos} onChange={(ev) => setSimbolos(ev.target.checked)} />} label={<Typography sx={{ fontSize: 13 }}>Símbolos</Typography>} />
         </Box>
         <Autocomplete
           freeSolo
@@ -556,10 +570,8 @@ function DialogoImportar({ abierto, alCerrar, alTerminar }: { abierto: boolean; 
     <Dialog open={abierto} onClose={alCerrar} maxWidth="sm" fullWidth>
       <DialogTitle>Importar contraseñas</DialogTitle>
       <DialogContent>
-        <Typography variant="body2" sx={{ mb: 1.5 }}>
-          Acepta el archivo CSV que exportan <b>Google Contraseñas</b> (passwords.google.com → Configuración → Exportar),
-          <b> KeePassXC</b> (Base de datos → Exportar → Archivo CSV), Bitwarden o Firefox. Una cuenta con el mismo sitio
-          y usuario se actualiza; las demás se agregan.
+        <Typography variant="body2" sx={{ mb: 1.5 }} title="Google: passwords.google.com → Configuración → Exportar. KeePassXC: Base de datos → Exportar → Archivo CSV. Una cuenta con el mismo sitio y usuario se actualiza; las demás se agregan.">
+          Acepta el CSV de <b>Google Contraseñas</b>, <b>KeePassXC</b>, Bitwarden o Firefox.
         </Typography>
         <Button component="label" variant="outlined" startIcon={<UploadFileOutlinedIcon />}>
           {archivo ? archivo.name : 'Elegir archivo CSV'}

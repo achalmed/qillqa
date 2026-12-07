@@ -11,10 +11,25 @@ cambio que provoca el aviso, para que nunca haya aviso sin hecho ni hecho
 sin aviso.
 """
 
+import logging
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modelos import Notificacion
+
+registro = logging.getLogger("qillqa.notificaciones")
+# Lo que ya se anotó como aviso (2026-11-12, auditoría de integraciones, pendiente 13): el aviso en vivo y el push nunca
+# impiden crear el aviso, pero su fallo ya no se traga en silencio. La primera vez de cada clase va como aviso en el
+# registro; las siguientes, en depuración (un push sin configurar no llena el registro).
+_ANOTADOS: set[str] = set()
+
+
+def anotar_fallo(clase: str, usuario_id: int | None) -> None:
+    """Anota el fallo de la excepción en curso (llamar dentro de un `except`)."""
+    nivel = logging.DEBUG if clase in _ANOTADOS else logging.WARNING
+    _ANOTADOS.add(clase)
+    registro.log(nivel, "No salió el aviso %s a la cuenta %s (el de la campana sí quedó).", clase, usuario_id, exc_info=True)
 
 
 def crear(
@@ -44,7 +59,7 @@ def crear(
 
         difusor.publicar({usuario_id}, {"tipo": "aviso", "texto": texto[:200], "clase": tipo, "destino": destino[:80]})
     except Exception:  # noqa: BLE001  nunca por un aviso en vivo
-        pass
+        anotar_fallo("en vivo", usuario_id)
     # Aviso push al celular (2026-10-13, servicios/push.py) si la persona no tiene Qillqa a la vista.
     # Los del chat (directo, mención) los manda el chat (`chat.avisar`), con su acuse y su etiqueta.
     if tipo not in ("chat", "mencion"):
@@ -55,7 +70,7 @@ def crear(
                 push.programar({usuario_id}, push.carga("Qillqa", texto, push.ruta_aviso(documento_id, proyecto_id, destino),
                                                         f"aviso-{destino or tipo or 'qillqa'}"[:60], clase="aviso"), retraso=1.0)
         except Exception:  # noqa: BLE001  nunca por un aviso push
-            pass
+            anotar_fallo("push", usuario_id)
     return n
 
 

@@ -35,6 +35,18 @@ export interface PersonaDir {
   notas: string
   institucion_nombre?: string
   institucion_siglas?: string
+  /** La organización y el cargo en ella (2026-10-27): un dirigente sin cargo en la institución se dirige por ella. */
+  organizacion?: string
+  organizacion_siglas?: string
+  organizacion_cargo?: string
+}
+
+/** El cargo con que se dirige un documento a la persona: SOLO el cargo (2026-10-31, Edison: «lo pone junto con el nombre
+ *  de la organización y no debería ser así»): el de la institución; sin él, el de la organización. La entidad va aparte,
+ *  en «Institución o entidad del destinatario», y si tiene las dos el formulario pregunta cuál (Qillqasqa,
+ *  `viasDestinatario.ts`). Antes (2026-10-27) se le pegaba «del Sindicato…». */
+export function cargoParaDocumento(p: Pick<PersonaDir, 'cargo' | 'organizacion_cargo'>): string {
+  return (p.cargo ?? '').trim() || (p.organizacion_cargo ?? '').trim()
 }
 
 export interface InstitucionDir {
@@ -96,7 +108,7 @@ export async function buscarExacto(nombre: string): Promise<Eleccion | null> {
       `/api/directorio/sugerencias?q=${encodeURIComponent(nombre.trim())}`,
     )
     const p = r.personas.find((x) => nombreClave(x.nombre) === clave)
-    if (p) return { nombre: p.nombre, cargo: p.cargo, tratamiento: p.tratamiento, ref: { tipo: 'persona', datos: p } }
+    if (p) return { nombre: p.nombre, cargo: cargoParaDocumento(p), tratamiento: p.tratamiento, ref: { tipo: 'persona', datos: p } }
     const i = r.instituciones.find((x) => nombreClave(x.nombre) === clave)
     if (i) return { nombre: i.nombre, cargo: '', tratamiento: 'Señores:', ref: { tipo: 'institucion', datos: i } }
   } catch {
@@ -134,6 +146,7 @@ export default function AutocompletadoDirectorio({
   alSalir,
   alPegar,
   sx,
+  solo,
 }: {
   etiqueta: React.ReactNode
   valor: string
@@ -144,6 +157,9 @@ export default function AutocompletadoDirectorio({
   /** Texto pegado de varias líneas (un bloque de destinatario): true si lo repartió. */
   alPegar?: (texto: string) => boolean
   sx?: object
+  /** Solo personas o solo instituciones (2026-11-12: la institución del destinatario, la de un documento externo, las de
+   *  una foto de la Semana). Sin él, las dos. */
+  solo?: 'personas' | 'instituciones'
 }) {
   const [opciones, setOpciones] = useState<Opcion[]>([])
   const [cargando, setCargando] = useState(false)
@@ -162,8 +178,8 @@ export default function AutocompletadoDirectorio({
           `/api/directorio/sugerencias?q=${encodeURIComponent(q)}`,
         )
         setOpciones([
-          ...r.personas.map((p): Opcion => ({ grupo: 'Personas', p })),
-          ...r.instituciones.map((i): Opcion => ({ grupo: 'Instituciones', i })),
+          ...(solo === 'instituciones' ? [] : r.personas.map((p): Opcion => ({ grupo: 'Personas', p }))),
+          ...(solo === 'personas' ? [] : r.instituciones.map((i): Opcion => ({ grupo: 'Instituciones', i }))),
         ])
       } catch {
         setOpciones([])
@@ -179,7 +195,7 @@ export default function AutocompletadoDirectorio({
       size="small"
       sx={sx}
       options={opciones}
-      groupBy={(o) => o.grupo}
+      groupBy={solo ? undefined : (o) => o.grupo}
       // El backend ya filtró (por nombre, cargo o siglas): no re-filtrar aquí.
       filterOptions={(x) => x}
       getOptionLabel={(o) =>
@@ -199,7 +215,7 @@ export default function AutocompletadoDirectorio({
         if (o.grupo === 'Personas') {
           alElegir({
             nombre: o.p.nombre,
-            cargo: o.p.cargo,
+            cargo: cargoParaDocumento(o.p),
             tratamiento: o.p.tratamiento,
             ref: { tipo: 'persona', datos: o.p },
           })
@@ -228,10 +244,8 @@ export default function AutocompletadoDirectorio({
               <Box>
                 <Box sx={{ fontWeight: 600, fontSize: 13 }}>{o.p.nombre}</Box>
                 <Box sx={{ fontSize: 12, color: 'text.secondary' }}>
-                  {o.p.cargo}
-                  {o.p.institucion_nombre
-                    ? ` — ${o.p.institucion_siglas || o.p.institucion_nombre}`
-                    : ''}
+                  {[cargoParaDocumento(o.p), o.p.institucion_siglas || o.p.institucion_nombre, o.p.organizacion_siglas || o.p.organizacion]
+                    .filter(Boolean).join(' — ')}
                 </Box>
               </Box>
             ) : (
@@ -450,8 +464,7 @@ export function DialogoAgregarDirectorio({
       <DialogContent dividers>
         {editar && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Los cambios valen para los PRÓXIMOS documentos; los ya enviados
-            conservan el dato con el que se hicieron.
+            Los cambios valen para los próximos documentos; los ya enviados conservan su dato.
           </Typography>
         )}
         <ToggleButtonGroup

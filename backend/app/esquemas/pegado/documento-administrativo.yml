@@ -8,6 +8,13 @@ titulo: Documento administrativo
 modulo: documentos
 # 2026-10-12: el prompt autosuficiente (se pega en cualquier IA; el equipo no usa skills); el skill sigue siendo el método completo.
 prompt: "prompts/06 legislativo/prompt_17_documento_administrativo.md"
+# 2026-10-26: el mismo bloque, devuelto corregido por la revisión con IA («Enviar a revisión → Con IA»); sus
+# `observaciones` empiezan por la clave del campo («asunto: …») y Qillqa las ancla a ese campo.
+variantes:
+  revision: "prompts/06 legislativo/prompt_20_revision_documento_administrativo.md"
+  # 2026-11-16: la respuesta a un documento recibido (Mesa de partes → «Responder»): el mismo bloque, con el destinatario y la
+  # referencia del borrador que ya creó Punku; lo que el despacho no decidió llega «[por decidir: …]» y en `observaciones`.
+  respuesta: "prompts/06 legislativo/prompt_35_respuesta_a_documento_recibido.md"
 campos:
   tipo_documental:
     etiqueta: Tipo
@@ -77,7 +84,7 @@ campos:
     tipo: texto_largo
     obligatorio: true
     destino: cuerpo
-    ayuda: párrafos separados por una línea en blanco; listas con «-» o «1.»; el oficio abre con «Es grato dirigirme…» y cierra con «Sin otro particular…»; sin «De mi consideración:», «Atentamente,» ni firma (los pone la clase)
+    ayuda: "párrafos separados por una línea en blanco; listas con «-» o «1.»; un cuadro, en tabla Markdown («Tabla: título», las filas «| a | b |» con su línea «|---|» y «Fuente: …»; 2026-11-13); una fotografía, «![título](fuente)» sola en su párrafo (queda el aviso para insertarla); «Anexo: título» tras el cierre abre un anexo compuesto («ANEXO N» tras la firma) con lo que le sigue; el oficio abre con «Es grato dirigirme…» y cierra con «Sin otro particular…»; sin «De mi consideración:», «Atentamente,» ni firma (los pone la clase)"
   anexo:
     etiqueta: Adjuntos (línea «Adj.»)
     tipo: lista

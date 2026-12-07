@@ -21,6 +21,7 @@ Claves de cada esquema:
 | `campos.<clave>.tipo` | `texto`, `texto_largo`, `fecha`, `hora`, `fecha_hora`, `opcion`, `entero`, `importe` (monto en soles: «S/ 2,345.60», «40», 12.5), `booleano`, `lista`, `bloque`, `lista_bloques` |
 | `campos.<clave>.valores` | vocabulario de una `opcion` (los valores reales de Qillqa); `sinonimos` admite lo que suele escribir un modelo |
 | `campos.<clave>.obligatorio` | si falta, es un error (no se aplica nada) |
+| `incompletos` | `omitir`: un `bloque` o una fila de `lista_bloques` OPCIONAL que llega a medias (una agenda sin `inicio`) se deja de lado con un aviso; por omisión, `error`. Un bloque con todas sus claves en `null` es siempre un bloque ausente (2026-11-09) |
 | `campos.<clave>.destino` | el campo del formulario del módulo; `null` = informativo (se muestra; con `anexar_a` va al campo indicado como línea «Etiqueta: valor») |
 | `campos.<clave>.forma` | `cita`: cada línea queda con solo la denominación y el número del documento; la fecha, «y anexos» y las páginas se quitan con un aviso (`referencias.cita_documento`; Edison, 2026-10-18) |
 | `campos.<clave>.cruza` | comprobación cruzada: `persona`, `institucion`, `equipo`, `documento`, `entrada`, `evento` |

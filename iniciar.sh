@@ -42,6 +42,11 @@ exec 9>"$DIR/.iniciar.lock"
 if ! flock -w 900 9; then
   echo "[aviso] Otro arranque lleva 15 minutos en curso; se continua igual."
 fi
+# Cada arranque guarda el registro anterior como <nombre>.log.1 (2026-10-25): antes se truncaba, y un
+# reinicio (del vigilante o de una persona) borraba la causa de la caída justo cuando hacía falta leerla.
+for _registro in api colab web web-build; do
+  if [[ -s "$DIR/logs/$_registro.log" ]]; then mv -f "$DIR/logs/$_registro.log" "$DIR/logs/$_registro.log.1"; fi
+done
 
 # --- Node y npm en arranques NO interactivos -------------------------
 # node/npm los instala nvm en ~/.nvm, y nvm solo entra al PATH desde
@@ -75,6 +80,42 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
+# --- La interfaz se compila AL MISMO TIEMPO que arrancan la base y la API (2026-11-10) ---------------
+# Antes iba en serie y al final: se apagaba la web, se compilaba (tsc 86 s + vite 46 s) y se volvía a servir; cada
+# publicación dejaba al despacho unos 2,5 minutos sin web y, si la compilación fallaba, sin ninguna (2026-10-29). Ahora:
+#  - se compila en segundo plano desde aquí, mientras sigue sirviendo la web anterior: el build no vacía dist/ y escribe el
+#    index.html y el service worker al final (vite.publicacion.ts), y `vite preview` lee los archivos en cada petición, así
+#    que lo nuevo se sirve en cuanto termina, sin reiniciar el servidor de la web;
+#  - si la interfaz no cambió desde la última compilación (su huella: frontend/, los módulos enlazados @qillqa/* y las
+#    variables VITE_*), no se compila (QILLQA_COMPILAR=1 obliga);
+#  - si la compilación falla, la web anterior sigue en pie y el arranque termina con error.
+# tsc es incremental (frontend/tsconfig.json: su caché en node_modules/.cache): de 86 s a unos 10 s cuando ya pasó una vez.
+huella_web() {
+  # Ruta, tamaño y fecha de cada archivo que entra en la compilación, y las variables que Vite incrusta. Por fecha y no por
+  # contenido: es instantánea, y un archivo tocado sin cambios solo cuesta una compilación de más.
+  {
+    env | grep -E '^VITE_' | sort || true
+    ( cd "$DIR/frontend" && find src index.html vite.config.ts vite.*.ts package.json package-lock.json tsconfig.json \
+        -type f -printf '%p %s %T@\n' 2>/dev/null || true )
+    for _enlazado in "$DIR"/frontend/node_modules/@qillqa/*; do
+      [[ -e "$_enlazado" ]] || continue
+      find "$(readlink -f "$_enlazado")" \( -name node_modules -o -name dist -o -name .git \) -prune -o -type f -printf '%p %s %T@\n' 2>/dev/null || true
+    done
+  } | LC_ALL=C sort | sha256sum | cut -c1-64
+}
+HUELLA_WEB=""
+WEB_COMPILA=""
+if [[ "${QILLQA_DEV:-}" != "1" && -d frontend/node_modules ]]; then
+  HUELLA_WEB="$(huella_web)"
+  if [[ "${QILLQA_COMPILAR:-}" != "1" && -f frontend/dist/index.html && "$(cat frontend/dist/.huella-web 2>/dev/null || true)" == "$HUELLA_WEB" ]]; then
+    echo "== La interfaz no cambió desde su última compilación: se sigue sirviendo la misma (QILLQA_COMPILAR=1 la recompila) =="
+  else
+    echo "== Compilando la interfaz en paralelo (logs/web-build.log); la web anterior sigue sirviendo =="
+    ( cd frontend && npm run build > "$DIR/logs/web-build.log" 2>&1 ) 9>&- &
+    WEB_COMPILA=$!
+  fi
+fi
+
 # --- La configuracion (clave de la BD, etc.) ya está cargada por entorno.sh (QILLQA_ENV) -------------
 
 echo "== 1/3  Base de datos (PostgreSQL en Docker) =="
@@ -99,10 +140,30 @@ if [[ -d backend/.venv ]] && ! backend/.venv/bin/uvicorn --version >/dev/null 2>
   echo "   el entorno Python quedó roto (ruta del proyecto cambiada): regenerando..."
   rm -rf backend/.venv
 fi
+# Los módulos de la plataforma que la API importa (`from minka`, `from punku`, …) viven en
+# repositorios hermanos y van instalados EN EDITABLE: así un cambio en su repo entra sin
+# reinstalar nada. Antes esta rama solo instalaba requirements.txt, de modo que un entorno
+# regenerado arrancaba sin un solo módulo y la API moría en el primer import (2026-12-07).
+MODULOS_PLATAFORMA=(tiqsi raphi ruray awana kuyuy minka punku qhawana qillqasqa rikchay
+                    rimay tullpu wayra yachay yupay)
+
 if [[ ! -d backend/.venv ]]; then
   echo "   (primera vez) instalando dependencias de la API..."
-  python3 -m venv backend/.venv
-  backend/.venv/bin/pip install --quiet -r backend/requirements.txt
+  # /usr/bin/python3 y no `python3`: un venv graba la ruta ABSOLUTA del intérprete con que
+  # se creó, así que el `python3` del PATH ataba el entorno a lo que hubiera delante. Con la
+  # distribución Anaconda delante quedó anclado a su python3.13 y hubo que rehacerlo al
+  # retirarla (2026-12-07). La normativa 5.6 manda el Python del sistema.
+  /usr/bin/python3 -m venv backend/.venv
+  _editables=()
+  for _m in "${MODULOS_PLATAFORMA[@]}"; do
+    [[ -d "$DIR/../$_m" ]] || { echo "   [error] falta el repositorio del módulo: $_m" >&2; exit 1; }
+    _editables+=(-e "$DIR/../$_m")
+  done
+  backend/.venv/bin/pip install --quiet -r backend/requirements.txt "${_editables[@]}"
+  # Aquí NO entra requirements-dev.txt: producción no necesita pytest. Así que tras una regeneración las pruebas no
+  # corren hasta reinstalarlo (`backend/.venv/bin/pip install -r backend/requirements-dev.txt`); la receta completa
+  # para desarrollar está en backend/README.md. Pasó el 2026-12-07: renombrar un .venv ya construido dispara esta
+  # rama, porque los lanzadores (bin/uvicorn) llevan la ruta absoluta del venv con que se crearon en su shebang.
 fi
 export DATABASE_URL="postgresql+asyncpg://${POSTGRES_USER:-qillqa}:${POSTGRES_PASSWORD}@127.0.0.1:5432/${POSTGRES_DB:-qillqa}"
 export MDD_RUTA="$MDD"
@@ -120,7 +181,15 @@ export ESTUDIO_OTRAS_PAGINAS="${ESTUDIO_OTRAS_PAGINAS:-foto.html=/api/fotos/,med
 ESTUDIO_PUERTO="${ESTUDIO_PUERTO:-8099}"
 # Apagar una API anterior si sigue viva (por su puerto, sin auto-matarse).
 API_PID="$(ss -ltnp 2>/dev/null | grep ':8000' | grep -oP 'pid=\K[0-9]+' | head -1 || true)"
-[[ -n "${API_PID:-}" ]] && kill "$API_PID" 2>/dev/null && sleep 2 || true
+# Si `ss` no muestra procesos (pasa en algunos entornos), por el proceso exacto: el uvicorn de esta API en el 8000
+# (2026-10-24: la API trabada siguió viva, la nueva se quedó esperando en sus migraciones y el enlace no volvió).
+[[ -z "${API_PID:-}" ]] && API_PID="$(pgrep -f "[u]vicorn app.main:app --host 127.0.0.1 --port 8000" | head -1 || true)"
+if [[ -n "${API_PID:-}" ]]; then
+  kill "$API_PID" 2>/dev/null || true
+  # Una API trabada no termina con la señal normal (espera a sus peticiones): se espera y, si sigue, se fuerza.
+  for _ in $(seq 1 15); do kill -0 "$API_PID" 2>/dev/null || break; sleep 1; done
+  kill -0 "$API_PID" 2>/dev/null && kill -9 "$API_PID" 2>/dev/null || true
+fi
 # OJO con el «9>&-» de los tres lanzamientos en segundo plano: cierra el
 # descriptor del candado (exec 9> de arriba) en el hijo. Sin eso, uvicorn y
 # vite HEREDAN el fd y el flock sigue tomado mientras la API viva, aunque
@@ -152,6 +221,13 @@ fi
 # escriben por turnos (con candado): la API y la web no dependen de él.
 COLAB_PID="$(ss -ltnp 2>/dev/null | grep ':8001 ' | grep -oP 'pid=\K[0-9]+' | head -1 || true)"
 [[ -n "${COLAB_PID:-}" ]] && kill "$COLAB_PID" 2>/dev/null && sleep 1 || true
+# Sus dependencias (@hocuspocus/server…) son las de Qillqasqa, no las de frontend/: sin ellas el servidor no sube y el
+# vigilante lo vio como caída (2026-10-26, Qillqasqa sin node_modules). Se instalan del package-lock si faltan.
+if [[ ! -d "${QILLQASQA_DIR:-$DIR/../qillqasqa}/node_modules/@hocuspocus/server" ]]; then
+  echo "   instalando las dependencias de la edición simultánea (Qillqasqa)..."
+  ( cd "${QILLQASQA_DIR:-$DIR/../qillqasqa}" && npm ci --no-audit --no-fund ) 9>&- \
+    || echo "   [aviso] no se pudieron instalar; la edición simultánea no subirá (las partes irán por turnos)." >&2
+fi
 # Sin subshell ni cd: node resuelve node_modules desde la carpeta del archivo,
 # y un «( … & )» se queda de padre del servidor reteniendo la salida.
 # El servidor vive en Qillqasqa desde el 2026-10-22 (web/colab/), junto a la carpeta de Qillqa o en QILLQASQA_DIR.
@@ -165,31 +241,50 @@ fi
 [[ -n "${IDENTIDAD_PERFIL:-}" && -f "${IDENTIDAD_PERFIL:-}" ]] \
   || echo "   [aviso] Prensa sin editores: defina IDENTIDAD_PERFIL (perfil.json de identidad) en .env" >&2
 WEB_PID="$(ss -ltnp 2>/dev/null | grep ':5173' | grep -oP 'pid=\K[0-9]+' | head -1 || true)"
-[[ -n "${WEB_PID:-}" ]] && kill "$WEB_PID" 2>/dev/null && sleep 1 || true
 # Se sirve el BUILD, no el servidor de desarrollo. Dos razones, las dos del
 # despacho y no de comodidad: (1) el modo sin conexión necesita un service
 # worker, que no convive con la recarga en caliente; (2) esa misma recarga en
 # caliente refrescaba las pestañas de las secretarias en mitad de un documento.
 # Con QILLQA_DEV=1 se levanta el servidor de desarrollo (para programar).
 if [[ "${QILLQA_DEV:-}" == "1" ]]; then
+  [[ -n "${WEB_PID:-}" ]] && kill "$WEB_PID" 2>/dev/null && sleep 1 || true
   echo "   (modo desarrollo: recarga en caliente, SIN modo sin conexión)"
   ( cd frontend && VITE_API_PROXY="http://127.0.0.1:8000" nohup npm run dev -- --host \
     > "$DIR/logs/web.log" 2>&1 9>&- & ) 9>&-
+  sleep 3
 else
-  echo "   compilando la interfaz..."
-  ( cd frontend && npm run build > "$DIR/logs/web-build.log" 2>&1 ) || {
-    echo "[error] No se pudo compilar la interfaz. Revise logs/web-build.log"
-    exit 1
-  }
-  ( cd frontend && VITE_API_PROXY="http://127.0.0.1:8000" nohup npm run preview -- --host \
-    > "$DIR/logs/web.log" 2>&1 9>&- & ) 9>&-
+  if [[ -n "$WEB_COMPILA" ]]; then
+    echo "   esperando la compilación de la interfaz..."
+    if wait "$WEB_COMPILA"; then
+      printf '%s\n' "$HUELLA_WEB" > frontend/dist/.huella-web
+    else
+      echo "[error] No se pudo compilar la interfaz. Revise logs/web-build.log"
+      [[ -n "${WEB_PID:-}" ]] && echo "        La web sigue sirviendo la versión anterior; la API ya es la nueva."
+      exit 1
+    fi
+  fi
+  # El servidor de la web se reinicia solo si no está, si es el de desarrollo o si su configuración cambió desde que
+  # arrancó (vite.config.ts, vite.*.ts, package.json): para servir lo recién compilado no hace falta.
+  WEB_REINICIAR=1
+  if [[ -n "${WEB_PID:-}" ]] && tr '\0' ' ' < "/proc/$WEB_PID/cmdline" 2>/dev/null | grep -q 'vite.* preview'; then
+    _inicio_web="$(stat -c %Y "/proc/$WEB_PID" 2>/dev/null || echo 0)"
+    _config_web="$(stat -c %Y frontend/vite.config.ts frontend/vite.*.ts frontend/package.json 2>/dev/null | sort -n | tail -1)"
+    (( ${_config_web:-0} <= _inicio_web )) && WEB_REINICIAR=""
+  fi
+  if [[ -n "$WEB_REINICIAR" ]]; then
+    [[ -n "${WEB_PID:-}" ]] && kill "$WEB_PID" 2>/dev/null && sleep 1 || true
+    ( cd frontend && VITE_API_PROXY="http://127.0.0.1:8000" nohup npm run preview -- --host \
+      > "$DIR/logs/web.log" 2>&1 9>&- & ) 9>&-
+    sleep 3
+  else
+    echo "   la web sigue en marcha y ya sirve lo nuevo (sin reiniciarla)"
+  fi
 fi
-sleep 3
 
 IP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(192|10|172\.(1[6-9]|2[0-9]|3[01]))\.' | grep -v '^172.1[78]\.' | head -1 || true)"
 echo ""
 echo "======================================================================"
-echo "  Qillqa EN MARCHA"
+echo "  Qillqa EN MARCHA (arranque en ${SECONDS} s)"
 echo "  En esta computadora:   http://localhost:5173"
 [[ -n "$IP" ]] && echo "  En la misma red local: http://$IP:5173"
 echo ""

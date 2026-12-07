@@ -28,11 +28,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import raiz_documentos
+from app.config import raiz_documentos, ve_generador_prompts
 from app.db import obtener_sesion
 from app.modelos import Usuario
 from app.seguridad import usuario_actual, usuario_con_clave_propia
-from app.servicios import cuentas, modulos
+from app.servicios import companera, cuentas, fondo, modulos
 from app.servicios import perfil as svc
 from app.servicios import presencia
 from app.api.archivos import enviar_archivo
@@ -82,6 +82,18 @@ def _invalido(e: svc.DatoInvalido) -> HTTPException:
 async def ver_mi_perfil(usuario: Usuario = Depends(usuario_con_clave_propia),
                         sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     return _mi_perfil(usuario, await _pide_bienvenida(sesion, usuario))
+
+
+@router.get("/cuenta/qinti")
+async def ver_mi_companera(usuario: Usuario = Depends(usuario_con_clave_propia), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """¿Administración dejó a Qinti, la compañera, para esta cuenta? (2026-11-24)"""
+    return {"activa": companera.activa_para(await modulos.ajuste_cacheado(sesion, companera.CLAVE), usuario.id)}
+
+
+@router.get("/cuenta/fondo")
+async def ver_mi_fondo(usuario: Usuario = Depends(usuario_con_clave_propia), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """El fondo de Qillqa para esta cuenta (2026-11-25; servicios/fondo.py)."""
+    return {"fondo": fondo.para(await modulos.ajuste_cacheado(sesion, fondo.CLAVE), ve_generador_prompts(usuario.nombre_usuario))}
 
 
 @router.put("/cuenta/perfil")

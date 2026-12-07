@@ -65,16 +65,35 @@ export function puedeElegirCarpeta(): boolean {
   return typeof (window as VentanaConPickers).showDirectoryPicker === 'function'
 }
 
+/** Lo que se espera a que la persona conteste el permiso de Chrome: sin respuesta, se sigue con «Guardar como…». */
+const ESPERA_PERMISO_MS = 30_000
+
 /** Permiso de escritura sobre la carpeta; la primera vez de cada sesión el
- *  navegador lo pide y hace falta un gesto del usuario. */
-async function conPermiso(dir: FileSystemDirectoryHandle): Promise<boolean> {
+ *  navegador lo pide y hace falta un gesto del usuario. Con tope (2026-11-23): un aviso de Chrome que nadie contesta
+ *  dejaba la descarga esperando sin fin. */
+export async function conPermiso(dir: FileSystemDirectoryHandle, esperaMs = ESPERA_PERMISO_MS): Promise<boolean> {
   const opts: FileSystemHandlePermissionDescriptor = { mode: 'readwrite' }
   try {
     if ((await dir.queryPermission?.(opts)) === 'granted') return true
-    return (await dir.requestPermission?.(opts)) === 'granted'
+    let plazo = 0
+    const vencido = new Promise<boolean>((resolver) => {
+      plazo = window.setTimeout(() => resolver(false), esperaMs)
+    })
+    const pedido = Promise.resolve(dir.requestPermission?.(opts)).then((p) => p === 'granted')
+    return await Promise.race([pedido, vencido]).finally(() => window.clearTimeout(plazo))
   } catch {
     return false
   }
+}
+
+/**
+ * Pide el permiso de la carpeta recordada ANTES de bajar el archivo (2026-11-23). Chrome solo lo pregunta durante el
+ * clic de la persona (unos segundos): con señal débil, la descarga tardaba más que eso, el permiso ya no se podía pedir
+ * y el archivo no llegaba a la carpeta. Pedido aquí, `guardarEn` lo encuentra concedido.
+ */
+export async function prepararCarpeta(): Promise<void> {
+  const dir = await carpetaGuardada()
+  if (dir) await conPermiso(dir)
 }
 
 /** La carpeta de descargas recordada (sin pedir permiso todavía). */

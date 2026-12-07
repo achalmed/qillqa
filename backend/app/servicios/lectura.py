@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 
@@ -127,7 +127,8 @@ _CLASES_DOC = (
     ("solicitud", r"solicitud"),
     ("invitacion", r"invitaci[oó]n"),
     ("citacion", r"citaci[oó]n"),
-    ("otro", r"memorando(?:\s+m[uú]ltiple)?|memor[aá]ndum|resoluci[oó]n(?:\s+\w+)?|acuerdo\s+de\s+concejo|esquela"),
+    ("memorando", r"memorando(?:\s+m[uú]ltiple)?|memor[aá]ndum"),
+    ("otro", r"resoluci[oó]n(?:\s+\w+)?|acuerdo\s+de\s+concejo|esquela"),
 )
 
 
@@ -153,7 +154,7 @@ def extraer_documento(texto: str) -> tuple[str, str]:
 
 
 def clase_de(texto: str, documento_clase: str = "") -> str:
-    """oficio | carta | solicitud | invitacion | citacion | informe | otro."""
+    """oficio | memorando | carta | solicitud | invitacion | citacion | informe | otro."""
     n = normalizar((texto or "")[:3000])
     if re.search(r"\b(citacion|cita a (la )?sesion|convoca a (la )?sesion)\b", n):
         return "citacion"
@@ -182,16 +183,44 @@ class Remitente:
     institucion_id: int | None = None
     cargo: str = ""
     motivo: str = ""
+    # Instituciones que el membrete nombra sin forma segura de elegir (homónimos de entidades distintas): se elige a mano.
+    candidatas: list[int] = field(default_factory=list)
 
 
 def _con_bordes(t: str) -> str:
     return f" {t} "
 
 
+_RE_SALUDO_DESTINO = re.compile(r"^\s*(se[ñn]or(a|es|as)?|se[ñn]or\s*\(a\)|a|para|destinatario)\s*[:.\-]?\s*$|^\s*(se[ñn]or(a|es|as)?|a|para)\s*[:]", re.IGNORECASE)
+
+
+_RE_FIN_DESTINO = re.compile(r"^\s*(presente|asunto|referencia|ref\.|de\s*:|de mi (especial )?consideraci)", re.IGNORECASE)
+
+
+def sin_destinatario(lineas: list[str]) -> list[str]:
+    """Las líneas sin el bloque del DESTINATARIO («Señor: / <nombre del titular> / Diputado de la República / Presente.-»), que
+    nombra a quien recibe y no a quien envía (2026-11-08, Edison: «¿cómo va a salir como remitente el diputado?») (pura)."""
+    salida, dentro = [], 0
+    for ln in lineas:
+        if dentro:
+            dentro -= 1
+            if _RE_FIN_DESTINO.match(ln):
+                dentro = 0
+                salida.append(ln)
+            continue
+        if _RE_SALUDO_DESTINO.match(ln):
+            dentro = 6   # el nombre, el cargo, la entidad y la dirección; corta antes en «Presente» o «Asunto»
+            continue
+        salida.append(ln)
+    return salida
+
+
+
 def cruzar_remitente(
     texto: str,
     instituciones: list[tuple[int, str, str]],
     personas: list[tuple[int, str, int | None, str]],
+    propias: str = "",
 ) -> Remitente:
     """Remitente del documento cruzado con el directorio. Se mira el MEMBRETE (primeras
     líneas) y la FIRMA (últimas): una persona del directorio cuyo nombre completo
@@ -199,8 +228,13 @@ def cruzar_remitente(
     de 4 letras o más) aparece en el membrete. Sin coincidencia, la línea del membrete
     que nombra una organización, como texto libre.
 
-    `instituciones`: (id, nombre, siglas); `personas`: (id, nombre, institucion_id, cargo)."""
-    lineas = [ln for ln in (texto or "").splitlines() if ln.strip()]
+    `instituciones`: (id, nombre, siglas); `personas`: (id, nombre, institucion_id, cargo). `propias`, las siglas de la entidad:
+    el despacho y su gente nunca son el remitente de lo que recibe (2026-11-08), ni lo es el destinatario del documento."""
+    lineas = sin_destinatario([ln for ln in (texto or "").splitlines() if ln.strip()])
+    n_propias = normalizar(propias)
+    excluidas = {x[0] for x in instituciones if n_propias and normalizar(x[2] or "") and _con_bordes(normalizar(x[2] or "")) in _con_bordes(n_propias)}
+    instituciones = [x for x in instituciones if x[0] not in excluidas]
+    personas = [x for x in personas if x[2] not in excluidas]
     cabeza = "\n".join(lineas[:25])
     firma = "\n".join(lineas[-25:])
     zona = _con_bordes(normalizar(cabeza + "\n" + firma))
@@ -214,34 +248,132 @@ def cruzar_remitente(
             continue  # «Juan Pérez» aparece en cualquier parte: hacen falta nombre y dos apellidos
         if _con_bordes(n) in zona and (mejor_p is None or len(n) > mejor_p[0]):
             mejor_p = (len(n), pid, nombre, inst_id, cargo)
-    mejor_i: tuple[int, int, str] | None = None
-    for iid, nombre, siglas in instituciones:
-        n = normalizar(nombre)
-        if len(n) >= 12 and len(n.split()) >= 2 and _con_bordes(n) in zona_cabeza:
-            if mejor_i is None or len(n) > mejor_i[0]:
-                mejor_i = (len(n), iid, nombre)
-    if mejor_i is None:
-        for iid, nombre, siglas in instituciones:
-            s = normalizar(siglas)
-            if len(s) >= 4 and " " not in s and _con_bordes(s) in zona_cabeza:
-                if mejor_i is None or len(s) > mejor_i[0]:
-                    mejor_i = (len(s), iid, nombre)
+    iid_cabeza, r.candidatas = institucion_nombrada(zona_cabeza, instituciones, normalizar("\n".join(lineas[:6])))
+    nombres = {x[0]: x[1] for x in instituciones}
+    mejor_i = (0, iid_cabeza, nombres[iid_cabeza]) if iid_cabeza else None
 
     if mejor_p is not None:
         _, r.persona_id, r.texto, inst_id, r.cargo = mejor_p
         r.institucion_id = mejor_i[1] if mejor_i else inst_id
+        if r.institucion_id:
+            r.candidatas = []   # la persona del directorio dice de qué entidad es
         r.motivo = "persona del directorio en el membrete o la firma"
         return r
     if mejor_i is not None:
         r.institucion_id, r.texto = mejor_i[1], mejor_i[2]
         r.motivo = "institución del directorio en el membrete"
         return r
+    if r.candidatas:
+        r.motivo = "el membrete nombra unidades homónimas de entidades distintas: elija la institución"
     for linea in lineas[:12]:
         if _RE_ORGANIZACION.search(linea) and not _RE_DOCUMENTO.match(linea) and len(linea.strip()) <= 160:
             r.texto = _espacios(linea).strip(" «»\"'")
-            r.motivo = "membrete (no está en el directorio)"
+            r.motivo = ("el membrete nombra unidades homónimas de entidades distintas: elija la institución" if r.candidatas
+                        else "membrete (no está en el directorio)")
             return r
     return r
+
+
+def _superiores(iid: int, padre: dict[int, int | None]) -> list[int]:
+    """Las entidades superiores, de la inmediata a la raíz (corta en un ciclo)."""
+    salida: list[int] = []
+    actual = padre.get(iid)
+    while actual and actual not in salida and actual != iid:
+        salida.append(actual)
+        actual = padre.get(actual)
+    return salida
+
+
+def institucion_nombrada(zona: str, instituciones, membrete: str = "") -> tuple[int | None, list[int]]:
+    """(id, candidatas) de la institución que nombra `zona` (texto ya normalizado) respetando la jerarquía.
+
+    `instituciones`: (id, nombre, siglas[, parent_id]). Se nombra una institución con su nombre completo (12 letras y dos
+    palabras al menos) o, si ningún nombre aparece, con sus siglas (4 letras al menos, sin espacios). Un nombre o unas siglas
+    que llevan varias instituciones: si son de una misma familia, vale la de más arriba; si son de entidades distintas, solo
+    vale la que tiene nombrada en el texto, con OTRO nombre o siglas, a una superior suya (saltando las de nombre genérico o repetido, como «Despacho Ministerial»). Es FIRME lo nombrado
+    que es raíz o tiene en el texto a una superior suya; una dependencia sin su entidad cede ante lo firme de otra familia.
+    Una sola cadena: la más específica. Instituciones sin parentesco: vale la única cadena nombrada en el `membrete` (las
+    primeras líneas, ya normalizadas: quien envía va arriba; la del cuerpo es de quien se habla); si no, no se adivina,
+    (None, candidatas)."""
+    zona = _con_bordes(zona.strip())
+    if not zona.strip():
+        return None, []
+    padre = {x[0]: (x[3] if len(x) > 3 else None) for x in instituciones}
+
+    def relacionadas(a: int, b: int) -> bool:
+        return a == b or a in _superiores(b, padre) or b in _superiores(a, padre)
+
+    def claves(siglas: bool) -> dict[str, list[int]]:
+        por: dict[str, list[int]] = {}
+        for x in instituciones:
+            n, s = normalizar(x[1]), normalizar(x[2] or "")
+            clave = (s if len(s) >= 4 and " " not in s else "") if siglas else (n if len(n) >= 12 and len(n.split()) >= 2 else "")
+            if clave:
+                por.setdefault(clave, []).append(x[0])
+        return por
+
+    por_nombre, por_siglas = claves(False), claves(True)
+    vistas_n = [c for c in por_nombre if _con_bordes(c) in zona]
+    # Las siglas valen cuando no aparece ningún nombre, o para nombrar a la entidad superior de un homónimo.
+    vistas_s = [c for c in por_siglas if _con_bordes(c) in zona]
+    vistas = vistas_n or vistas_s
+    vistas = [c for c in vistas if not any(c != m and _con_bordes(c) in _con_bordes(m) for m in vistas)]
+    por_clave = por_nombre if vistas_n else por_siglas
+    claves_de: dict[int, set[str]] = {}
+    for c in vistas:
+        for iid in por_clave[c]:
+            claves_de.setdefault(iid, set()).add(c)
+    for c in vistas_s if vistas_n else ():
+        for iid in por_siglas[c]:
+            claves_de.setdefault(iid, set()).add("siglas:" + c)
+
+    def aparte(iid: int, clave: str) -> bool:
+        return bool(claves_de.get(iid, set()) - {clave})
+
+    nombre_de = {x[0]: normalizar(x[1]) for x in instituciones}
+
+    def generica(iid: int) -> bool:
+        """Una superior de nombre que se repite o que no se busca («Despacho Ministerial», «Gerencia»): se salta."""
+        return len(por_nombre.get(nombre_de.get(iid, ""), [])) != 1
+
+    def nombrada_arriba(iid: int, clave: str) -> bool:
+        """Alguna superior nombrada aparte, saltando solo las genéricas: una con nombre propio sin nombrar corta."""
+        for a in _superiores(iid, padre):
+            if aparte(a, clave):
+                return True
+            if not generica(a):
+                return False
+        return False
+
+    validas: set[int] = set()
+    for c in vistas:
+        ids = por_clave[c]
+        if len(ids) == 1:
+            validas.add(ids[0])
+        elif all(relacionadas(a, b) for a in ids for b in ids):
+            validas.add(min(ids, key=lambda i: len(_superiores(i, padre))))
+        else:
+            # Vale la que tiene nombrada a alguna de sus superiores (la inmediata suele ser otro homónimo: «Secretaría
+            # General · Despacho Ministerial · MEF»).
+            validas.update(i for i in ids if nombrada_arriba(i, c))
+    nombradas = [i for i in claves_de if any(not k.startswith("siglas:") for k in claves_de[i]) or not vistas_n]
+    candidatas = sorted(nombradas, key=lambda i: (i not in validas, i))
+    if not validas:
+        return None, candidatas
+
+    def firme(iid: int) -> bool:
+        propias = claves_de.get(iid, set())
+        return not padre.get(iid) or any(claves_de.get(a, set()) - propias for a in _superiores(iid, padre))
+
+    firmes = {i for i in validas if firme(i)}
+    quedan = (firmes | {i for i in validas - firmes if all(relacionadas(i, f) for f in firmes)}) if firmes else validas
+    if any(not relacionadas(a, b) for a in quedan for b in quedan):
+        arriba = _con_bordes(membrete.strip())
+        en_membrete = {i for i in quedan if membrete.strip() and any(_con_bordes(k.removeprefix("siglas:")) in arriba for k in claves_de.get(i, ()))}
+        if not en_membrete or any(not relacionadas(a, b) for a in en_membrete for b in en_membrete):
+            return None, candidatas
+        quedan = en_membrete
+    return max(quedan, key=lambda i: len(_superiores(i, padre))), []
 
 
 def similitud(a: str, b: str) -> float:

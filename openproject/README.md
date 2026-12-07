@@ -5,15 +5,15 @@ estado: activo
 # qillqa/openproject/ — OpenProject para un despacho, como código (suite `openproject_despacho`, anidada en el repo `qillqa`)
 
 <!-- suite:inicio -->
-**Suite `openproject_despacho`** · objetivo *sistema* · estado *activo* · - · interfaz cli+gui
+**Suite `openproject_despacho`** · objetivo *sistema* · estado *en_espera* · - · interfaz cli+gui
 
 Despliegue Docker de OpenProject Community (un contenedor) con configuración como código: seeds rails runner idempotentes que construyen el modelo de gestión del despacho desde un perfil YAML (dry run por transacción), respaldo con rotación y puente Qillqa → OpenProject; el despliegue (.env, respaldos, ids) vive en la carpeta de operaciones del despacho.
 
 - Escribe en: sistema, archivos · simula por defecto: no
 - Entrada: OPENPROJECT_OPERACIONES (.env, respaldos, op_ids.json) y OPENPROJECT_PERFIL (perfil/openproject.yml del despacho)
 - Depende de: docker, python3, qillqa (puente)
-- Timer: `respaldo-openproject.timer (usuario, 02:00, Persistent)`
-- Nota: Suite anidada del repo qillqa desde la ola 8 (2026-10-10; antes, raíz de la carpeta tareas del vault). El despliegue vive en $DESPACHO_DIR/operaciones/openproject (o OPENPROJECT_OPERACIONES), nunca por enlace. sembrar.sh y el puente simulan por defecto; iniciar, detener y respaldar actúan sin simulación.
+- Timer: `respaldo-openproject.timer (usuario, 02:00, Persistent; deshabilitado desde el 2026-10-27 con la instancia)`
+- Nota: Desactivada desde el 2026-10-27 (docs/despliegue.md §Desactivar y reactivar), sin desacoplar. Suite anidada del repo qillqa desde la ola 8 (2026-10-10; antes, raíz de la carpeta tareas del vault). El despliegue vive en $DESPACHO_DIR/operaciones/openproject (o OPENPROJECT_OPERACIONES), nunca por enlace. sembrar.sh y el puente simulan por defecto; iniciar, detener y respaldar actúan sin simulación.
 
 Comandos:
 
@@ -26,7 +26,7 @@ sembrar.sh [--aplicar] [--ids] [seeds/NN_*.rb ...]
 bridges/sync_documentos.py [--dry-run|--apply]
 ```
 
-<sub>Bloque generado desde `suite.yml` por `core/suites.py generar` (2026-10-10); no se edita a mano.</sub>
+<sub>Bloque generado desde `suite.yml` por `core/suites.py generar` (2026-10-27); no se edita a mano.</sub>
 <!-- suite:fin -->
 
 <!-- suites:inicio -->
@@ -75,6 +75,10 @@ fue el repo `openproject_despacho` en la carpeta `tareas` del vault, cuyo histor
 el manifiesto, `suite.yml`.
 
 ## Uso
+
+> **Desactivada desde el 2026-10-27** por decisión de Edison, sin desacoplar ni borrar: el contenedor no corre ni
+> arranca con el equipo, el timer está deshabilitado y Qillqa tiene la integración apagada. Cómo se reactiva:
+> `docs/despliegue.md` §Desactivar y reactivar.
 
 ```bash
 ./iniciar.sh                                   # arrancar (primer arranque: varios minutos de migraciones)

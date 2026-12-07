@@ -27,7 +27,7 @@
  * abre una; `?q=` busca); `?pestana=personas` sigue llevando a los contactos.
  */
 import { TablaDistritos } from '../componentes/Distritos'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type SetStateAction } from 'react'
 import { useSearchParams } from 'react-router'
 import Typography from '@mui/material/Typography'
 import { PALETA } from '../paleta'
@@ -40,19 +40,11 @@ import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 import Link from '@mui/material/Link'
-import Dialog from '@mui/material/Dialog'
-import DialogTitle from '@mui/material/DialogTitle'
-import DialogContent from '@mui/material/DialogContent'
-import DialogActions from '@mui/material/DialogActions'
 import Snackbar from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
-import FormControlLabel from '@mui/material/FormControlLabel'
-import Switch from '@mui/material/Switch'
 import ButtonBase from '@mui/material/ButtonBase'
 import Avatar from '@mui/material/Avatar'
 import InputAdornment from '@mui/material/InputAdornment'
-import ToggleButton from '@mui/material/ToggleButton'
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import LinearProgress from '@mui/material/LinearProgress'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
@@ -71,11 +63,7 @@ import MapOutlinedIcon from '@mui/icons-material/MapOutlined'
 import LocationCityOutlinedIcon from '@mui/icons-material/LocationCityOutlined'
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined'
 import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined'
-import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined'
-import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
-import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import Autocomplete from '@mui/material/Autocomplete'
 import AccountTreeIcon from '@mui/icons-material/AccountTree'
 import DetalleInstitucion, { ETIQUETA_CATEGORIA, FichaInstitucion } from '../componentes/DetalleInstitucion'
 import { DialogoOrganigrama } from '../componentes/Organigrama'
@@ -84,15 +72,19 @@ import BarraModulo from '../componentes/BarraModulo'
 import { DialogoMesasFaltantes } from '../componentes/MesaDePartes'
 import VistaContactos from '../componentes/directorio/VistaContactos'
 import FormularioContacto from '../componentes/directorio/FormularioContacto'
+import FormularioInstitucion from '../componentes/directorio/FormularioInstitucion'
 import { etiquetasEnUso } from '../componentes/directorio/contactos'
-import { api } from '../api'
+import { alLlegarLecturaNueva, api } from '../api'
 import {
-  INST_VACIA, NIVELES, ORDEN_TIPOS, PERS_VACIA, TIPO_INST,
-  avisoCorreo, avisoRuc, avisoUrl, esEntidad, faltan, normal, parecidas,
+  INST_VACIA, ORDEN_TIPOS, PERS_VACIA, tienePendientes,
+  esEntidad, faltan, normal,
   requisitosInstitucion, tipoUno, tipoVarios,
   type Institucion, type Persona,
 } from '../directorio'
 import { confirmar } from '../componentes/Dialogos'
+import { Cifra as CifraComun, Segmentado } from '@qillqa/tiqsi/estilo'
+import { Desplazable } from '@qillqa/tiqsi'
+import { usarAltoVisible } from '../componentes/directorio/altoVisible'
 
 // --------------------------- árbol de jerarquía ---------------------------
 function NodoArbol({
@@ -136,9 +128,9 @@ function NodoArbol({
           underline="hover"
           color="inherit"
           onClick={() => alAbrir(inst.id)}
-          sx={{ fontSize: 13.5, textAlign: 'left' }}
+          sx={{ fontSize: 14, textAlign: 'left' }}
         >
-          {inst.siglas ? <b>{inst.siglas} — </b> : null}
+          {inst.siglas ? <b>{inst.siglas} · </b> : null}
           {inst.nombre}
         </Link>
         {inst.categoria && (
@@ -147,11 +139,11 @@ function NodoArbol({
             variant="outlined"
             color="secondary"
             label={ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria}
-            sx={{ height: 16, fontSize: 10.5 }}
+            sx={{ height: 16, fontSize: 11 }}
           />
         )}
         {hijos.length > 0 && (
-          <Chip size="small" label={hijos.length} sx={{ height: 16, fontSize: 10.5 }} />
+          <Chip size="small" label={hijos.length} sx={{ height: 16, fontSize: 11 }} />
         )}
         {hijos.length > 0 && (
           <Tooltip title="Ver organigrama gráfico">
@@ -217,10 +209,8 @@ function Arbol({
     visibles = new Set<number>()
     const abrir = new Set<number>()
     for (const i of instituciones) {
-      if (
-        i.nombre.toLowerCase().includes(t) ||
-        (i.siglas || '').toLowerCase().includes(t)
-      ) {
+      // Sin tildes y palabra por palabra, como Contactos e Instituciones (2026-11-13; antes «educacion» no hallaba «Educación»).
+      if (casa(t, [i.nombre, i.siglas])) {
         let n: Institucion | undefined = i
         while (n && !visibles.has(n.id)) {
           visibles.add(n.id)
@@ -255,10 +245,8 @@ function Arbol({
   return (
     <Paper variant="outlined" sx={{ p: { xs: 1.25, sm: 2 }, overflowX: 'auto' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
-        <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1, flexBasis: { xs: '100%', md: 0 } }}>
-          Estado peruano → institución → órganos → unidades. La búsqueda de
-          arriba encuentra cualquier dependencia y abre su ruta. Clic en un
-          nombre: detalle con ruta, autoridades, enlaces y sub-órganos.
+        <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1, flexBasis: { xs: '100%', md: 0 } }} title="La búsqueda de arriba encuentra cualquier dependencia y abre su ruta.">
+          Estado → institución → órganos → unidades: clic en un nombre para ver su detalle.
         </Typography>
         <Button size="small" onClick={expandirTodo}>Expandir todo</Button>
         <Button size="small" onClick={contraerTodo}>Contraer todo</Button>
@@ -292,43 +280,7 @@ function Arbol({
   )
 }
 
-
 // ------------------------------ piezas -----------------------------------
-
-/** Una cifra del estado de la base; pulsable cuando filtra. */
-function Cifra({ icono, valor, texto, aviso, activo, alPulsar }: { icono: React.ReactNode; valor: number; texto: string; aviso?: boolean; activo?: boolean; alPulsar?: () => void }) {
-  return (
-    <ButtonBase
-      onClick={alPulsar}
-      disabled={!alPulsar}
-      sx={{
-        display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1.25, p: { xs: 1.25, sm: 1.5 }, borderRadius: 2, textAlign: 'left',
-        bgcolor: activo ? PALETA.primarioSuave : 'background.paper', border: '1px solid', borderColor: activo ? 'primary.main' : 'divider',
-        '&:hover': alPulsar ? { borderColor: 'primary.main' } : undefined,
-      }}
-    >
-      <Box sx={{ color: aviso && valor ? 'warning.main' : 'primary.main', display: 'grid', '& svg': { fontSize: 22 } }}>{icono}</Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontWeight: 700, fontSize: { xs: 17, sm: 19 }, lineHeight: 1.15 }}>{valor.toLocaleString('es-PE')}</Typography>
-        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>{texto}</Typography>
-      </Box>
-    </ButtonBase>
-  )
-}
-
-/** Un filtro rápido con su número. */
-function Filtro({ texto, n, activo, alPulsar, aviso }: { texto: string; n?: number; activo: boolean; alPulsar: () => void; aviso?: boolean }) {
-  return (
-    <Chip
-      label={n !== undefined ? `${texto} · ${n.toLocaleString('es-PE')}` : texto}
-      onClick={alPulsar}
-      color={activo ? (aviso ? 'warning' : 'primary') : 'default'}
-      variant={activo ? 'filled' : 'outlined'}
-      icon={aviso ? <ErrorOutlineIcon /> : undefined}
-      sx={{ flexShrink: 0, bgcolor: activo ? undefined : 'background.paper' }}
-    />
-  )
-}
 
 /** Buscar por palabras, sin tildes: todas las palabras en algún campo. */
 const casa = (q: string, campos: (string | undefined | null)[]) => {
@@ -357,7 +309,7 @@ const ICONO_TIPO: Record<string, typeof ApartmentOutlinedIcon> = {
 }
 function IconoTipo({ tipo }: { tipo: string }) {
   const I = ICONO_TIPO[tipo] ?? ApartmentOutlinedIcon
-  return <I sx={{ fontSize: 21 }} />
+  return <I sx={{ fontSize: 20 }} />
 }
 
 function FilaInstitucion({ i, padre, faltantes, elegida, alElegir }: { i: Institucion; padre?: Institucion; faltantes: number; elegida: boolean; alElegir: () => void }) {
@@ -372,12 +324,12 @@ function FilaInstitucion({ i, padre, faltantes, elegida, alElegir }: { i: Instit
         '&:hover': { bgcolor: elegida ? PALETA.veloMedio : 'action.hover' },
       }}
     >
-      <Avatar variant="rounded" sx={{ width: 40, height: 40, fontSize: i.siglas && i.siglas.length > 4 ? 10.5 : 12.5, fontWeight: 700, bgcolor: esEntidad(i) ? PALETA.veloMedio : PALETA.superficieMedia, color: 'primary.main' }}>
+      <Avatar variant="rounded" sx={{ width: 40, height: 40, fontSize: i.siglas && i.siglas.length > 4 ? 11 : 13, fontWeight: 700, bgcolor: esEntidad(i) ? PALETA.veloMedio : PALETA.superficieMedia, color: 'primary.main' }}>
         {i.siglas ? i.siglas.slice(0, 6) : <IconoTipo tipo={i.tipo} />}
       </Avatar>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{i.nombre}</Typography>
-        <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.35 }} noWrap>
+        <Typography sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 12, color: 'text.secondary', lineHeight: 1.35 }}>
           {tipoUno(i.tipo)}
           {i.region ? ` · ${i.region}` : ''}
           {padre ? ` · de ${padre.siglas || padre.nombre}` : ''}
@@ -386,7 +338,7 @@ function FilaInstitucion({ i, padre, faltantes, elegida, alElegir }: { i: Instit
       </Box>
       {faltantes > 0 ? (
         <Tooltip title={`Le faltan ${faltantes} dato(s) que usa el sistema`}>
-          <Chip size="small" color="warning" variant="outlined" icon={<ErrorOutlineIcon />} label={faltantes} sx={{ height: 22, fontSize: 11.5 }} />
+          <Chip size="small" color="warning" variant="outlined" icon={<ErrorOutlineIcon />} label={faltantes} sx={{ height: 22, fontSize: 12 }} />
         </Tooltip>
       ) : (
         <ChevronRightIcon sx={{ color: 'text.disabled' }} />
@@ -395,43 +347,17 @@ function FilaInstitucion({ i, padre, faltantes, elegida, alElegir }: { i: Instit
   )
 }
 
-/** Un bloque de un formulario: título, para qué sirve y sus campos. */
-function Bloque({ titulo, ayuda, children }: { titulo: string; ayuda?: string; children: React.ReactNode }) {
-  return (
-    <Box sx={{ mb: 2.5 }}>
-      <Typography sx={{ fontWeight: 650, fontSize: 14 }}>{titulo}</Typography>
-      {ayuda && <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1 }}>{ayuda}</Typography>}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5, mt: ayuda ? 0 : 1 }}>{children}</Box>
-    </Box>
-  )
-}
-
-/** Aviso de posibles duplicados al crear. */
-function Duplicados<T extends { id: number; nombre: string; siglas?: string }>({ lista, alAbrir }: { lista: T[]; alAbrir?: (x: T) => void }) {
-  if (!lista.length) return null
-  return (
-    <Alert severity="warning" sx={{ mb: 2 }}>
-      <b>¿Ya existe?</b> Hay {lista.length === 1 ? 'una ficha parecida' : 'fichas parecidas'}; mejor no repetirla.
-      <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
-        {lista.map((x) => (
-          <li key={x.id}>
-            {x.siglas ? `${x.siglas} · ` : ''}{x.nombre}
-            {alAbrir && <Link component="button" onClick={() => alAbrir(x)} sx={{ ml: 1, fontSize: 'inherit' }}>Abrir esa</Link>}
-          </li>
-        ))}
-      </Box>
-    </Alert>
-  )
-}
-
 type Pestana = 'contactos' | 'instituciones' | 'jerarquia' | 'distritos'
+
+/** Lo último que se cargó del Directorio en esta sesión (sobrevive al cambiar de pantalla). */
+const ULTIMO: { inst: Institucion[] | null; pers: Persona[] | null } = { inst: null, pers: null }
 
 export default function Directorio() {
   const tema = useTheme()
-  const celular = useMediaQuery(tema.breakpoints.down('sm'))
   const [mesasFaltantes, setMesasFaltantes] = useState(false)
   // Escritorio: la ficha va al lado de la lista; más angosto, en una ventana.
   const conPanel = useMediaQuery(tema.breakpoints.up('md'))
+  const cajaFicha = usarAltoVisible(conPanel)
   // Todos los roles ven, buscan, crean y editan (Fase 2). Solo el administrador
   // importa en masa, desactiva y gestiona enlaces; esas acciones se ocultan al
   // resto (el backend igual las rechaza con 403). Pedido de Edison 2026-08-31.
@@ -443,8 +369,12 @@ export default function Directorio() {
   const tab: Pestana = pq === 'instituciones' || pq === 'jerarquia' || pq === 'distritos' ? pq : 'contactos'
 
   // --- datos: todo una vez; se filtra aquí ---------------------------------
-  const [instAll, setInstAll] = useState<Institucion[] | null>(null)
-  const [persAll, setPersAll] = useState<Persona[] | null>(null)
+  // Lo último cargado en esta sesión se pinta al instante al volver (2026-11-13): antes cada entrada al Directorio
+  // esperaba otra vez las dos descargas completas. La copia del equipo (api.ts) cubre la primera entrada.
+  const [instAll, setInstAllEstado] = useState<Institucion[] | null>(() => ULTIMO.inst)
+  const [persAll, setPersAllEstado] = useState<Persona[] | null>(() => ULTIMO.pers)
+  const setInstAll = useCallback((v: SetStateAction<Institucion[] | null>) => setInstAllEstado((previo) => (ULTIMO.inst = typeof v === 'function' ? v(previo) : v)), [])
+  const setPersAll = useCallback((v: SetStateAction<Persona[] | null>) => setPersAllEstado((previo) => (ULTIMO.pers = typeof v === 'function' ? v(previo) : v)), [])
   const [aviso, setAviso] = useState<{ tipo: 'success' | 'error' | 'warning'; texto: string } | null>(null)
   const [importando, setImportando] = useState(false)
   const [version, setVersion] = useState(0)
@@ -452,8 +382,10 @@ export default function Directorio() {
     api<Institucion[]>('/api/directorio/instituciones?q=&inactivos=true&limite=5000').then(setInstAll).catch(() => setInstAll([]))
     api<Persona[]>('/api/directorio/personas?q=&inactivos=true&limite=5000').then(setPersAll).catch(() => setPersAll([]))
     setVersion((v) => v + 1)
-  }, [])
+  }, [setInstAll, setPersAll])
   useEffect(cargar, [cargar])
+  // Si se mostró lo guardado y del servidor llegó algo distinto, se vuelve a pintar (sin volver a descargar).
+  useEffect(() => alLlegarLecturaNueva('/api/directorio/', cargar), [cargar])
 
   // Activas: árbol, selectores de «depende de» y de institución de la persona.
   const todas = useMemo(() => (instAll ?? []).filter((i) => i.activo), [instAll])
@@ -472,6 +404,8 @@ export default function Directorio() {
   const [alcance, setAlcance] = useState<'entidades' | 'todas'>('entidades')
   const [tipo, setTipo] = useState('')
   const [porCompletar, setPorCompletar] = useState(false)
+  // «Con pendientes» (2026-10-28): lo que falta o está por confirmar según la carga del directorio completo.
+  const [conPendientes, setConPendientes] = useState(false)
   const [inactivas, setInactivas] = useState(false)
   const [cuantas, setCuantas] = useState(POR_PAGINA)
   useEffect(() => setCuantas(POR_PAGINA), [q, alcance, tipo, porCompletar, inactivas, tab])
@@ -488,9 +422,11 @@ export default function Directorio() {
       .filter((i) => alcance === 'todas' || t || esEntidad(i))
       .filter((i) => !tipo || i.tipo === tipo)
       .filter((i) => !porCompletar || faltaInst(i) > 0)
+      .filter((i) => !conPendientes || tienePendientes(i))
       .filter((i) => casa(t, [i.nombre, i.siglas, i.region, tipoUno(i.tipo), i.sector]))
       .sort((a, b) => ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.nombre.localeCompare(b.nombre, 'es'))
-  }, [instAll, q, alcance, tipo, porCompletar, inactivas, faltaInst])
+  }, [instAll, q, alcance, tipo, porCompletar, conPendientes, inactivas, faltaInst])
+  const nConPendientes = useMemo(() => (instAll ?? []).filter((i) => i.activo && tienePendientes(i)).length, [instAll])
   const tiposConConteo = useMemo(() => {
     const m = new Map<string, number>()
     for (const i of todas) if (alcance === 'todas' || esEntidad(i)) m.set(i.tipo, (m.get(i.tipo) ?? 0) + 1)
@@ -502,13 +438,6 @@ export default function Directorio() {
   const [detalleId, setDetalleId] = useState<number | null>(null)
   const [organigramaId, setOrganigramaId] = useState<number | null>(null)
   const [edInst, setEdInst] = useState<Institucion | null>(null)
-  // «Ver más» del formulario de institución: abierto si la ficha ya tiene algo en esos campos.
-  const [instMas, setInstMas] = useState(false)
-  useEffect(() => {
-    if (edInst === null) return
-    setInstMas(Boolean(edInst.nivel_gobierno || edInst.region || edInst.categoria || edInst.url_oficial || edInst.ruc || edInst.direccion || edInst.notas || !edInst.activo))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edInst?.id, edInst === null])
   const [edPers, setEdPers] = useState<Persona | null>(null)
   // `?ver=ID` (desde la agenda, el mapa o un contacto): esa institución, al lado o en ventana.
   useEffect(() => {
@@ -548,23 +477,15 @@ export default function Directorio() {
       setImportando(false)
     }
   }
-  const guardarInst = async () => {
-    if (!edInst) return
-    const nuevo = edInst.id === 0
-    try {
-      const r = await api<Institucion>(`/api/directorio/instituciones${nuevo ? '' : `/${edInst.id}`}`, { method: nuevo ? 'POST' : 'PUT', body: JSON.stringify(edInst) })
-      setEdInst(null)
-      setAviso({ tipo: 'success', texto: nuevo ? `«${edInst.nombre}» agregada al directorio.` : 'Institución guardada.' })
-      cargar()
-      if (nuevo && r?.id) abrirInst(r.id)
-    } catch (e) {
-      setAviso({ tipo: 'error', texto: e instanceof Error ? e.message : 'No se pudo guardar.' })
-    }
-  }
   const desactivar = async (cual: 'instituciones' | 'personas', id: number, nombre: string) => {
     if (!(await confirmar(`¿Desactivar «${nombre}»? Dejará de sugerirse en los documentos (no se borra; se puede reactivar al editarla).`, { aceptar: 'Desactivar', peligro: true }))) return
     try {
       await api(`/api/directorio/${cual}/${id}`, { method: 'DELETE' })
+      // Fuera de la lista al instante (2026-11-13): la relectura trae todo el directorio (más de 1 MB) y tardaba
+      // segundos en llegar, así que el aviso decía «desactivada» con la ficha aún a la vista. Ella deja todo al día.
+      const baja = <T extends { id: number; activo: boolean }>(xs: T[] | null) => xs?.map((x) => (x.id === id ? { ...x, activo: false } : x)) ?? xs
+      if (cual === 'personas') setPersAll(baja)
+      else setInstAll(baja)
       setAviso({ tipo: 'success', texto: `«${nombre}» desactivada.` })
       cargar()
     } catch (e) {
@@ -594,7 +515,6 @@ export default function Directorio() {
       return l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? { ...x, ...p } : x)) : [...l, p]
     })
   const elegida = sel !== null ? porId.get(sel) ?? null : null
-  const instDup = edInst && edInst.id === 0 ? parecidas(instAll ?? [], edInst.nombre, edInst.siglas) : []
   const cargando = instAll === null || persAll === null
 
   // Lo que va en «⋮» de todas las pestañas (y de los contactos).
@@ -633,7 +553,7 @@ export default function Directorio() {
     >
       <Box sx={{ px: { xs: 1.5, sm: 2.5 }, py: { xs: 1.5, sm: 2.5 }, maxWidth: 1600, width: '100%', mx: 'auto' }}>
         {/* Distritos y aniversarios (2026-10-06): su propia vista, sin el buscador del directorio. */}
-        {tab === 'distritos' ? <TablaDistritos qInicial={consulta.get('q') ?? ''} ordenInicial={consulta.get('orden') ?? ''} /> : tab === 'contactos' ? (
+        {tab === 'distritos' ? <TablaDistritos qInicial={consulta.get('q') ?? ''} ordenInicial={consulta.get('orden') ?? ''} fechaInicial={consulta.get('fecha') ?? ''} /> : tab === 'contactos' ? (
           <VistaContactos
             personas={persAll}
             porId={porId}
@@ -651,18 +571,20 @@ export default function Directorio() {
 
         {/* El estado de la base: qué hay y qué falta (un toque filtra). */}
         {!cargando && tab === 'instituciones' && (
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }, gap: 1, mb: 2 }}>
-            <Cifra icono={<ApartmentOutlinedIcon />} valor={entidades.length} texto="entidades del Estado" />
-            <Cifra icono={<AccountTreeOutlinedIcon />} valor={todas.length - entidades.length} texto="dependencias" />
-            <Cifra icono={<BadgeOutlinedIcon />} valor={personasActivas.length} texto="contactos" alPulsar={() => setConsulta(new URLSearchParams())} />
-            <Cifra
-              icono={entidadesIncompletas.length ? <ErrorOutlineIcon /> : <CheckCircleIcon />}
-              valor={entidadesIncompletas.length}
-              texto="por completar"
-              aviso
-              activo={porCompletar}
-              alPulsar={() => { setPorCompletar((v) => !v); setInactivas(false) }}
-            />
+          // Una sola tarjeta de cifras (2026-11-08, el rediseño: antes, cuatro cajas y tres pastillas de filtro aparte);
+          // las que filtran se tocan y se quitan con otro toque.
+          <Box sx={{ p: 1, mb: 2, borderRadius: 3, border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', display: 'grid', gap: 0.25,
+            gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(150px, 1fr))' } }}>
+            <CifraComun valor={entidades.length.toLocaleString('es-PE')} etiqueta="Entidades del Estado" />
+            <CifraComun valor={(todas.length - entidades.length).toLocaleString('es-PE')} etiqueta="Dependencias" />
+            <CifraComun valor={personasActivas.length.toLocaleString('es-PE')} etiqueta="Contactos" alPulsar={() => setConsulta(new URLSearchParams())} titulo="Ir a los contactos" />
+            <CifraComun valor={entidadesIncompletas.length.toLocaleString('es-PE')} etiqueta="Por completar" color={entidadesIncompletas.length ? PALETA.avisoOscuro : undefined}
+              activa={porCompletar} alPulsar={() => { setPorCompletar((v) => !v); setConPendientes(false); setInactivas(false) }} titulo="Las fichas a las que les falta un dato que el sistema usa" />
+            {nConPendientes > 0 && (
+              <CifraComun valor={nConPendientes.toLocaleString('es-PE')} etiqueta="Con pendientes" activa={conPendientes} alPulsar={() => { setConPendientes((v) => !v); setPorCompletar(false); setInactivas(false) }} />
+            )}
+            <CifraComun valor={(instAll ?? []).filter((i) => !i.activo).length.toLocaleString('es-PE')} etiqueta="Inactivas" activa={inactivas}
+              alPulsar={() => { setInactivas((v) => !v); setPorCompletar(false); setConPendientes(false) }} />
           </Box>
         )}
 
@@ -672,7 +594,9 @@ export default function Directorio() {
           mb={1}
           principal={tab !== 'jerarquia' && (
             <Button
-              variant="contained"
+              // Con una institución abierta al lado, la acción rellena es la de su ficha («Editar datos»): esta se
+              // delinea (Von Restorff, 2026-11-14; la auditoría contaba dos rellenas).
+              variant={sel ? 'outlined' : 'contained'}
               startIcon={<AddIcon />}
               onClick={() => setEdInst({ ...INST_VACIA })}
               sx={{ whiteSpace: 'nowrap' }}
@@ -685,17 +609,12 @@ export default function Directorio() {
           <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>{buscador}</Box>
         </BarraModulo>
         {tab === 'instituciones' && (
-          <Box sx={{ display: 'flex', gap: 0.75, mb: 1.5, alignItems: 'center', overflowX: 'auto', pb: 0.25, '&::-webkit-scrollbar': { display: 'none' } }}>
-            <ToggleButtonGroup size="small" exclusive value={alcance} onChange={(_, v) => v && setAlcance(v)} sx={{ flexShrink: 0, bgcolor: 'background.paper', '& .MuiToggleButton-root': { textTransform: 'none', py: 0.4, px: 1.25 } }}>
-              <ToggleButton value="entidades">Entidades</ToggleButton>
-              <ToggleButton value="todas">Con dependencias</ToggleButton>
-            </ToggleButtonGroup>
-            <TextField select size="small" value={tipo} onChange={(e) => setTipo(e.target.value)} SelectProps={{ displayEmpty: true }} sx={{ minWidth: 170, flexShrink: 0, bgcolor: 'background.paper' }}>
+          <Box sx={{ display: 'flex', gap: 1, mb: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Segmentado etiqueta="Alcance" valor={alcance} alElegir={(v) => setAlcance(v)} opciones={[{ v: 'entidades', t: 'Entidades' }, { v: 'todas', t: 'Con dependencias' }]} />
+            <TextField select size="small" value={tipo} onChange={(e) => setTipo(e.target.value)} SelectProps={{ displayEmpty: true }} inputProps={{ 'aria-label': 'Tipo de institución' }} sx={{ minWidth: 170, flexShrink: 0, '& .MuiInputBase-root': { borderRadius: 999, bgcolor: 'background.paper' } }}>
               <MenuItem value="">Todos los tipos</MenuItem>
               {tiposConConteo.map((t) => <MenuItem key={t.tipo} value={t.tipo}>{tipoVarios(t.tipo)} · {t.n}</MenuItem>)}
             </TextField>
-            <Filtro texto="Por completar" n={entidadesIncompletas.length} aviso activo={porCompletar} alPulsar={() => { setPorCompletar((v) => !v); setInactivas(false) }} />
-            <Filtro texto="Inactivas" n={(instAll ?? []).filter((i) => !i.activo).length} activo={inactivas} alPulsar={() => { setInactivas((v) => !v); setPorCompletar(false) }} />
           </Box>
         )}
         {/* ------------------------- instituciones ------------------------- */}
@@ -707,7 +626,8 @@ export default function Directorio() {
                 {porCompletar ? ' · les falta algún dato que usa el sistema' : ''}
                 {alcance === 'entidades' && !q.trim() && !inactivas ? ' · sus dependencias están dentro de cada ficha' : ''}
               </Typography>
-              <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden', maxHeight: { md: 'calc(100vh - 330px)' }, overflowY: { md: 'auto' } }}>
+              <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+                <Desplazable sx={{ maxHeight: { md: 'calc(100vh - 330px)' }, minHeight: { xs: 'auto', md: 0 } }}>
                 {listaInst.slice(0, cuantas).map((i) => (
                   <FilaInstitucion
                     key={i.id}
@@ -724,10 +644,13 @@ export default function Directorio() {
                   </Typography>
                 )}
                 <MasFilas visibles={cuantas} total={listaInst.length} alMostrar={() => setCuantas((n) => n + POR_PAGINA)} />
+                </Desplazable>
               </Paper>
             </Box>
             {conPanel && (
-              <Box sx={{ minWidth: 0, position: 'sticky', top: 12, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto', pr: 0.5 }}>
+              // La caja pegajosa mide lo visible desde su borde (componentes/directorio/altoVisible.ts).
+              <Box ref={cajaFicha} sx={{ minWidth: 0, position: 'sticky', top: 'calc(var(--marco-alto, 0px) + 12px)', maxHeight: 'calc(100vh - 24px - var(--marco-alto, 0px))', display: 'flex', flexDirection: 'column' }}>
+              <Desplazable sx={{ flex: '0 1 auto' }} sxContenido={{ pr: 0.5 }}>
                 {elegida ? (
                   <>
                     <FichaInstitucion inst={elegida} {...propsFicha} />
@@ -740,6 +663,7 @@ export default function Directorio() {
                 ) : (
                   <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>Elija una institución para ver su ficha.</Typography>
                 )}
+              </Desplazable>
               </Box>
             )}
           </Box>
@@ -752,74 +676,20 @@ export default function Directorio() {
       </Box>
 
       {/* ----------------------- formulario institución ----------------------- */}
-      {/* Como el de los contactos (2026-10-13): lo de siempre a la vista y «Ver más» para el resto. */}
-      <Dialog open={edInst !== null} onClose={() => setEdInst(null)} maxWidth="sm" fullWidth fullScreen={celular}>
-        <DialogTitle>{edInst?.id ? 'Editar institución' : 'Nueva institución'}</DialogTitle>
-        <DialogContent dividers>
-          {edInst && (
-            <>
-              <Duplicados lista={instDup} alAbrir={(x) => { setEdInst(null); abrirInst(x.id) }} />
-              <Bloque titulo="Identificación">
-                <TextField label="Nombre oficial" value={edInst.nombre} onChange={(e) => setEdInst({ ...edInst, nombre: e.target.value })} sx={{ gridColumn: '1 / -1' }} required autoFocus={!edInst.id && !celular} />
-                <TextField label="Siglas" value={edInst.siglas} onChange={(e) => setEdInst({ ...edInst, siglas: e.target.value })} placeholder="MINEDU" />
-                <TextField select label="Tipo" value={edInst.tipo} onChange={(e) => setEdInst({ ...edInst, tipo: e.target.value })}>
-                  {ORDEN_TIPOS.map((t) => <MenuItem key={t} value={t}>{TIPO_INST[t].uno}</MenuItem>)}
-                </TextField>
-                <Autocomplete
-                  sx={{ gridColumn: '1 / -1' }}
-                  options={todas.filter((t) => t.id !== edInst.id)}
-                  getOptionLabel={(i) => (i.siglas ? `${i.siglas} — ${i.nombre}` : i.nombre)}
-                  renderOption={(props, i) => (
-                    <li {...props} key={i.id}>
-                      <Box>
-                        <Typography sx={{ fontSize: 14 }}>{i.siglas ? <b>{i.siglas} · </b> : null}{i.nombre}</Typography>
-                        <Typography variant="caption" color="text.secondary">{tipoUno(i.tipo)}{i.region ? ` · ${i.region}` : ''}</Typography>
-                      </Box>
-                    </li>
-                  )}
-                  value={todas.find((t) => t.id === edInst.parent_id) ?? null}
-                  onChange={(_, v) => setEdInst({ ...edInst, parent_id: v?.id ?? null })}
-                  renderInput={(params) => <TextField {...params} label="Depende de" placeholder="Vacío si es una entidad (ministerio, gobierno regional…)" helperText="Una dirección u oficina hereda la mesa de partes de su entidad y sale en su organigrama." />}
-                />
-              </Bloque>
-              <Bloque titulo="Contacto">
-                <TextField label="Correo institucional" type="email" value={edInst.email} onChange={(e) => setEdInst({ ...edInst, email: e.target.value })} error={Boolean(avisoCorreo(edInst.email))} helperText={avisoCorreo(edInst.email) || 'Envío por correo y constancias'} />
-                <TextField label="Teléfono" type="tel" value={edInst.telefono} onChange={(e) => setEdInst({ ...edInst, telefono: e.target.value })} helperText=" " />
-                <TextField label="Mesa de partes virtual (URL)" value={edInst.url_mesa_partes} onChange={(e) => setEdInst({ ...edInst, url_mesa_partes: e.target.value })} sx={{ gridColumn: '1 / -1' }} placeholder="https://…" error={Boolean(avisoUrl(edInst.url_mesa_partes))} helperText={avisoUrl(edInst.url_mesa_partes) || 'Envío por la vía virtual'} />
-              </Bloque>
-              {!instMas ? (
-                <Button onClick={() => setInstMas(true)} sx={{ textTransform: 'none' }}>Ver más</Button>
-              ) : (<>
-              <Bloque titulo="Más datos">
-                <TextField select label="Nivel de gobierno" value={edInst.nivel_gobierno} onChange={(e) => setEdInst({ ...edInst, nivel_gobierno: e.target.value })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
-                  <MenuItem value=""><em>Sin indicar</em></MenuItem>
-                  {Object.entries(NIVELES).map(([v, t]) => <MenuItem key={v} value={v}>{t}</MenuItem>)}
-                </TextField>
-                <TextField label="Región" value={edInst.region} onChange={(e) => setEdInst({ ...edInst, region: e.target.value })} placeholder="Ayacucho" />
-                <TextField select label="Categoría en el organigrama (ROF)" value={edInst.categoria} onChange={(e) => setEdInst({ ...edInst, categoria: e.target.value })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} sx={{ gridColumn: '1 / -1' }}>
-                  <MenuItem value=""><em>Sin categoría</em></MenuItem>
-                  {Object.entries(ETIQUETA_CATEGORIA).map(([v, t]) => <MenuItem key={v} value={v}>{t}</MenuItem>)}
-                </TextField>
-                <TextField label="Portal oficial (URL)" value={edInst.url_oficial} onChange={(e) => setEdInst({ ...edInst, url_oficial: e.target.value })} sx={{ gridColumn: '1 / -1' }} placeholder="https://www.gob.pe/…" error={Boolean(avisoUrl(edInst.url_oficial))} helperText={avisoUrl(edInst.url_oficial) || ' '} />
-                <TextField label="RUC" inputMode="numeric" value={edInst.ruc} onChange={(e) => setEdInst({ ...edInst, ruc: e.target.value })} placeholder="20161749126" error={Boolean(avisoRuc(edInst.ruc))} helperText={avisoRuc(edInst.ruc) || 'Trámites administrativos'} />
-                <TextField label="Dirección" value={edInst.direccion} onChange={(e) => setEdInst({ ...edInst, direccion: e.target.value })} helperText="Oficios en papel y cargo de recepción" />
-                <TextField label="Notas" value={edInst.notas} onChange={(e) => setEdInst({ ...edInst, notas: e.target.value })} sx={{ gridColumn: '1 / -1' }} multiline minRows={2} />
-                <FormControlLabel
-                  sx={{ gridColumn: '1 / -1' }}
-                  control={<Switch checked={edInst.activo} onChange={(e) => setEdInst({ ...edInst, activo: e.target.checked })} />}
-                  label={edInst.activo ? 'Activa: se sugiere al redactar' : 'Inactiva: no se sugiere (no se borra)'}
-                />
-              </Bloque>
-              </>)}
-            </>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setEdInst(null)}>Cancelar</Button>
-          <Button variant="contained" disableElevation onClick={guardarInst} disabled={!edInst?.nombre.trim()}>{edInst?.id ? 'Guardar' : 'Agregar institución'}</Button>
-        </DialogActions>
-      </Dialog>
-
+      <FormularioInstitucion
+        inicial={edInst}
+        todas={todas}
+        instAll={instAll ?? []}
+        alCerrar={() => setEdInst(null)}
+        alGuardado={(r, nuevo) => {
+          setEdInst(null)
+          setAviso({ tipo: 'success', texto: nuevo ? `«${r.nombre}» agregada al directorio.` : 'Institución guardada.' })
+          cargar()
+          if (nuevo && r.id) abrirInst(r.id)
+        }}
+        alError={(texto) => setAviso({ tipo: 'error', texto })}
+        alAbrirOtra={abrirInst}
+      />
       {/* Alta y edición de una autoridad desde la ficha de su institución: el mismo formulario de los contactos. */}
       <FormularioContacto
         inicial={edPers}

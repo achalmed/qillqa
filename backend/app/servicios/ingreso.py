@@ -15,7 +15,10 @@ from tiqsi.modulo import Perezosa
 # nada se importa de ella.
 ft = Perezosa("medios.v2")
 
-DOCUMENTOS = {".pdf", ".docx", ".doc", ".odt", ".rtf"}
+# Lo que la Mesa de Partes recibe como documento (2026-11-07, punku/formatos.py; la secretaria: «los Excel no los está
+# reconociendo»): también hojas de cálculo, CSV, presentaciones y texto; el original se conserva.
+DOCUMENTOS = {".pdf", ".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".csv", ".pptx", ".ppt", ".odp",
+              ".txt", ".md"}
 IMAGENES_DOC = {".jpg", ".jpeg", ".png", ".webp"}
 FOTOS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff", ".mp4", ".mov", ".webm"}
 

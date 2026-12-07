@@ -18,8 +18,27 @@ from ..lectura import normalizar
 from .esquemas import Esquema
 
 
+def _lineas(v) -> list[str] | None:
+    """Una lista de textos o un texto «uno por línea» (como lo guarda el formulario) → sus
+    líneas normalizadas y sin vacías; None si no tiene esa forma (diccionarios, listas de objetos)."""
+    if isinstance(v, list):
+        if not all(isinstance(x, (str, int, float)) or x is None for x in v):
+            return None
+        partes = [str(x) for x in v if x is not None]
+    elif isinstance(v, dict):
+        return None
+    else:
+        partes = str(v if v is not None else "").splitlines()
+    return [n for n in (normalizar(x) for x in partes) if n]
+
+
 def _igual(a, b) -> bool:
     if isinstance(a, (list, dict)) or isinstance(b, (list, dict)):
+        # Una lista de la IA frente al texto «uno por línea» del formulario es el mismo valor
+        # si sus líneas coinciden (2026-11-28: Destinatario y Con copia salían como «cambia»).
+        la, lb = _lineas(a), _lineas(b)
+        if la is not None and lb is not None:
+            return la == lb
         return a == b
     na, nb = normalizar(str(a if a is not None else "")).strip(), normalizar(str(b if b is not None else "")).strip()
     return na == nb

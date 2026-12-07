@@ -13,16 +13,16 @@
  * la tarea o la fase (`destino`, que pone el servidor), no solo al proyecto.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Portal from '@mui/material/Portal'
 import Snackbar from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
 import Badge from '@mui/material/Badge'
-import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
-import Menu from '@mui/material/Menu'
-import MenuItem from '@mui/material/MenuItem'
+import Popover from '@mui/material/Popover'
 import Tooltip from '@mui/material/Tooltip'
-import Typography from '@mui/material/Typography'
+import useMediaQuery from '@mui/material/useMediaQuery'
+import { useTheme } from '@mui/material/styles'
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone'
 import { useNavigate } from 'react-router'
 import { abrirPaquete } from '../openproject'
@@ -30,14 +30,13 @@ import { api } from '../api'
 import { publicarCuenta, registrarApertura } from '../actividad'
 import { campanilla, notificarEscritorio, pedirPermisoEscritorio } from '../avisoLlegadas'
 import { rutaDestinoChat } from '@qillqa/rimay/publico'
-import { PALETA } from '../paleta'
-import { agruparAvisos, horaBreve, type GrupoAvisos } from '../avisos'
-import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline'
-import EventOutlinedIcon from '@mui/icons-material/EventOutlined'
-import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
-import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined'
+import { rutaVinculo } from '@qillqa/minka/referencias'
+import HojaDeslizable from './HojaDeslizable'
+import ListaAvisos from './ListaAvisos'
+import { agruparAvisos } from '../avisos'
+import { cadaTanto, intervaloAvisos, redHolgadaAhora } from '../ritmo.ts'
 
-interface Aviso {
+export interface Aviso {
   id: number
   tipo: string
   texto: string
@@ -71,23 +70,26 @@ export function rutaAviso(a: { documento_id: number | null; proyecto_id?: number
   // Tareas y Agenda (2026-10-06): avisos de tareas y eventos sin documento ni proyecto.
   if (a.destino?.startsWith('tarea:')) return `/tareas?abrir=${a.destino.slice(6)}`
   if (a.destino?.startsWith('evento:')) return `/agenda?abrir=${a.destino.slice(7)}`
+  // Inteligencia Legislativa (Yachay Y2, 2026-10-28): una norma afectada, un proyecto del Congreso que cambió de estado.
+  if (a.destino?.startsWith('inteligencia:norma:')) return `/inteligencia/norma/${encodeURIComponent(a.destino.slice(19))}`
+  if (a.destino?.startsWith('inteligencia:pl:')) return `/inteligencia/congreso/${a.destino.slice(16).replace(/\//g, '~')}`
+  if (a.destino?.startsWith('inteligencia:nota:')) return `/inteligencia/nota/${a.destino.slice(18)}`
   // Chat (2026-10-12): una mención o un directo abren el canal en ese mensaje.
   if (a.destino?.startsWith('chat:')) return rutaDestinoChat(a.destino)
-  return null
+  // Lo que avisan las reglas (la entidad del evento: «doc:12», «pl:3», «sr:2», «pieza:4», «norma:ley_27444»…) y las demás
+  // claves, con la tabla única de la plataforma (`rutaVinculo` de Tareas y Agenda, la misma del chat; 2026-11-12).
+  return a.destino ? rutaVinculo(a.destino) : null
 }
 
-/** El icono según de qué es el aviso. */
-function iconoDe(a: Aviso) {
-  if (a.tipo === 'chat' || a.tipo === 'mencion') return ChatBubbleOutlineIcon
-  if (a.destino?.startsWith('evento:') || a.tipo === 'recordatorio' || a.texto.startsWith('Recordatorio:')) return EventOutlinedIcon
-  if (a.destino?.startsWith('tarea:')) return AssignmentTurnedInOutlinedIcon
-  return DescriptionOutlinedIcon
-}
+/** Lo último que trajo la campana (2026-11-13): cada pantalla monta su barra, y sin esto cada cambio de pantalla
+ *  empezaba la campana en cero y la volvía a pedir. Se pinta lo último y se pregunta solo si pasaron 15 s. */
+let MEMO: { avisos: Aviso[]; pendientes: number; en: number } | null = null
 
 export default function CampanaNotificaciones() {
   const navegar = useNavigate()
-  const [avisos, setAvisos] = useState<Aviso[]>([])
-  const [pendientes, setPendientes] = useState(0)
+  const [avisos, setAvisos] = useState<Aviso[]>(() => MEMO?.avisos ?? [])
+  const [pendientes, setPendientes] = useState(() => MEMO?.pendientes ?? 0)
+  const celular = useMediaQuery(useTheme().breakpoints.down('sm'))
   const [ancla, setAncla] = useState<HTMLElement | null>(null)
   const [nuevo, setNuevo] = useState<Aviso | null>(null)
   // El botón único del celular (src/actividad.ts): la cuenta y cómo abrir la lista.
@@ -98,6 +100,7 @@ export default function CampanaNotificaciones() {
   const cargar = useCallback(() => {
     api<{ pendientes: number; avisos: Aviso[] }>('/api/notificaciones')
       .then((r) => {
+        MEMO = { avisos: r.avisos, pendientes: r.pendientes, en: Date.now() }
         setAvisos(r.avisos)
         setPendientes(r.pendientes)
         const sinLeer = r.avisos.filter((a) => !a.leida)
@@ -126,14 +129,17 @@ export default function CampanaNotificaciones() {
   }, [])
 
   useEffect(() => {
-    cargar()
+    // Al montar (cada pantalla) y al volver a la app, solo si lo último tiene más de 15 s; en segundo plano no se
+    // pregunta (batería y datos del celular): al volver, `focus` la pone al día.
+    const siHaceFalta = () => { if (!MEMO || Date.now() - MEMO.en > 15_000) cargar() }
+    siHaceFalta()
     pedirPermisoEscritorio()
-    const t = setInterval(cargar, 30000)
-    window.addEventListener('focus', cargar)
+    const { detener } = cadaTanto(() => { if (!document.hidden) cargar() }, () => intervaloAvisos(redHolgadaAhora()))  // ritmo.ts
+    window.addEventListener('focus', siHaceFalta)
     window.addEventListener(EVENTO_AVISOS, cargar)
     return () => {
-      clearInterval(t)
-      window.removeEventListener('focus', cargar)
+      detener()
+      window.removeEventListener('focus', siHaceFalta)
       window.removeEventListener(EVENTO_AVISOS, cargar)
     }
   }, [cargar])
@@ -156,6 +162,16 @@ export default function CampanaNotificaciones() {
     api('/api/notificaciones/leer-todas', { method: 'POST' }).then(cargar).catch(() => {})
   }
 
+  const marcar = (xs: Aviso[]) => {
+    const ids = new Set(xs.filter((x) => !x.leida).map((x) => x.id))
+    if (!ids.size) return
+    // En el acto; el servidor lo confirma al recargar.
+    setAvisos((l) => l.map((x) => (ids.has(x.id) ? { ...x, leida: true } : x)))
+    setPendientes((n) => Math.max(0, n - ids.size))
+    Promise.all([...ids].map((id) => api(`/api/notificaciones/${id}/leer`, { method: 'POST' }))).then(cargar).catch(cargar)
+  }
+  const lista = <ListaAvisos avisos={avisos} pendientes={pendientes} alAbrir={(g) => void abrir(g.cabeza, g.avisos)} alMarcar={marcar} alMarcarTodo={leerTodas} />
+
   return (
     <>
       <Tooltip title={pendientes ? `${pendientes} aviso(s) sin leer` : 'Avisos'}>
@@ -165,63 +181,25 @@ export default function CampanaNotificaciones() {
           </Badge>
         </IconButton>
       </Tooltip>
-      <Menu
-        anchorEl={ancla}
-        open={ancla !== null}
-        onClose={() => setAncla(null)}
-        slotProps={{ paper: { sx: { width: 360, maxWidth: '95vw' } } }}
-      >
-        <Box sx={{ px: 2, py: 1, display: 'flex', alignItems: 'center' }}>
-          <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
-            Avisos
-          </Typography>
-          {pendientes > 0 && (
-            <Button size="small" onClick={leerTodas}>
-              Marcar todo leído
-            </Button>
-          )}
-        </Box>
-        {avisos.length === 0 && (
-          <MenuItem disabled>
-            <Typography variant="body2" color="text.secondary">
-              Sin avisos.
-            </Typography>
-          </MenuItem>
-        )}
-        {/* Agrupada y compacta (2026-10-19, Edison: «muy abrumadora»): los mensajes seguidos de una
-            misma persona son una entrada, un recordatorio dice título y cuándo, la hora va corta a la
-            derecha y el icono dice de qué es; el punto arena, lo no leído. Lógica en src/avisos.ts. */}
-        {agruparAvisos(avisos).map((g: GrupoAvisos<Aviso>) => (
-          <MenuItem
-            key={g.cabeza.id}
-            onClick={() => void abrir(g.cabeza, g.avisos)}
-            sx={{ whiteSpace: 'normal', alignItems: 'flex-start', gap: 1.25, py: 0.9, opacity: g.sinLeer ? 1 : 0.6 }}
-          >
-            <Box sx={{ mt: '2px', color: 'text.secondary', display: 'flex', flexShrink: 0 }}>
-              {(() => { const I = iconoDe(g.cabeza); return <I sx={{ fontSize: 18 }} /> })()}
-            </Box>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-                {/* Entero, nunca recortado con «…» (Edison 2026-10-19). */}
-                <Typography variant="body2" sx={{ flex: 1, fontWeight: g.sinLeer ? 600 : 500, overflowWrap: 'anywhere', lineHeight: 1.3 }}>{g.titulo}</Typography>
-                <Typography variant="caption" sx={{ color: 'text.disabled', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{horaBreve(g.cabeza.creado_en)}</Typography>
-                {g.sinLeer > 0 && <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: PALETA.dorado, flexShrink: 0, alignSelf: 'center' }} />}
-              </Box>
-              {g.detalle && (
-                <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
-                  {g.detalle}
-                </Typography>
-              )}
-            </Box>
-          </MenuItem>
-        ))}
-      </Menu>
-      <Snackbar open={nuevo !== null} autoHideDuration={12000} onClose={() => setNuevo(null)} anchorOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        <Alert severity="info" variant="filled" onClose={() => setNuevo(null)} sx={{ maxWidth: 420, alignItems: 'center' }}
+      {celular ? (
+        <HojaDeslizable abierta={ancla !== null} alCerrar={() => setAncla(null)} etiqueta="Avisos">{lista}</HojaDeslizable>
+      ) : (
+        <Popover open={ancla !== null} anchorEl={ancla} onClose={() => setAncla(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          slotProps={{ paper: { 'aria-label': 'Avisos', sx: { width: 400, maxWidth: '95vw', maxHeight: 'min(640px, calc(100dvh - 72px))', borderRadius: 3 } } }}>
+          {lista}
+        </Popover>
+      )}
+      {/* Fuera de la barra (2026-11-11): la barra superior lleva backdrop-filter, que vuelve «fixed» relativo a ella y
+          dejaba el aviso encima del título. Por un portal sale a la ventana, bajo la barra. */}
+      <Portal>
+      <Snackbar open={nuevo !== null} autoHideDuration={12000} onClose={() => setNuevo(null)} anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        sx={{ top: { xs: 64, sm: 72 } }}>
+        <Alert severity="info" variant="filled" onClose={() => setNuevo(null)} sx={{ maxWidth: 420, alignItems: 'center', '& .MuiAlert-message': { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }}
           action={nuevo && rutaAviso(nuevo) ? <Button color="inherit" size="small" onClick={() => nuevo && void abrir(nuevo)}>Abrir</Button> : undefined}>
-          {nuevo?.texto}
+          {nuevo && (({ titulo, detalle }) => <>{titulo}{detalle && <span style={{ display: 'block', fontWeight: 400, opacity: 0.8 }}>{detalle}</span>}</>)(agruparAvisos([nuevo])[0])}
         </Alert>
       </Snackbar>
+      </Portal>
     </>
   )
 }

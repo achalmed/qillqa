@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modelos import Uso, Usuario
@@ -144,9 +144,9 @@ async def resumen(sesion: AsyncSession, dias: int = 7) -> dict:
     )).all()
     nombres = dict((await sesion.execute(select(Usuario.id, Usuario.nombre_completo))).all())
     errores = (await sesion.execute(
-        select(Uso).where(Uso.momento >= desde, Uso.accion == "error").order_by(Uso.momento.desc()).limit(50)
+        select(Uso).where(Uso.momento >= desde, _error_real()).order_by(Uso.momento.desc()).limit(50)
     )).scalars().all()
-    total_errores = (await sesion.execute(select(func.count()).select_from(Uso).where(Uso.momento >= desde, Uso.accion == "error"))).scalar_one()
+    total_errores = (await sesion.execute(select(func.count()).select_from(Uso).where(Uso.momento >= desde, _error_real()))).scalar_one()
     return {
         "dias": dias,
         "modulos": [{"modulo": m or "(sin módulo)", "vistas": n, "personas": p, "duracion_media_s": round((d or 0) / 1000)} for m, n, p, d in modulos],
@@ -163,6 +163,16 @@ async def resumen(sesion: AsyncSession, dias: int = 7) -> dict:
     }
 
 
+# Avisos del navegador que no son fallos de Qillqa (2026-11-14: «ResizeObserver loop completed with undelivered
+# notifications» llenaba el centro de control de «errores» y lo ponía en rojo). Ni se cuentan ni se listan.
+_BENIGNOS = ("%ResizeObserver loop%",)
+
+
+def _error_real():
+    """Un error de la web que sí cuenta: acción «error» y detalle que no es un aviso benigno del navegador."""
+    return and_(Uso.accion == "error", *(~Uso.detalle.ilike(p) for p in _BENIGNOS))
+
+
 async def por_cuenta(sesion: AsyncSession) -> dict[int, dict]:
     """Lo último de cada cuenta (para la supervisión del administrador): último hecho, último módulo,
     aparato y versión, vistas y errores de hoy."""
@@ -176,7 +186,7 @@ async def por_cuenta(sesion: AsyncSession) -> dict[int, dict]:
             select(Uso).where(Uso.usuario_id == uid, Uso.momento == momento).limit(1)
         )).scalars().first()
         vistas_hoy = (await sesion.execute(select(func.count()).select_from(Uso).where(Uso.usuario_id == uid, Uso.accion == "vista", Uso.momento >= hoy))).scalar_one()
-        errores_hoy = (await sesion.execute(select(func.count()).select_from(Uso).where(Uso.usuario_id == uid, Uso.accion == "error", Uso.momento >= hoy))).scalar_one()
+        errores_hoy = (await sesion.execute(select(func.count()).select_from(Uso).where(Uso.usuario_id == uid, _error_real(), Uso.momento >= hoy))).scalar_one()
         ultima_vista = (await sesion.execute(
             select(Uso.modulo).where(Uso.usuario_id == uid, Uso.accion == "vista").order_by(Uso.momento.desc()).limit(1)
         )).scalar_one_or_none()

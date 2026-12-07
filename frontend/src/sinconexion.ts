@@ -348,24 +348,68 @@ export function alCambiarCola(fn: () => void): () => void {
   }
 }
 
+/** Lo que el navegador dice de la red (Network Information API; solo Chromium la tiene). */
+export type Conexion = { saveData?: boolean; effectiveType?: string }
+
+/**
+ * ¿Hay red para bajar lo que todavía no hace falta? (red lenta, 2026-11-20). No con «ahorro de datos» ni con una red
+ * que el navegador estima en 2G o 3G; sin esa información (Firefox, Safari), sí, que el service worker baja de a poco.
+ * public/sw.js aplica la MISMA regla (`redHolgada`), por si la red empeora mientras completa.
+ */
+export function redHolgada(conexion: Conexion | null | undefined): boolean {
+  if (!conexion) return true
+  if (conexion.saveData) return false
+  return !['slow-2g', '2g', '3g'].includes(conexion.effectiveType ?? '')
+}
+
+/** Lo que se espera, con la aplicación ya abierta, antes de completar el modo sin conexión: que lo primero sea de ella. */
+const ESPERA_COMPLETAR_MS = 60_000
+
 /**
  * Registra el service worker (solo en el build; ver public/sw.js).
  *
  * Cada publicación trae un sw.js distinto (vite.publicacion.ts) y el navegador lo busca al abrir;
  * como la aplicación instalada en el celular puede quedarse abierta días, además se pregunta al
  * volver a ella (cada 30 min como mucho).
+ *
+ * Al instalarse, el worker guarda solo lo justo para abrir. El resto (para abrir cualquier página sin conexión) se le
+ * pide completar un minuto después de abrir, de una versión nueva o de volver a la aplicación, si la pantalla está a la
+ * vista y la red es holgada: con señal débil, la red queda para lo que la persona está haciendo.
  */
 export function registrarServiceWorker(): void {
-  if (!('serviceWorker' in navigator) || import.meta.env.DEV) return
+  if (!('serviceWorker' in navigator)) return
+  // En DESARROLLO no debe quedar ningún worker (Edison, 2026-11-28: el entorno de prueba no abría). Si alguna vez se
+  // sirvió una versión COMPILADA en este mismo puerto, su worker sigue registrado en ese origen y responde la
+  // navegación con el index y los `/assets/` de aquella publicación, que el servidor de desarrollo ya no tiene: la
+  // pantalla se queda en «El sistema está tardando en abrir». No basta con no registrarlo: hay que retirarlo.
+  if (import.meta.env.DEV) {
+    void navigator.serviceWorker.getRegistrations().then((registros) => registros.forEach((r) => void r.unregister()))
+    void window.caches?.keys().then((nombres) =>
+      nombres.filter((n) => n.startsWith('qillqa-') || n.startsWith('sgdp-')).forEach((n) => void caches.delete(n)),
+    )
+    return
+  }
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
       .then((registro) => {
+        let plazo = 0
+        const completarLuego = () => {
+          window.clearTimeout(plazo)
+          plazo = window.setTimeout(() => {
+            const conexion = (navigator as Navigator & { connection?: Conexion }).connection
+            if (document.visibilityState !== 'visible' || !redHolgada(conexion)) return
+            registro.active?.postMessage('qillqa:completar')
+          }, ESPERA_COMPLETAR_MS)
+        }
+        completarLuego()
+        navigator.serviceWorker.addEventListener('controllerchange', completarLuego)
         let ultima = Date.now()
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState !== 'visible' || Date.now() - ultima < 30 * 60_000) return
           ultima = Date.now()
           registro.update().catch(() => undefined)
+          completarLuego()
         })
       })
       .catch(() => {

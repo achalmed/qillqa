@@ -15,10 +15,13 @@ Envelope:
   "nodos": [ {"nombre":...,"tipo":...,"categoria":...,"siglas":...,"hijos":[...]} ]
 }
 
-Uso: QILLQA_CLAVE=<clave del administrador> python3 scripts/siembra/cargar_organigrama_generico.py <envelope.json>
+Uso: python3 scripts/siembra/cargar_organigrama_generico.py <envelope.json>
+(con el token para cargas guardado: python3 scripts/token_carga.py guardar)
 """
 import json, os, sys, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 
 def req(m, p, tok=None, b=None):
     r = urllib.request.Request(BASE + p, data=json.dumps(b).encode() if b is not None else None, method=m)
@@ -28,7 +31,7 @@ def req(m, p, tok=None, b=None):
 
 def main(ruta):
     env = json.load(open(ruta))
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     by_id = {i["id"]: i for i in todas}
 

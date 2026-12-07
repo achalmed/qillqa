@@ -31,7 +31,7 @@ export default function MarcoVista({ sinMarco }: { sinMarco: React.ReactElement 
   return (
     <Box sx={{ height: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: PALETA.oscuroVisor, overflow: 'hidden' }}>
       <Box sx={{ height: ALTO_BARRA, flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 1.5, px: 2, color: '#fff' }}>
-        <Typography sx={{ fontSize: 13.5, fontWeight: 600, flex: 1 }} noWrap>
+        <Typography sx={{ fontSize: 14, fontWeight: 600, flex: 1 }} noWrap>
           Qillqa · vista {nombre.toLowerCase()} ({marco.ancho} px{marco.escala < 1 ? `, al ${Math.round(marco.escala * 100)} %` : ''})
         </Typography>
         <ElegirVista oscuro conRotulo={false} />

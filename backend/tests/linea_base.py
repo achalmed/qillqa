@@ -38,7 +38,9 @@ FOTO = Path(__file__).resolve().parent / "linea_base" / "funciones.json"
 # Dependencias que deciden quién entra, de la más fuerte a la más débil.
 ACCESOS = [
     ("solo_administrador", "administracion"),
+    ("administrador_o_carga", "administracion"),   # el Directorio, también con un token de carga
     ("usuario_actual", "sesion"),
+    ("usuario_o_carga", "sesion"),
     ("usuario_con_clave_propia", "sesion"),
     ("usuario_autenticado", "sesion_clave_temporal"),
     ("_interno", "interno"),
@@ -168,6 +170,7 @@ def foto_menu() -> list[dict]:
     """Cada módulo de MODULOS (navegacion.ts): bloques de primer nivel del arreglo, leídos como texto
     (el archivo importa íconos de MUI y no corre en node sin el empaquetador)."""
     texto = (FRONTEND / "src" / "navegacion.ts").read_text(encoding="utf-8")
+    texto_entero = texto
     inicio = texto.index("export const MODULOS")
     texto = texto[texto.index("[", texto.index("=", inicio)) + 1:]
     bloques, nivel, actual, region = [], 0, "", ""
@@ -185,27 +188,65 @@ def foto_menu() -> list[dict]:
                 bloques.append(actual)
                 actual = ""
     manifiestos = _manifiestos_web()
-    bloques += [manifiestos[n] for n in re.findall(r"desdeManifiesto\((\w+)\)", region)]
-    menu = []
+    # Un módulo puede armarse con su manifiesto y un cambio encima (`{ ...desdeManifiesto(X), oculto: true }`; el Taller
+    # además cambia la ruta y las opciones, 2026-11-29). Ese bloque ES el módulo X con lo que declare de más: se lee
+    # el manifiesto y se le superpone lo propio. Antes salía como un módulo sin nombre y X se contaba dos veces.
+    con_base = [(b, m.group(1)) for b in bloques for m in [re.search(r"\.\.\.desdeManifiesto\((\w+)\)", b)] if m]
+    literales = [b for b in bloques if not re.search(r"\.\.\.desdeManifiesto\(", b)]
+    fuera = region
     for b in bloques:
+        fuera = fuera.replace(b, "", 1)
+    sueltos = [manifiestos[n] for n in re.findall(r"desdeManifiesto\((\w+)\)", fuera)]
+
+    def leer(b: str) -> dict:
         opciones_txt = b[b.index("opciones:"):] if "opciones:" in b else ""
+        # Las opciones pueden venir en una constante del archivo (`opciones: SECCIONES_TALLER`): se lee su arreglo.
+        nombre = re.match(r"opciones:\s*([A-Z_][A-Z0-9_]*)\b", opciones_txt)
+        if nombre:
+            m = re.search(rf"const {nombre.group(1)}\b[^=]*=\s*\[", texto_entero)
+            if m:
+                resto, nivel_, fin = texto_entero[m.end():], 1, 0
+                for i, c in enumerate(resto):
+                    nivel_ += (c == "[") - (c == "]")
+                    if nivel_ == 0:
+                        fin = i
+                        break
+                opciones_txt = "opciones: [" + resto[:fin] + "]"
         # En un manifiesto web, tras las opciones vienen `cargar` y sus `pantallas` (rutas, no opciones del menú).
         opciones_txt = opciones_txt.split("cargar:")[0]
-        cabecera = b[: b.index("opciones:")] if opciones_txt else b
+        cabecera = b[: b.index("opciones:")] if "opciones:" in b else b
         roles = re.search(r"\broles:\s*\[([^\]]*)\]", cabecera)
-        menu.append({
+        return {
             "id": _cadena("id", cabecera),
             "ruta": _cadena("ruta", cabecera),
             "solo_admin": bool(re.search(r"\bsoloAdmin:\s*true", cabecera)),
             "roles": sorted(re.findall(r"'([^']+)'", roles.group(1))) if roles else [],
             "oculto": bool(re.search(r"\boculto:\s*true", cabecera)),
+            "con_opciones": "opciones:" in b,
             "opciones": sorted(
-                ({"ruta": _cadena("ruta", o), "solo_admin": bool(re.search(r"\bsoloAdmin:\s*true", o))}
-                 for o in re.findall(r"\{[^{}]*\bruta:[^{}]*\}", opciones_txt)),
+                ({"ruta": r, "solo_admin": bool(re.search(r"\bsoloAdmin:\s*true", o))}
+                 for o in re.findall(r"\{[^{}]*\bruta:[^{}]*\}", opciones_txt)
+                 # Las subsecciones de una opción (`tambien`, 2026-11-14) siguen ofrecidas: se llega por su pestaña.
+                 for r in [_cadena("ruta", o), *_tambien(o)]),
                 key=lambda x: x["ruta"],
             ),
-        })
+        }
+
+    menu = [leer(b) for b in literales + sueltos]
+    for b, nombre in con_base:
+        base, propio = leer(manifiestos[nombre]), leer(b)
+        menu.append({**base, "ruta": propio["ruta"] or base["ruta"], "oculto": propio["oculto"] or base["oculto"],
+                     "solo_admin": propio["solo_admin"] or base["solo_admin"], "roles": propio["roles"] or base["roles"],
+                     "opciones": propio["opciones"] if propio["con_opciones"] else base["opciones"]})
+    for m in menu:
+        m.pop("con_opciones", None)
     return sorted(menu, key=lambda x: x["id"])
+
+
+def _tambien(opcion: str) -> list[str]:
+    """Las rutas de `tambien: ['/a', '/b']` en el texto de una opción del menú."""
+    m = re.search(r"\btambien:\s*\[([^\]]*)\]", opcion)
+    return re.findall(r"'([^']+)'", m.group(1)) if m else []
 
 
 # --- el registro de módulos ---------------------------------------------------------------------------

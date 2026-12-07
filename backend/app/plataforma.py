@@ -13,6 +13,7 @@ mismo acceso y atendidas por la misma ruta (precedencia), y el recorrido de punt
 """
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 
 from tiqsi import Anfitrion, Manifiesto
@@ -21,21 +22,29 @@ from tiqsi import puertos as marcadores
 from app.api import admin, anuncios, auth, directorio, grafo, health, notificaciones, openproject, presencia
 from app.api import acerca as api_acerca
 from app.api import biblioteca as api_biblioteca
+from app.api import consolidados as api_consolidados
+from app.api import consultas as api_consultas
 from app.api import contrasenas as api_contrasenas
+from app.api import exportar as api_exportar
 from app.api import modulos as api_modulos
+from app.api import palabras as api_palabras
 from app.api import pegar as api_pegar
 from app.api import perfil as api_perfil
 from app.api import push as api_push
+from app.api import bot as api_bot
+from app.api import almacenamiento as api_almacenamiento
 from app.api import reglas as api_reglas
+from app.api import tokens_carga as api_tokens_carga
+from app.api import tokens_studios as api_tokens_studios
 from app.api import uso as api_uso
 from app.api import zotero as api_zotero
 from app.api.archivos import enviar_archivo
 from app.db import obtener_sesion, obtener_sesion_mediateca
-from app.seguridad import solo_administrador, usuario_actual
+from app.seguridad import solo_administrador, usuario_actual, usuario_o_studio
 from app.servicios import contratos_plataforma as contratos
 from app.servicios import avisos_chat
 from rikchay import manifiesto as fototeca_manifiesto
-from app.servicios import directorio_contrato, registro_chat
+from app.servicios import directorio_contrato, plataforma_contrato, registro_chat
 from qillqasqa import manifiesto as qillqasqa_manifiesto
 from app.servicios import biblioteca as svc_biblioteca
 from app.servicios import grafo as svc_grafo
@@ -48,9 +57,24 @@ from yupay import manifiesto as rendicion_manifiesto
 from minka import manifiesto as minka_manifiesto
 from rimay import manifiesto as rimay_manifiesto
 from punku import manifiesto as punku_manifiesto
+from raphi import config as raphi_config
+from raphi import manifiesto as raphi_manifiesto
+from yachay import config as yachay_config
+from yachay import manifiesto as yachay_manifiesto
 from app.servicios import modulos as svc_modulos
 from app.servicios.acerca import VERSION
 from app.servicios.eventos_bandeja import BandejaEventosSistema, bandeja_de_salida
+from app.config import raiz_raphi, raiz_yachay, url_raphi, url_yachay
+
+# Raphi (R6, 2026-10-27): su base y su carpeta salen de las de Qillqa si el .env no las fija, antes de que arranque
+# (sin esto usaría SQLite en la carpeta de Raphi escritorio). Su configuración se lee de nuevo con ellas.
+os.environ.setdefault("RAPHI_DATABASE_URL", url_raphi())
+os.environ.setdefault("RAPHI_DIR", str(raiz_raphi()))
+raphi_config.recargar()
+# Inteligencia Legislativa (Yachay Y1, 2026-10-27): su base y su caché salen de las de Qillqa si el .env no las fija.
+os.environ.setdefault("YACHAY_DATABASE_URL", url_yachay())
+os.environ.setdefault("YACHAY_DIR", str(raiz_yachay()))
+yachay_config.recargar()
 
 # --- tareas en segundo plano (antes, en el ciclo de vida de main.py) -------------------------------------
 
@@ -117,9 +141,17 @@ def _m(mid: str, nombre: str, routers: list, proyecto: str, **resto) -> Manifies
 MODULOS: list[Manifiesto] = [
     _m("nucleo", "Núcleo de la plataforma", [
         health.router, api_acerca.router, auth.router, notificaciones.router, anuncios.router, presencia.router,
-        api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_push.router,
-        api_perfil.router, api_modulos.router,
-    ], "qillqa", ofrece={"pegado.v1": contratos.PEGADO_V1, "calendario.v1": contratos.CALENDARIO_V1, "avisos.v1": contratos.AVISOS_V1,
+        api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_bot.router, api_almacenamiento.router, api_push.router,
+        api_perfil.router, api_modulos.router, api_tokens_carga.router, api_tokens_studios.router, api_exportar.router, api_consolidados.router,
+        api_consultas.router, api_palabras.router,
+    ], "qillqa",
+       # Lo que el núcleo lee de los módulos para la campana, el chat (avisos, muestras, registro), las etiquetas, la presencia y
+       # los consolidados (auditoría de integraciones, 2026-11-12: se usaban sin declararse; tests/test_capacidades_en_uso.py).
+       aprovecha=("documentos.v1", "proyectos.v1", "semanas.v1", "recibidos.v1", "tareas.v1", "agenda.v1", "conversaciones.v1",
+                  "medios.v2", "piezas.v1", "normas.v1", "cuadernos.v1",
+                  # El interruptor de la coyuntura diaria del Observatorio, en el centro de control del bot (2026-11-14).
+                  "observatorio.v1"),
+       ofrece={"pegado.v1": contratos.PEGADO_V1, "calendario.v1": contratos.CALENDARIO_V1, "avisos.v1": contratos.AVISOS_V1,
                # Lo que el sistema dice en el chat lo compone Qillqa (servicios/avisos_chat.py, Rimay R1).
                "redaccion.v1": avisos_chat.REDACCION_V1,
                # Lo que el chat reconoce y registra en Qillqa (servicios/registro_chat.py, Rimay R1b).
@@ -127,7 +159,9 @@ MODULOS: list[Manifiesto] = [
                # El aviso al celular es de la plataforma: el chat lo pide (Rimay R2).
                "push.v1": contratos.PUSH_V1,
                # El registro de módulos encendibles (la mesa virtual; Punku P1a).
-               "modulos.v1": contratos.MODULOS_V1},
+               "modulos.v1": contratos.MODULOS_V1,
+               # Lo que Qillqa cuenta de sí misma al motor de órdenes del chat: avisos, novedades, versión y manual (2026-11-10).
+               "plataforma.v1": plataforma_contrato.PLATAFORMA_V1},
        # Lo que cuentan y avisan los módulos aislados por su bandeja de salida (Tareas y Agenda): reglas y campana.
        eventos={"tarea.*": [_al_evento], "evento.*": [_al_evento], "agenda.*": [_al_evento], "aviso.*": [_al_aviso],
                "referencias.*": [_al_reapuntar],
@@ -135,13 +169,20 @@ MODULOS: list[Manifiesto] = [
                "entrada.*": [_al_evento],
                # Lo que cuenta el editor de piezas por su bandeja (Awana E4b): las reglas de los canales Prensa y Noticias.
                "prensa.*": [_al_evento],
+               # Inteligencia Legislativa y la Mediateca (2026-11-09): alertas, normas del día, proyectos, cuadernos, fotos oficiales.
+               "normas.*": [_al_evento], "cuaderno.*": [_al_evento], "foto.*": [_al_evento],
                # Lo que cuentan Gestión documental, Proyectos de ley y la Semana por su bandeja (Qillqasqa Q4a).
                "documento.*": [_al_qillqasqa], "proyecto.*": [_al_qillqasqa], "sr.*": [_al_qillqasqa],
+               # Una parte de un proyecto aprobada u observada («pl.parte_estado», 2026-11-09): sin esta suscripción el bus
+               # la daba por entregada sin nadie que la oyera y la regla «canal-proyectos-partes» nunca salía (2026-11-12).
+               "pl.*": [_al_qillqasqa],
                # El chat sembró temas nuevos: las reglas de fábrica que se ordenan (Rimay R2).
                "conversaciones.temas_nuevos": [avisos_chat.al_sembrar_temas]}),
     # Gestión documental, Proyectos de ley y la Semana: Qillqasqa, el mismo manifiesto que cuando corre sola (Q6a).
     *qillqasqa_manifiesto.MANIFIESTOS,
     _m("directorio", "Directorio institucional", [directorio.router], "qillqa",
+       # Lo que se le envió y lo que se recibió de cada contacto e institución (sus fichas).
+       aprovecha=("documentos.v1", "recibidos.v1"),
        ofrece={"personas.v1": contratos.PERSONAS_V1,
                # Lo que la Mesa de Partes lee y lleva al directorio (Punku P1a).
                "directorio.v1": directorio_contrato.DIRECTORIO_V1}),
@@ -152,7 +193,7 @@ MODULOS: list[Manifiesto] = [
     # Prensa (E5, 2026-10-21) es solo su página en la web: sus editores son módulos (Awana, Tullpu, Kuyuy).
     _m("prensa", "Prensa", [], "qillqa"),
     _m("mapa", "Mapa de relaciones", [grafo.router], "qillqa",
-       aprovecha=("rendiciones.v1", "documentos.v1", "proyectos.v1", "semanas.v1"),
+       aprovecha=("rendiciones.v1", "documentos.v1", "proyectos.v1", "semanas.v1", "normas.v1", "recibidos.v1"),
        # El mapa para las Estadísticas de Gestión documental (Qillqasqa Q3c).
        ofrece={"mapa.v1": svc_grafo.MAPA_V1}),
     wayra_manifiesto.MANIFIESTO,  # el kit de transmisiones (OBS): Wayra, su repositorio (wayra.manifiesto)
@@ -160,10 +201,13 @@ MODULOS: list[Manifiesto] = [
     kuyuy_manifiesto.MANIFIESTO,  # el editor de videos: Kuyuy, su repositorio (kuyuy.manifiesto)
     awana_manifiesto.MANIFIESTO,  # el editor de piezas: Awana, su repositorio (awana.manifiesto)
     qhawana_manifiesto.MANIFIESTO,  # el Observatorio de datos: Qhawana, su repositorio (qhawana.manifiesto)
+    raphi_manifiesto.MANIFIESTO,  # PDF, ofimática y conversión: Raphi, su repositorio (raphi.manifiesto; R6, 2026-10-27)
+    yachay_manifiesto.MANIFIESTO,  # Inteligencia Legislativa: Yachay, su repositorio (yachay.manifiesto; Y1, 2026-10-27)
     _m("biblioteca", "Biblioteca y Zotero", [api_biblioteca.router, api_zotero.router], "qillqa",
        # La biblioteca y Zotero para las fuentes, las citas y las notas normativas de Gestión documental (Qillqasqa Q4c).
        ofrece={"biblioteca.v1": svc_biblioteca.BIBLIOTECA_V1}),
-    _m("openproject", "OpenProject", [openproject.router], "qillqa", tareas=[_openproject]),
+    _m("openproject", "OpenProject", [openproject.router], "qillqa", tareas=[_openproject],
+       aprovecha=("documentos.v1", "proyectos.v1")),
     _m("contrasenas", "Contraseñas", [api_contrasenas.router], "qillqa",
        # Las cuentas de un sitio, para la mesa de partes de Gestión documental (Qillqasqa Q4c).
        ofrece={"credenciales.v1": api_contrasenas.CREDENCIALES_V1}),
@@ -190,11 +234,20 @@ def _ficha_cuenta(u) -> dict:
     return {"id": u.id, "usuario": u.nombre_usuario, "nombre_completo": u.nombre_completo or "", "nombres": u.nombres or "",
             "cargo": u.cargo or "", "dni": u.dni or "", "rol": u.rol, "activo": bool(u.activo),
             # El cargo que se muestra: el propio o el de su rol (Qillqasqa Q4c: el equipo del informe de la semana).
-            "cargo_vigente": u.cargo or CARGO_POR_ROL.get(u.rol, "")}
+            "cargo_vigente": u.cargo or CARGO_POR_ROL.get(u.rol, ""),
+            # Para el motor de órdenes del chat (2026-11-10): el nombre que se muestra y lo que decide un permiso, ya
+            # resuelto aquí (quien lee no compara cadenas de rol). Los dos permisos exigen la cuenta activa: una cuenta
+            # desactivada no administra ni escribe aunque conserve su rol. `es_invitado` solo dice el rol.
+            # Ni correo ni teléfono: la ficha no los lleva.
+            "nombre": u.nombre_completo or u.nombre_usuario,
+            "es_administrador": bool(u.activo) and u.rol == "administrador",
+            "puede_escribir": bool(u.activo) and u.rol != "invitado",
+            "es_invitado": u.rol == "invitado"}
 
 
 async def _cuenta(usuario_id: int) -> dict | None:
-    """«identidad.v1».cuenta: la cuenta vigente {id, usuario, nombre_completo, nombres, cargo, dni, rol, activo}."""
+    """«identidad.v1».cuenta: la cuenta vigente {id, usuario, nombre, nombre_completo, nombres, cargo, cargo_vigente, dni,
+    rol, activo, es_administrador, puede_escribir, es_invitado}."""
     from app.db import SesionAsincrona
     from app.modelos import Usuario
 
@@ -212,6 +265,24 @@ async def _cuentas() -> list[dict]:
 
     async with SesionAsincrona() as sesion:
         return [_ficha_cuenta(u) for u in (await sesion.execute(select(Usuario).order_by(Usuario.id))).scalars()]
+
+
+async def _por_usuario(nombre_usuario: str) -> dict | None:
+    """«identidad.v1».por_usuario: la cuenta con ese nombre de usuario (sin mayúsculas ni espacios de sobra), con los
+    campos de `cuenta`; None si no existe. Quien llega de fuera con el nombre de su cuenta (el puente de Telegram) se
+    resuelve aquí sin recorrer todas."""
+    from sqlalchemy import func, select
+
+    from app.db import SesionAsincrona
+    from app.modelos import Usuario
+
+    nombre = str(nombre_usuario or "").strip().lower()
+    if not nombre:
+        return None
+    async with SesionAsincrona() as sesion:
+        u = (await sesion.execute(select(Usuario).where(func.lower(Usuario.nombre_usuario) == nombre).order_by(Usuario.id)
+                                  .limit(1))).scalar_one_or_none()
+        return _ficha_cuenta(u) if u else None
 
 
 async def _de_ficha(token: str):
@@ -265,7 +336,9 @@ PROYECTO["obs"] = "wayra"
 PROYECTO["fotos"] = "tullpu"
 PROYECTO["videos"] = "kuyuy"
 PROYECTO["piezas"] = "awana"
-for _q in ("documentos", "proyectos", "representacion"):
+PROYECTO["raphi"] = "raphi"
+PROYECTO["inteligencia"] = "yachay"
+for _q in ("documentos", "proyectos", "representacion", "hojas"):
     PROYECTO[_q] = "qillqasqa"
 
 
@@ -273,13 +346,15 @@ def crear_anfitrion() -> Anfitrion:
     """Qillqa con sus puertos y todos sus módulos registrados (lanza ErrorDeMontaje si algo no encaja)."""
     anfitrion = Anfitrion("qillqa", puertos={
         "identidad.v1": SimpleNamespace(usuario_actual=usuario_actual, solo_administrador=solo_administrador,
-                                        persona=_persona, cuenta=_cuenta, cuentas=_cuentas, de_ficha=_de_ficha),
+                                        persona=_persona, cuenta=_cuenta, cuentas=_cuentas, por_usuario=_por_usuario,
+                                        de_ficha=_de_ficha),
         "archivos.v1": SimpleNamespace(enviar_archivo=enviar_archivo),
         "sesion.v1": SimpleNamespace(documental=obtener_sesion, mediateca=obtener_sesion_mediateca),
         "etiquetas.v1": SimpleNamespace(cortas_de=_cortas_de, de=_etiquetas_de, propagar=_propagar),
     }, dependencias={
-        # Los marcadores de Tiqsi que usan los módulos aislados se atienden con las cuentas de Qillqa.
-        marcadores.usuario_actual: usuario_actual,
+        # Los marcadores de Tiqsi que usan los módulos aislados se atienden con las cuentas de Qillqa. `usuario_actual`
+        # acepta además el token personal de los studios, solo en las rutas de su alcance (hoy, las de Yachay).
+        marcadores.usuario_actual: usuario_o_studio,
         marcadores.solo_administrador: solo_administrador,
     })
     anfitrion.registrar(MODULOS)

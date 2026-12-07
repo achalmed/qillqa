@@ -104,7 +104,7 @@ function Fila({ etiqueta, valor, alCopiar }: { etiqueta: string; valor: string; 
     >
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.2 }}>{etiqueta}</Typography>
-        <Typography sx={{ fontSize: 13.5, lineHeight: 1.35, wordBreak: 'break-word' }}>{valor}</Typography>
+        <Typography sx={{ fontSize: 14, lineHeight: 1.35, wordBreak: 'break-word' }}>{valor}</Typography>
       </Box>
       <Box
         component="span"
@@ -117,22 +117,46 @@ function Fila({ etiqueta, valor, alCopiar }: { etiqueta: string; valor: string; 
   )
 }
 
-/** Enlace del marcador «Autocompletar Qillqa» (se arrastra a la barra de marcadores). */
+/** Enlace del marcador «Autocompletar Qillqa» (se arrastra a la barra de marcadores).
+ *
+ *  2026-11-14 (prueba en la tableta): medía 29 px de alto y tocarlo no hacía nada, sin decir por qué. Ahora mide 36 px con
+ *  ratón y 44 con el dedo, y al pulsarlo dice cómo se usa: en la PC se arrastra a la barra de marcadores; en el celular o la
+ *  tableta no hay barra de marcadores, y lo que sirve es la «Ventana de apoyo». El aviso va como texto junto al enlace (no
+ *  un globo flotante): el marcador también se dibuja dentro de la Ventana de apoyo, que es otra ventana del navegador. */
 export function Marcador() {
   const ref = useRef<HTMLAnchorElement>(null)
+  const [explicar, setExplicar] = useState(false)
   // Por ref y no por href: React bloquea los href «javascript:».
   useEffect(() => {
     ref.current?.setAttribute('href', enlaceMarcador())
   }, [])
+  useEffect(() => {
+    if (!explicar) return
+    const t = window.setTimeout(() => setExplicar(false), 6000)
+    return () => window.clearTimeout(t)
+  }, [explicar])
+  const tactil = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
   return (
-    <Box
-      component="a"
-      ref={ref}
-      onClick={(e: React.MouseEvent) => e.preventDefault()}
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1.25, py: 0.5, borderRadius: 1, border: '1px dashed', borderColor: 'secondary.main', color: 'secondary.dark', fontSize: 13, fontWeight: 600, textDecoration: 'none', cursor: 'grab' }}
-    >
-      <AutoFixHighOutlinedIcon sx={{ fontSize: 16 }} /> Autocompletar Qillqa
-    </Box>
+    <>
+      <Box
+        component="a"
+        ref={ref}
+        title="Arrástrelo a la barra de marcadores del navegador"
+        onClick={(e: React.MouseEvent) => { e.preventDefault(); setExplicar(true) }}
+        sx={{ display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle', gap: 0.5, px: 1.25, minHeight: 36, boxSizing: 'border-box',
+          borderRadius: 1, border: '1px dashed', borderColor: 'secondary.main', color: 'secondary.dark', fontSize: 13, fontWeight: 600,
+          textDecoration: 'none', cursor: 'grab', '@media (pointer: coarse)': { minHeight: 44, px: 1.5 } }}
+      >
+        <AutoFixHighOutlinedIcon sx={{ fontSize: 16 }} /> Autocompletar Qillqa
+      </Box>
+      {explicar && (
+        <Box component="span" role="status" sx={{ display: 'block', mt: 0.75, fontSize: 13, color: 'text.secondary' }}>
+          {tactil
+            ? 'En el celular o la tableta no hay barra de marcadores: use la «Ventana de apoyo». El marcador es para la PC.'
+            : 'No se pulsa aquí: arrástrelo con el ratón a la barra de marcadores; después, en la mesa de partes, pulse el marcador.'}
+        </Box>
+      )}
+    </>
   )
 }
 
@@ -189,7 +213,7 @@ export function PanelApoyo({ documentoId, win }: { documentoId: number; win: Win
     <DocumentoCopiado.Provider value={documentoId}>
     <Box sx={{ pb: 3, bgcolor: PALETA.superficie, minHeight: '100vh' }}>
       <Box sx={{ px: 2, py: 1.25, bgcolor: PALETA.superficie, color: PALETA.texto, borderBottom: `1px solid ${PALETA.borde}` }}>
-        <Typography sx={{ fontSize: 10.5, letterSpacing: 1, textTransform: 'uppercase', color: PALETA.textoTenue }}>Qillqa · Mesa de partes</Typography>
+        <Typography sx={{ fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: PALETA.textoTenue }}>Qillqa · Mesa de partes</Typography>
         <Typography sx={{ fontWeight: 700, fontSize: 14 }}>{p.documento.numero}</Typography>
       </Box>
       <Box sx={{ p: 1.25, display: 'grid', gap: 1.25 }}>
@@ -241,7 +265,7 @@ export function PanelApoyo({ documentoId, win }: { documentoId: number; win: Win
             <FormControlLabel
               sx={{ display: 'flex', ml: 0, mt: 0.5 }}
               control={<Checkbox size="small" checked={conAcceso} onChange={(e) => setConAcceso(e.target.checked)} />}
-              label={<Typography sx={{ fontSize: 12.5 }}>Incluir usuario y contraseña</Typography>}
+              label={<Typography sx={{ fontSize: 13 }}>Incluir usuario y contraseña</Typography>}
             />
           )}
           <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
@@ -270,7 +294,7 @@ function Plegable({ titulo, children }: { titulo: string; children: React.ReactN
   if (Array.isArray(hijos) && !hijos.length) return null
   return (
     <Box sx={{ borderTop: `1px solid ${PALETA.borde}`, mt: 0.75, pt: 0.5 }}>
-      <Button size="small" onClick={() => setAbierto((v) => !v)} sx={{ px: 0.5, fontSize: 12.5 }}>{abierto ? '▾' : '▸'} {titulo}</Button>
+      <Button size="small" onClick={() => setAbierto((v) => !v)} sx={{ px: 0.5, fontSize: 13 }}>{abierto ? '▾' : '▸'} {titulo}</Button>
       {abierto && <Box>{children}</Box>}
     </Box>
   )

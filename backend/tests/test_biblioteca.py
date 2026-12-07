@@ -80,7 +80,7 @@ def test_citas(libros):
     assert libros[1]["cita_apa_md"] == "Wooldridge, J. M. (2010). *Introducción a la econometría*. Cengage."
     assert libros[1]["cita_corta"] == "Wooldridge, 2010"
     # Autor corporativo que es también la editorial: no se repite; sin año, «s. f.».
-    assert libros[3]["cita_apa"] == "Banco Central de Reserva del Perú (s. f.). Memoria anual."
+    assert libros[3]["cita_apa"] == "Banco Central de Reserva del Perú. (s. f.). Memoria anual."
     assert libros[3]["cita_corta"] == "Banco Central de Reserva del Perú, s. f."
     # Tres autores: APA 7 «et al.» en la cita corta; el DOI como URL al final.
     assert libros[4]["cita_apa"] == ("Clarida, R., Galí, J. y Gertler, M. (1999). The science of monetary policy. "
@@ -139,6 +139,10 @@ def _core_biblioteca():
     "Jeffrey M.| Wooldridge", "Julio Cotler", "Hernando de Soto", "Jean-Luc| Godard", "INEI",
     "Banco Central de Reserva del Perú", "Superintendencia de Banca, Seguros y AFP", "Wasserman| L.",
     "Transparencia Internacional", "PROMPERÚ (adscrito a MINCETUR)", "JUAN PÉREZ", "Juan Carlos de la Cruz",
+    # Los que se partían hasta el 2026-11-23, y las personas que no deben tomarse por institución.
+    "Jurado Nacional de Elecciones", "Municipalidad Provincial de Huamanga", "Library of Congress", "R Core Team",
+    "Mesa de Concertación para la Lucha contra la Pobreza", "Red de Salud San Francisco", "Write the Docs",
+    "ISO/TC 46/SC 11", "Citation Style Language", "Carlos Mesa", "Luis Company", "William of Ockham",
 ])
 def test_espejo_de_core(nombre):
     """El espejo coincide con core/py-common/biblioteca.py (si el workspace está a mano)."""
@@ -148,3 +152,95 @@ def test_espejo_de_core(nombre):
     assert b.autor_apa(nombre) == core.autor_apa(nombre)
     d = {"autores": [nombre, "Julio Cotler"], "titulo": "Un título", "pubdate": "2001-01-01", "editorial": "IEP"}
     assert b.cita_apa({**d, "anio": "2001"}, cursiva=True) == core.apa(d)
+
+
+@pytest.mark.parametrize("tabla", ["_PARTICULAS", "_INSTITUCION", "_INSTITUCION_INICIAL", "_ENLACES", "_INSTITUCION_NOMBRE"])
+def test_espejo_de_los_vocabularios(tabla):
+    """Una palabra que entra en core y no aquí (o al revés) falla, esté o no entre los nombres de arriba."""
+    core = _core_biblioteca()
+    if core is None:
+        pytest.skip("sin workspace: core/py-common/biblioteca.py no está")
+    assert getattr(b, tabla) == getattr(core, tabla)
+
+
+@pytest.mark.parametrize("nombre, firma", [
+    ("Jurado Nacional de Elecciones", "Jurado Nacional de Elecciones"), ("Carlos Mesa", "Mesa, C."),
+])
+def test_autor_corporativo_entero(nombre, firma):
+    """Sin workspace también: la institución va entera y la persona se parte."""
+    assert b.autor_apa(nombre) == firma
+
+
+# --- las normas publicadas que llegan como anexo a la Mesa de Partes (2026-11-18) ------------------------------------
+
+ESQUEMA_NORMAS = """
+CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, pubdate TEXT, path TEXT);
+CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, uncompressed_size INTEGER, name TEXT);
+CREATE TABLE identifiers (id INTEGER PRIMARY KEY, book INTEGER, type TEXT, val TEXT);
+"""
+
+
+@pytest.fixture()
+def con_normas(tmp_path, monkeypatch):
+    """Una biblioteca con tres normas: la Ley 32568 (por identificador), un decreto con la grafía abreviada y una
+    resolución que solo se reconoce por el título; cada una con su PDF."""
+    base = tmp_path / "biblioteca" / "metadata.db"
+    base.parent.mkdir()
+    c = sqlite3.connect(base)
+    c.executescript(ESQUEMA_NORMAS)
+    pdfs = {}
+    for bid, titulo, ident, contenido in (
+            (10, "Ley que autoriza el nombramiento", "ley_32568", b"%PDF-1.7 ley 32568"),
+            (11, "Decreto supremo de vivienda", "ds_012-2021-vivienda", b"%PDF-1.7 ds 012"),
+            (12, "Resolución Ministerial N.° 179-2026-TR, que aprueba el proyecto", "", b"%PDF-1.7 rm 179"),
+            (13, "Reglamento de la Ley N.° 32568", "", b"%PDF-1.7 reglamento")):
+        carpeta = f"Autor/{titulo[:10]} ({bid})"
+        (base.parent / carpeta).mkdir(parents=True)
+        (base.parent / carpeta / "libro.pdf").write_bytes(contenido)
+        pdfs[bid] = base.parent / carpeta / "libro.pdf"
+        c.execute("INSERT INTO books VALUES (?, ?, '2026-01-01', ?)", (bid, titulo, carpeta))
+        c.execute("INSERT INTO data (book, format, uncompressed_size, name) VALUES (?, 'PDF', ?, 'libro')", (bid, len(contenido)))
+        if ident:
+            c.execute("INSERT INTO identifiers (book, type, val) VALUES (?, 'norma', ?)", (bid, ident))
+    c.commit()
+    c.close()
+    monkeypatch.setattr(b, "ruta_base", lambda: base)
+    return pdfs
+
+
+def test_clave_norma():
+    assert b.clave_norma("Ley N.º 32568") == b.clave_norma("ley_32568") == "ley 32568"
+    assert b.clave_norma("Decreto Supremo N° 012-2021-VIVIENDA") == b.clave_norma("ds_012_2021_vivienda") \
+        == "decreto supremo 12 2021 vivienda"
+    assert b.clave_norma("RESOLUCIÓN MINISTERIAL Nº 179-2026-TR") == "resolucion ministerial 179 2026 tr"
+
+
+def test_norma_por_identificador_huella_y_titulo(con_normas):
+    import hashlib
+
+    # Por el identificador `norma:` (también con la grafía abreviada); el reglamento de la ley NO es la ley.
+    hallado = b.norma("Ley N.° 32568")
+    assert [h["calibre_id"] for h in hallado] == [10] and hallado[0]["por"] == "identificador" and not hallado[0]["identico"]
+    assert b.norma("Decreto Supremo N.º 012-2021-VIVIENDA")[0]["calibre_id"] == 11
+    # Por el título que empieza con la norma.
+    assert b.norma("Resolución Ministerial 179-2026-TR")[0]["por"] == "título"
+    # El mismo archivo: idéntico, aunque el nombre de la norma no se haya leído; y su ruta es la del PDF de la biblioteca.
+    contenido = con_normas[10].read_bytes()
+    sha = hashlib.sha256(contenido).hexdigest()
+    por_huella = b.norma("", sha, len(contenido))
+    assert por_huella[0]["calibre_id"] == 10 and por_huella[0]["identico"] and por_huella[0]["ruta"] == str(con_normas[10])
+    # Con la clave y la huella, la misma norma sale idéntica.
+    assert b.norma("ley 32568", sha, len(contenido))[0]["identico"] is True
+    # Otra norma, nada.
+    assert b.norma("Ley 32569") == []
+    assert b.pdf_de(12)["ruta"] == str(con_normas[12]) and b.pdf_de(99) is None
+
+
+def test_norma_sin_biblioteca(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, "ruta_base", lambda: tmp_path / "no-existe.db")
+    assert b.norma("Ley 32568") == [] and b.pdf_de(1) is None
+    assert not (tmp_path / "no-existe.db").exists()
+
+
+def test_biblioteca_v1_ofrece_normas():
+    assert {"norma", "pdf"} <= set(dir(b.BIBLIOTECA_V1))

@@ -19,7 +19,7 @@ import Fab from '@mui/material/Fab'
 import Typography from '@mui/material/Typography'
 import AppsIcon from '@mui/icons-material/Apps'
 import CloseIcon from '@mui/icons-material/Close'
-import { PALETA } from '../paleta'
+import { usarPaleta } from '@qillqa/tiqsi'
 import type { Modulo, Opcion } from '../navegacion'
 
 /** Separación del botón al borde (la misma del «Nueva conversación» del chat). */
@@ -27,9 +27,8 @@ export const MARGEN_FLOTANTE = 16
 /** Lo que el contenido deja libre al final para que el botón no tape la última fila. */
 export const RESERVA_FLOTANTE = 80
 
-const SOMBRA = PALETA.sombraFlotante
-
 function Opcion1({ o, actual, alPulsar, orden, abierta }: { o: Opcion; actual: boolean; alPulsar: () => void; orden: number; abierta: boolean }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const Icono = o.icono
   const colorIcono = actual ? PALETA.sobrePrimario : o.accion ? PALETA.dorado : PALETA.guinda
   return (
@@ -48,8 +47,8 @@ function Opcion1({ o, actual, alPulsar, orden, abierta }: { o: Opcion; actual: b
       <Typography
         component="span"
         sx={{
-          fontSize: 13.5, fontWeight: actual ? 700 : 500, color: actual ? 'primary.main' : 'text.primary',
-          bgcolor: 'background.paper', px: 1.25, py: 0.5, borderRadius: 1.5, boxShadow: SOMBRA, whiteSpace: 'nowrap',
+          fontSize: 14, fontWeight: actual ? 700 : 400, color: actual ? 'primary.main' : 'text.primary',
+          bgcolor: 'background.paper', px: 1.25, py: 0.5, borderRadius: 1.5, boxShadow: PALETA.sombraFlotante, whiteSpace: 'nowrap',
         }}
       >
         {o.etiqueta}
@@ -58,7 +57,7 @@ function Opcion1({ o, actual, alPulsar, orden, abierta }: { o: Opcion; actual: b
         component="span"
         sx={{
           width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', flex: '0 0 auto',
-          bgcolor: actual ? PALETA.guinda : 'background.paper', color: colorIcono, boxShadow: SOMBRA,
+          bgcolor: actual ? PALETA.guinda : 'background.paper', color: colorIcono, boxShadow: PALETA.sombraFlotante,
           '& svg': { fontSize: 20 },
         }}
       >
@@ -83,6 +82,7 @@ export default function BotonModulo({
   /** Distancia al borde inferior (más alta si hay barra inferior). */
   abajo: string
 }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const [abierta, setAbierta] = useState(false)
   // Arriba las acciones (crear, incorporar), abajo las secciones: la sección más usada queda junto al pulgar.
   const lista = [...opciones.filter((o) => o.accion), ...opciones.filter((o) => !o.accion)]
@@ -126,7 +126,6 @@ export default function BotonModulo({
         ))}
       </Box>
       <Fab
-        color="primary"
         aria-label={abierta ? 'Cerrar las opciones' : `Opciones de ${modulo.nombre}`}
         aria-expanded={abierta}
         onClick={() => setAbierta((a) => !a)}

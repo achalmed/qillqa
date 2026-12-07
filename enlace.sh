@@ -40,14 +40,18 @@ ACCION="${1:-abrir}"
 # Si en .env están TELEGRAM_TOKEN y TELEGRAM_CHAT, se avisa al grupo del
 # despacho cuando el sistema queda arriba. Con enlace fijo el aviso ya no
 # es imprescindible, pero sirve para saber que la laptop está encendida.
+# Nunca al grupo del equipo (2026-11-10, Edison: «Qillqa encendido… parece spam, mejor evitar mandar ese mensaje»):
+# el aviso del arranque solo sale si el .env trae TELEGRAM_AVISOS_CHAT (p. ej. el chat privado de quien administra con
+# el bot). Sin esa variable, el arranque no escribe a nadie.
 avisar_telegram() {
   local texto="$1"
   # shellcheck disable=SC1091
   source "$DIR/entorno.sh" && qillqa_cargar_env 2>/dev/null || true
-  [[ -z "${TELEGRAM_TOKEN:-}" || -z "${TELEGRAM_CHAT:-}" ]] && return 0
+  [[ -z "${TELEGRAM_TOKEN:-}" || -z "${TELEGRAM_AVISOS_CHAT:-}" ]] && return 0
+  [[ "${TELEGRAM_AVISOS_CHAT}" == "${TELEGRAM_CHAT:-}" ]] && return 0   # nunca el grupo, aunque se configure así
   curl -s -m 10 -X POST \
     "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-    -d "chat_id=${TELEGRAM_CHAT}" \
+    -d "chat_id=${TELEGRAM_AVISOS_CHAT}" \
     -d "disable_web_page_preview=true" \
     --data-urlencode "text=${texto}" >/dev/null 2>&1 || true
 }

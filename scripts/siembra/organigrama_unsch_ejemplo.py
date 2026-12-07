@@ -6,7 +6,10 @@ de OCR corregidos. Dependencias según las secciones "Órganos dependientes del
 Rectorado / Vicerrectorado Académico / Vicerrectorado de Investigación".
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "unsch.edu.pe (transparencia) — UNSCH: Estructura Orgánica del ROF 2021 (Art. 5)"
 URL_FUENTE = 'https://enlinea2.unsch.edu.pe/new_transparencia/wp-content/uploads/2023/08/ROF-2021-RR-041-2021-UNSCH.pdf'
 FECHA = "2026-08-24"
@@ -93,7 +96,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     u = next(i for i in todas if i["siglas"] == "UNSCH" or "San Cristóbal de Huamanga" in i["nombre"])
     print(f"UNSCH: id={u['id']}")

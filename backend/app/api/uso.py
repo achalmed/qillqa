@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import config
 from app.db import obtener_sesion
 from app.modelos import Usuario
-from app.seguridad import solo_administrador
+from app.seguridad import sesion_vigente, solo_administrador
 from app.servicios import presencia as svc_presencia
 from app.servicios import uso as svc
 
@@ -38,7 +38,7 @@ async def _usuario_del_lote(peticion: Request, lote: Lote, sesion: AsyncSession)
     except jwt.InvalidTokenError:
         return None
     u = (await sesion.execute(select(Usuario).where(Usuario.id == int(carga["sub"])))).scalar_one_or_none()
-    return u if u and u.activo else None
+    return u if sesion_vigente(carga, u) else None
 
 
 @router.post("", status_code=status.HTTP_204_NO_CONTENT)

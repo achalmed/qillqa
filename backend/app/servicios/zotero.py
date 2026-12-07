@@ -18,7 +18,7 @@ Dos caminos, en este orden:
    fija ahí); si falta, se pide a Better BibTeX por JSON-RPC (`item.citationkey`).
 2. Con Zotero CERRADO, una COPIA de `zotero.sqlite` (y su `-wal`) en una carpeta temporal,
    leída y borrada al instante: nunca se abre la base viva (Zotero la bloquea y escribir es
-   de `scripts-biblioteca`, por su puerta única). Se carga en memoria y se recarga solo si
+   de `biblioteca-studio`, por su puerta única). Se carga en memoria y se recarga solo si
    cambia el `mtime`. La referencia y la cita se arman entonces con el respaldo APA 7 del
    Qillqa y van MARCADAS (`formateado_por = 'qillqa-respaldo'`): no son de Zotero.
 

@@ -23,7 +23,7 @@ function Renglon({ icono, etiqueta, valor, children }: { icono: React.ReactNode;
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1.25, minHeight: 60, '& + &': { borderTop: '1px solid', borderColor: 'divider' } }}>
       <Box sx={{ color: PALETA.textoTenue, display: 'flex', flexShrink: 0 }}>{icono}</Box>
       <Box sx={{ minWidth: 0, flex: 1 }}>
-        <Typography sx={{ fontSize: 15.5, lineHeight: 1.3 }}>{etiqueta}</Typography>
+        <Typography sx={{ fontSize: 16, lineHeight: 1.3 }}>{etiqueta}</Typography>
         <Typography variant="caption" color="text.secondary" component="div" sx={{ lineHeight: 1.35 }}>{valor}</Typography>
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>{children}</Box>

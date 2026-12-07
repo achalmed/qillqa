@@ -32,7 +32,9 @@ def test_imagen_del_chat_no_exige_mesa_de_partes():
     assert registro_chat.ofrecer_archivo("oficio.pdf")[0]["accion"] == "archivo_a_recibidos"
     assert registro_chat.ofrecer_archivo("carta.docx")[0]["accion"] == "archivo_a_recibidos"
     assert registro_chat.ofrecer_archivo("video.mp4")[0]["accion"] == "archivo_a_mediateca"
-    assert registro_chat.ofrecer_archivo("datos.xlsx") == []
+    # Un Excel también es un documento recibido (2026-11-07: «los Excel no los está reconociendo»); un ejecutable, no.
+    assert registro_chat.ofrecer_archivo("datos.xlsx")[0]["accion"] == "archivo_a_recibidos"
+    assert registro_chat.ofrecer_archivo("instalador.exe") == []
     # Con el bloque `documento-recibido` en el mensaje, la foto ES el documento escaneado.
     assert registro_chat.ofrecer_archivo("escaneo.jpg", con_bloque_recibido=True)[0]["accion"] == "archivo_a_recibidos"
     assert registro_chat.ofrecer_archivo("oficio.pdf", con_bloque_recibido=True)[0]["accion"] == "archivo_a_recibidos"

@@ -1,0 +1,51 @@
+# backend/app/esquemas/pegado/mensaje-envio.yml — contrato de pegado: el mensaje con que se envía un documento por WhatsApp o correo
+# Contrato de pegado: las partes EDITABLES del mensaje con que el despacho hace llegar un documento propio por WhatsApp o
+# por correo (2026-10-31, Gestión documental › 06 Enviar). Lo produce prompts/06 legislativo/prompt_24_mensaje_de_envio.
+# La ventana «Enviar» de Qillqasqa (`web/src/componentes/DialogoEnviar.tsx`) lo lee con `POST /api/pegar/interpretar` y
+# aplica cada clave a su campo. Los datos protegidos (el titular, el número del documento, el destinatario, quien envía
+# y su cargo) no viajan de vuelta: los pone el servidor de Qillqasqa (`qillqasqa/servicios/envios.py`).
+tipo: mensaje-envio
+version: 1
+titulo: Mensaje de envío
+modulo: documentos
+prompt: "prompts/06 legislativo/prompt_24_mensaje_de_envio.md"
+campos:
+  documento:
+    etiqueta: Documento
+    tipo: texto
+    destino: null
+    ayuda: el número completo del documento, tal como vino en los datos; solo para comprobar que es el abierto
+  saludo:
+    etiqueta: Saludo
+    tipo: texto
+    destino: saludo
+    ayuda: «Buenos días», «Buenas tardes»; null para que el sistema lo ponga según la hora al copiar
+  presentacion:
+    etiqueta: Presentación
+    tipo: texto
+    destino: presentacion
+    ayuda: lo que precede al nombre del titular, sin él («Me comunico con usted desde el despacho»)
+  proposito:
+    etiqueta: Propósito
+    tipo: texto_largo
+    destino: proposito
+    obligatorio: true
+    ayuda: lo que sigue a «mediante el cual», en minúscula y sin punto final («se le invita a participar en …»)
+  coordinacion:
+    etiqueta: Coordinación
+    tipo: texto_largo
+    destino: coordinacion
+    ayuda: una oración completa sobre la fecha, el horario o el seguimiento; null si no hace falta
+  agradecimiento:
+    etiqueta: Agradecimiento
+    tipo: texto
+    destino: agradecimiento
+  despedida:
+    etiqueta: Despedida
+    tipo: texto
+    destino: despedida
+    ayuda: «Saludos cordiales», «Atentamente»; sin el nombre de quien envía
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null

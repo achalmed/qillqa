@@ -111,6 +111,9 @@ def _vista() -> dict:
 PUBLICAS_CONOCIDAS = {
     "/api/health", "/api/auth/login", "/api/auth/clave", "/api/auth/olvide", "/api/colab/estado",
     "/api/fototeca/{foto_id}/video", "/api/agenda.ics",
+    # «Mis tareas» en JSON (Minka, 2026-10-26): la suite del autor que las lleva a Super Productivity no tiene sesión;
+    # la protege la misma dirección secreta del calendario, en la cabecera X-Minka-Token, y solo lee.
+    "/api/tareas/mias.json",
     # El acuse del aviso push (2026-10-13): el service worker no tiene sesión; lo protege la firma HMAC del aviso.
     "/api/push/recibido",
     # Los lotes de uso (2026-10-19): `navigator.sendBeacon` no manda cabeceras; la sesión viaja en el
@@ -119,15 +122,27 @@ PUBLICAS_CONOCIDAS = {
     # El Observatorio de datos (Qhawana Q1, 2026-10-20): su página y su estado, públicos como antes /obs/ (indicadores
     # de fuentes oficiales; va en un marco, que no manda cabeceras).
     "/api/observatorio/estado", "/api/observatorio/plataforma.html",
+    # Y sus datos (Qhawana, rediseño del 2026-10-27, df240b5): los mismos indicadores, en `indice.json` y `tema-<clave>.json`
+    # (el nombre se valida con NOMBRE_DATOS; nada fuera de su carpeta).
+    "/api/observatorio/datos/{nombre}",
     # El kit de transmisiones (Wayra, editores E1, 2026-10-20): OBS carga sus piezas por URL, sin sesión; no llevan datos.
     "/api/obs/video/obs-studio/{ruta:path}", "/api/obs/tokens/{archivo}",
+    # Y los textos del perfil de marca con que sus piezas llenan {{titular}}, {{cargo}}, {{lema}}… (Wayra, 2026-11-14): solo
+    # lo que la transmisión muestra, nunca las rutas del perfil (`wayra/config.py::textos_del_perfil`).
+    "/api/obs/perfil",
     # El editor de fotos (Tullpu, editores E2a, 2026-10-20): sus páginas y su API las protege la cookie del editor, que da
     # `POST /api/fotos/sesion` con la ficha (el marco no manda cabeceras), como antes /estudio/; borrarla no pide nada.
     "/api/fotos", "/api/fotos/{ruta:path}", "/api/fotos/sesion",
     # El editor de videos (Kuyuy, E3), igual que el de fotos.
     "/api/videos", "/api/videos/{ruta:path}", "/api/videos/sesion",
+    # Sus reels de la radio (2026-11-14): cada ruta lee la misma cookie del editor y responde 401 sin ella.
+    *(f"/api/videos/reels/{r}" for r in ("emisiones", "emision", "sugerencias", "fuente", "video", "corte",
+                                          "subtitular", "render", "trabajo", "mediateca")),
     # El editor de piezas (Awana, E4a), igual.
     "/api/piezas/editor", "/api/piezas/editor/{ruta:path}", "/api/piezas/editor/sesion",
+    # El enlace temporal de una respuesta compartida (Mesa de Partes, 2026-11-14, punku/api_hilo.py): solo el PDF de un token
+    # vigente (se guarda su SHA-256); vencido, retirado o desconocido, el mismo 404.
+    "/api/publico/compartido/{token}",
 }
 
 
@@ -144,7 +159,11 @@ def test_solo_las_rutas_publicas_conocidas_no_piden_sesion():
 
     abiertas = set()
     for r in app.routes:
-        if isinstance(r, APIRoute) and not ({"usuario_actual", "usuario_con_clave_propia", "solo_administrador"} & deps(r.dependant, set())):
+        # usuario_o_carga y administrador_o_carga (el Directorio, 2026-10-28) piden sesión o token de carga.
+        # usuario_o_studio (el puente con Data Studio, 2026-11-18) pide sesión o el token de los studios.
+        piden = {"usuario_actual", "usuario_con_clave_propia", "solo_administrador", "usuario_o_carga", "administrador_o_carga",
+                 "usuario_o_studio"}
+        if isinstance(r, APIRoute) and not (piden & deps(r.dependant, set())):
             abiertas.add(r.path)
     mesa = {p for p in abiertas if p.startswith("/api/publico/mesa/")}
     assert mesa == {f"/api/publico/mesa/{x}" for x in ("config", "enviar", "seguimiento", "cargo", "respuesta", "subsanar")}

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import date
 import quopri
 import re
 import unicodedata
@@ -41,9 +42,14 @@ def plano(texto: str) -> str:
 def clave_nombre(nombre: str) -> str:
     """El nombre como conjunto de palabras ordenadas: «Pérez Quispe, Juan» y «Juan Pérez Quispe»
     dan la misma clave. Vacío si tiene una sola palabra (un nombre suelto no basta para decir que
-    dos fichas son la misma persona)."""
-    palabras = sorted(re.findall(r"[a-zñ0-9]+", plano(nombre)))
-    return " ".join(palabras) if len(palabras) >= 2 else ""
+    dos fichas son la misma persona). Es el criterio común de la plataforma (`tiqsi.nombres_de_persona`, 2026-11-12):
+    la Mesa de Partes, la Agenda y la Semana comparan con él."""
+    try:
+        from tiqsi.nombres_de_persona import clave_nombre as comun
+    except ImportError:   # un Tiqsi anterior al 2026-11-12: la regla de siempre (la misma)
+        palabras = sorted(re.findall(r"[a-zñ0-9]+", plano(nombre)))
+        return " ".join(palabras) if len(palabras) >= 2 else ""
+    return comun(nombre)
 
 
 def digitos(texto: str) -> str:
@@ -75,6 +81,110 @@ def normalizar_celular(texto: str) -> str:
 
 def es_celular_peruano(texto: str) -> bool:
     return bool(re.fullmatch(r"9\d{8}", normalizar_celular(texto)))
+
+
+def partir_numeros(texto: str) -> list[str]:
+    """Varios celulares peruanos PEGADOS en un solo campo («987111222955444333») → cada uno («987111222»,
+    «955444333»); el prefijo 51 o 0051 delante de cada uno se quita. Vacío si el texto no se parte limpio en
+    celulares de nueve dígitos que empiezan con 9 (entonces no se adivina). Un solo número no se parte."""
+    d = digitos(texto)
+    if d.startswith("0051"):
+        d = d[2:]
+    numeros: list[str] = []
+    while d:
+        if d.startswith("51") and len(d) >= 11 and d[2] == "9":
+            d = d[2:]
+        if len(d) >= 9 and d[0] == "9":
+            numeros.append(d[:9])
+            d = d[9:]
+        else:
+            return []
+    return numeros if len(numeros) > 1 else []
+
+
+# Títulos y tratamientos escritos delante del nombre (2026-10-27, Edison: «Mg., Doctor… deben estar en el tratamiento, no en el nombre»).
+TITULOS = {
+    "dr": "Doctor:", "dra": "Doctora:", "mg": "Magíster:", "mgtr": "Magíster:", "mag": "Magíster:", "mtr": "Magíster:",
+    "ing": "Ingeniero:", "lic": "Licenciado:", "prof": "Profesor:", "abog": "Abogado:", "abg": "Abogado:", "arq": "Arquitecto:",
+    "econ": "Economista:", "cpc": "Contador:", "sr": "Señor:", "sra": "Señora:", "srta": "Señorita:",
+    "señor": "Señor:", "señora": "Señora:", "señorita": "Señorita:", "señores": "Señores:", "señoras": "Señoras:",
+    "doctor": "Doctor:", "doctora": "Doctora:", "magister": "Magíster:", "ingeniero": "Ingeniero:", "ingeniera": "Ingeniera:",
+    "licenciado": "Licenciado:", "licenciada": "Licenciada:", "profesor": "Profesor:", "profesora": "Profesora:",
+}
+
+
+def separar_titulo(nombre: str) -> tuple[str, str]:
+    """«Mg. Emiliana Meza» → («Magíster:», «Emiliana Meza»); «Dra. Lourdes Vigil» → («Doctora:», …); sin título delante,
+    («», el nombre tal cual). Solo la primera palabra, con o sin punto."""
+    t = (nombre or "").strip()
+    m = re.match(r"^([A-Za-zÁÉÍÓÚÑáéíóúñ]+)\.?\s+(.+)$", t)
+    if not m:
+        return "", t
+    clave = plano(m.group(1))
+    resto = m.group(2).strip()
+    if clave in TITULOS and resto[:1].isupper() and plano(resto.split()[0]) not in ("de", "del", "la", "el"):
+        return TITULOS[clave], resto
+    return "", t
+
+
+def recortar_cargo(cargo: str, entidades: list[str]) -> str:
+    """Quita del cargo la entidad que ya está en su campo («Secretario General del SOMPH» → «Secretario General»;
+    «Representante del SITRAOBREMUN en la comisión negociadora» → «Representante en la comisión negociadora»;
+    «Dirigente del comité provincial del SUTEP Huanta» → «Dirigente del comité provincial»): el nexo («del», «de la»,
+    «de los», «de las», «de», «en la», «en el») seguido de las palabras de una de las entidades (sin tildes ni
+    mayúsculas). Nada más se toca."""
+    palabras = (cargo or "").split()
+    alias = [plano(e).split() for e in entidades if e and e.strip()]
+    alias = [a for a in alias if a]
+    if not palabras or not alias:
+        return (cargo or "").strip()
+    nexos = {"del", "de", "en"}
+    articulos = {"la", "los", "las", "el"}
+    i = 0
+    salida: list[str] = []
+    while i < len(palabras):
+        if palabras[i].lower() in nexos:
+            j = i + 1
+            if j < len(palabras) and palabras[j].lower() in articulos:
+                j += 1
+            quitado = False
+            for a in sorted(alias, key=len, reverse=True):
+                if [plano(w) for w in palabras[j:j + len(a)]] == a:
+                    i = j + len(a)
+                    quitado = True
+                    break
+            if quitado:
+                continue
+        salida.append(palabras[i])
+        i += 1
+    return " ".join(salida).strip(" ,")
+
+
+def partir_anexo(texto: str) -> tuple[str, str]:
+    """Un teléfono escrito con su anexo dentro («(01) 311-7777 anexo 7400, 7401», «anexo 3702») → el teléfono y el
+    anexo por separado («(01) 311-7777», «7400, 7401»; «», «3702»). Sin «anexo» en el texto, vuelve tal cual y vacío."""
+    m = re.search(r"\b(anexos?|anx\.?|ext\.?)\s*:?\s*(.+)$", texto or "", flags=re.IGNORECASE)
+    if not m:
+        return (texto or "").strip(), ""
+    anexo = re.sub(r"\s+", " ", m.group(2)).strip(" ,;")
+    return (texto[: m.start()] or "").strip(" ,;-"), anexo
+
+
+# Un teléfono real tiene entre 6 dígitos (un fijo corto) y 15 (el máximo internacional, E.164).
+def validar_telefono(texto: str, rotulo: str = "celular") -> str:
+    """El número limpio (`normalizar_celular`), o ValueError con el motivo (2026-10-27, Edison al ver celulares de
+    18 y 36 dígitos en las fichas: «no puede ser que nuestra base de datos esté aceptando esos errores»): más de
+    15 dígitos son varios números pegados, y menos de 6 no es un teléfono."""
+    d = digitos(texto)
+    if not d:
+        return ""
+    if len(d) > 15:
+        varios = partir_numeros(texto)
+        pista = f": parecen {len(varios)} celulares pegados ({', '.join(varios)}); va uno por campo" if varios else " (más de 15 dígitos)"
+        raise ValueError(f"El {rotulo} no es un número válido{pista}.")
+    if len(d) < 6:
+        raise ValueError(f"El {rotulo} tiene menos de 6 dígitos.")
+    return normalizar_celular(texto)
 
 
 def limpiar_etiquetas(etiquetas) -> list[str]:
@@ -488,13 +598,21 @@ def a_vcard(personas: list[dict]) -> str:
         nombre = (p.get("nombre") or "").strip()
         if not nombre:
             continue
-        lineas = ["BEGIN:VCARD", "VERSION:3.0", f"FN:{_escapar(nombre)}", f"N:;{_escapar(nombre)};;;"]
+        # Con nombres y apellidos aparte (2026-10-23), el N: los lleva en su sitio (apellidos;nombres).
+        if p.get("apellidos") or p.get("nombres"):
+            n = f"N:{_escapar(p.get('apellidos') or '')};{_escapar(p.get('nombres') or '')};;;"
+        else:
+            n = f"N:;{_escapar(nombre)};;;"
+        lineas = ["BEGIN:VCARD", "VERSION:3.0", f"FN:{_escapar(nombre)}", n]
         if p.get("institucion_nombre") or p.get("area"):
             lineas.append(f"ORG:{_escapar(p.get('institucion_nombre', ''))}" + (f";{_escapar(p['area'])}" if p.get("area") else ""))
-        if p.get("cargo"):
-            lineas.append(f"TITLE:{_escapar(p['cargo'])}")
+        titulo = p.get("cargo") or p.get("organizacion_cargo") or ""
+        if titulo:
+            lineas.append(f"TITLE:{_escapar(titulo)}")
         if p.get("celular"):
             lineas.append(f"TEL;TYPE=CELL:{_tel_internacional(p['celular'])}")
+        if p.get("celular2"):
+            lineas.append(f"TEL;TYPE=CELL:{_tel_internacional(p['celular2'])}")
         if p.get("telefono"):
             fijo = p["telefono"] + (f" anexo {p['anexo']}" if p.get("anexo") else "")
             lineas.append(f"TEL;TYPE=WORK:{_escapar(fijo)}")
@@ -536,5 +654,351 @@ def propuesta_remitente(r: dict) -> dict:
             persona = {"nombre": r["representante"].strip(), "cargo": (r.get("cargo") or "").strip(), "celular": celular, "email": correo,
                        "etiquetas": [ETIQUETA_MESA]}
         return {"persona": persona, "institucion": institucion}
-    return {"persona": {"nombre": (r.get("nombre") or "").strip(), "cargo": "", "celular": celular, "email": correo,
-                        "etiquetas": [ETIQUETA_MESA]}, "institucion": None}
+    # El cargo de quien firma, cuando lo pide el registro de la Mesa de Partes (2026-11-15, `con_cargo`: el contacto se crea con
+    # los datos del documento); en la mesa virtual, una persona natural sigue sin cargo.
+    return {"persona": {"nombre": (r.get("nombre") or "").strip(), "cargo": (r.get("cargo") or "").strip() if r.get("con_cargo") else "",
+                        "celular": celular, "email": correo, "etiquetas": [ETIQUETA_MESA]}, "institucion": None}
+
+def cargo_sin_lugar(cargo: str, ficha) -> str:
+    """Quita del cargo el lugar que ya está en los campos de la ficha (2026-10-27, Edison: «Secretario general de Ayacucho:
+    ese lugar no va en el cargo; el lugar tiene su sitio»): el nexo («de», «del», «en», con o sin artículo) seguido,
+    si lo hay, de «región», «provincia de», «distrito de», «departamento de» o «ciudad de», y de las palabras del
+    departamento, la provincia, el distrito o el centro poblado de la ficha. Un lugar que NO es el de la ficha se queda
+    («Regidor de Huanta» en alguien de Lima no se toca: no sabemos si sobra). Nada más se toca."""
+    propios = [getattr(ficha, c, "") or "" for c in ("departamento", "provincia", "distrito", "centro_poblado")]
+    alias: list[str] = []
+    for lugar in propios:
+        if not lugar.strip():
+            continue
+        alias += [lugar, f"región {lugar}", f"región de {lugar}", f"departamento de {lugar}", f"provincia de {lugar}",
+                  f"distrito de {lugar}", f"ciudad de {lugar}"]
+    return recortar_cargo(cargo, alias)
+
+# --- la descarga con alcance (2026-10-27) -----------------------------------------------------------------------
+# Edison: «antes de descargar, elegir: todo, por departamento, por institución u organización, solo los destacados…;
+# y el .md bien organizado visualmente para compartir en grupos de Telegram o por chat». La web filtra y agrupa como en
+# la lista y manda los grupos con los ids en su orden; aquí solo se da forma. Sin emojis (paneles limpios).
+
+COLUMNAS_EXCEL = [
+    ("Grupo", 28), ("Subgrupo", 28), ("Nombre", 32), ("Tratamiento", 12), ("Cargo en la institución", 28), ("Institución", 36),
+    ("Siglas", 12), ("Organización", 32), ("Siglas org.", 12), ("Cargo en la organización", 26), ("Celular", 14), ("Otro celular", 14), ("Teléfono", 14),
+    ("Anexo", 8), ("Correo", 30), ("Departamento", 14), ("Provincia", 14), ("Distrito", 18), ("Centro poblado", 18),
+    ("Dirección", 24), ("Etiquetas", 24), ("Favorito", 9), ("Destacado", 10),
+]
+
+
+def _contar(grupo: dict, filas: dict) -> int:
+    return len({i for i in grupo.get("ids", []) if i in filas} | {i for s in grupo.get("subgrupos", []) for i in s.get("ids", []) if i in filas})
+
+
+def _legible(numero: str) -> str:
+    """«987654321» → «987 654 321»; otro número, tal cual."""
+    n = normalizar_celular(numero)
+    return f"{n[:3]} {n[3:6]} {n[6:]}" if re.fullmatch(r"9\d{8}", n) else (numero or "").strip()
+
+
+def _entidad_md(f: dict, cubiertos: tuple[str, ...]) -> str:
+    """La entidad en el .md, sin lo que ya dicen los títulos (2026-10-27, Edison: «el nombre del sindicato y el lugar se
+    repiten»): la organización sale si no se agrupó por organización; la institución, si no se agrupó por ella ni por
+    organización (bajo el título de su organización, el empleador sobra; quien no tiene organización sí lo lleva), no es
+    la misma organización y su nombre no está dentro del de la organización. Con sus siglas entre paréntesis."""
+    inst = (f.get("institucion_nombre") or "").strip()
+    org = (f.get("organizacion") or "").strip()
+    porg, pinst = plano(org), plano(inst)
+    partes = []
+    ver_inst = (inst and "institucion" not in cubiertos and "organizacion" not in cubiertos
+                and pinst != porg and not (porg and pinst and pinst in porg))
+    if ver_inst:
+        partes.append(inst + (f" ({f['institucion_siglas']})" if f.get("institucion_siglas") else ""))
+    if org and "organizacion" not in cubiertos:
+        partes.append(org + (f" ({f['organizacion_siglas']})" if f.get("organizacion_siglas") else ""))
+    return " · ".join(partes)
+
+
+def _lugar_md(f: dict, cubiertos: tuple[str, ...]) -> str:
+    """El lugar en el .md, sin lo que ya dice el título del grupo: agrupado por lugar o distrito, solo el centro poblado;
+    por departamento, provincia y distrito; por provincia, el distrito; sin agrupar por lugar, el lugar entero."""
+    niveles = [(f.get(c) or "").strip() for c in ("departamento", "provincia", "distrito")]
+    cp = (f.get("centro_poblado") or "").strip()
+    if not niveles[0]:
+        return "" if "lugar" in cubiertos else (f.get("lugar") or "").strip()
+    if "lugar" in cubiertos or "distrito" in cubiertos:
+        return cp
+    if "provincia" in cubiertos:
+        return ", ".join(x for x in (niveles[2], cp) if x)
+    if "departamento" in cubiertos:
+        return ", ".join(x for x in (niveles[1], niveles[2], cp) if x)
+    return ", ".join(x for x in (*niveles, cp) if x)
+
+
+def _campos_md(f: dict, con_notas: bool, cubiertos: tuple[str, ...] = (), marcar_destacados: bool = True) -> dict[str, str]:
+    """Lo que el .md dice de un contacto, en lista o en tabla (2026-10-27/28, Edison: «más ordenado, sin abrumar»): el
+    nombre («(destacado)» solo si se baja todo), los dos cargos sin repetir, la entidad y el lugar si los títulos no los
+    dicen, los teléfonos, los correos y las notas si se piden. Nada de etiquetas (son del sistema)."""
+    nombre = f["nombre"].strip() + (" (destacado)" if marcar_destacados and f.get("destacado") else "")
+    cargos = list(dict.fromkeys(x for x in ((f.get("organizacion_cargo") or "").strip(), (f.get("cargo") or "").strip()) if x))
+    telefonos = []
+    for campo in ("celular", "celular2", "telefono"):
+        v = (f.get(campo) or "").strip()
+        if v:
+            rotulo = "Tel." if campo == "telefono" and not es_celular_peruano(v) else "Cel."
+            telefonos.append(f"{rotulo} {_legible(v)}" + (f" anexo {f['anexo']}" if campo == "telefono" and f.get("anexo") else ""))
+    correos = [x for x in ((f.get("email") or "").strip(), (f.get("email_alterno") or "").strip()) if x]
+    notas = " ".join((f.get("notas") or "").split()) if con_notas else ""
+    return {"nombre": nombre, "cargo": " · ".join(cargos), "entidad": _entidad_md(f, cubiertos), "lugar": _lugar_md(f, cubiertos),
+            "telefono": " · ".join(telefonos), "correo": " · ".join(correos), "notas": notas}
+
+
+def _ficha_md(f: dict, con_notas: bool, cubiertos: tuple[str, ...] = (), marcar_destacados: bool = True) -> list[str]:
+    """Un contacto como ítem de lista: el nombre en negrita y el cargo; debajo, una línea por dato que haya."""
+    d = _campos_md(f, con_notas, cubiertos, marcar_destacados)
+    base = f["nombre"].strip()
+    primera = f"**{base}**" + d["nombre"][len(base):] + (f" · {d['cargo']}" if d["cargo"] else "")
+    lineas = [f"- {primera}"]
+    for linea in (d["entidad"], d["lugar"], " · ".join(x for x in (d["telefono"], d["correo"]) if x), f"Notas: {d['notas']}" if d["notas"] else ""):
+        if linea:
+            lineas.append(f"  {linea}")
+    return lineas
+
+
+# Las columnas de la tabla (2026-10-28, Edison: «que me dé la opción de tablas; unos la quieren en lista, otros en tabla»):
+# Nombre, Cargo y Teléfono siempre; Entidad, Lugar, Correo y Notas solo si alguno de la tabla los tiene.
+COLUMNAS_MD = (("nombre", "Nombre"), ("cargo", "Cargo"), ("entidad", "Entidad"), ("lugar", "Lugar"), ("telefono", "Teléfono"),
+               ("correo", "Correo"), ("notas", "Notas"))
+SIEMPRE_MD = {"nombre", "cargo", "telefono"}
+
+
+def _celda(texto: str) -> str:
+    return " ".join((texto or "").split()).replace("|", "\\|")
+
+
+def _tabla_md(ids: list[int], filas: dict, con_notas: bool, cubiertos: tuple[str, ...], marcar_destacados: bool) -> list[str]:
+    datos = [_campos_md(filas[i], con_notas, cubiertos, marcar_destacados) for i in ids if i in filas]
+    cols = [(k, r) for k, r in COLUMNAS_MD if k in SIEMPRE_MD or any(d[k] for d in datos)]
+    salida = ["| " + " | ".join(r for _, r in cols) + " |", "|" + "|".join(" --- " for _ in cols) + "|"]
+    for d in datos:
+        celdas = [f"**{_celda(d['nombre'])}**" if k == "nombre" else _celda(d[k]) for k, _ in cols]
+        salida.append("| " + " | ".join(celdas) + " |")
+    return salida
+
+
+# Las columnas que se eligen (2026-10-28, Edison: «que pueda generar tablas como esta, en varias combinaciones»: N.º,
+# Municipalidad, Gremio o sindicato, Nombre, Cargo, Lugar, Teléfono y las abreviaturas al pie). Cada una con su título
+# propio y, la institución y la organización, en siglas si se pide.
+ELEGIBLES_MD = {"numero": "N.º", "institucion": "Institución", "organizacion": "Organización", "nombre": "Nombre", "cargo": "Cargo",
+                "cargo_institucion": "Cargo en la institución", "cargo_organizacion": "Cargo en la organización", "lugar": "Lugar",
+                "telefono": "Teléfono", "correo": "Correo", "notas": "Notas"}
+
+
+def _institucion_tabla(f: dict, cubiertos: tuple[str, ...]) -> tuple[str, str]:
+    """(nombre, siglas) de la institución para su columna, con la regla de `_entidad_md`: no sale si los títulos la dicen
+    o si es la misma organización (o está dentro de su nombre)."""
+    inst, org = (f.get("institucion_nombre") or "").strip(), (f.get("organizacion") or "").strip()
+    pinst, porg = plano(inst), plano(org)
+    if not inst or "institucion" in cubiertos or "organizacion" in cubiertos or pinst == porg or (porg and pinst in porg):
+        return "", ""
+    return inst, (f.get("institucion_siglas") or "").strip()
+
+
+def _celdas_elegidas(f: dict, columnas: list[dict], con_notas: bool, cubiertos: tuple[str, ...], marcar_destacados: bool,
+                     leyenda: dict[str, str]) -> dict[str, str]:
+    """Lo de cada columna elegida para un contacto; las siglas usadas van a `leyenda` (siglas → nombre)."""
+    d = _campos_md(f, con_notas, cubiertos, marcar_destacados)
+    siglas_en = {c["clave"] for c in columnas if c.get("siglas")}
+
+    def entidad(nombre: str, siglas: str, clave: str) -> str:
+        if clave in siglas_en and siglas and plano(siglas) != plano(nombre):
+            leyenda.setdefault(siglas, nombre)
+            return siglas
+        return nombre
+
+    org = (f.get("organizacion") or "").strip() if "organizacion" not in cubiertos else ""
+    return {**d, "institucion": entidad(*_institucion_tabla(f, cubiertos), "institucion"),
+            "organizacion": entidad(org, (f.get("organizacion_siglas") or "").strip(), "organizacion") if org else "",
+            "cargo_institucion": (f.get("cargo") or "").strip(), "cargo_organizacion": (f.get("organizacion_cargo") or "").strip()}
+
+
+def _tabla_elegida(ids: list[int], filas: dict, columnas: list[dict], con_notas: bool, cubiertos: tuple[str, ...],
+                   marcar_destacados: bool, leyenda: dict[str, str], desde: int) -> list[str]:
+    """Una tabla con las columnas elegidas, en su orden y con sus títulos; una columna que nadie llena no sale (salvo N.º y
+    Nombre). `desde`: el N.º de la primera fila (la numeración sigue de una tabla a la siguiente)."""
+    datos = [_celdas_elegidas(filas[i], columnas, con_notas, cubiertos, marcar_destacados, leyenda) for i in ids if i in filas]
+    cols = [c for c in columnas if c["clave"] in ("numero", "nombre") or any(d.get(c["clave"]) for d in datos)]
+    salida = ["| " + " | ".join(_celda(c.get("rotulo") or ELEGIBLES_MD[c["clave"]]) for c in cols) + " |",
+              "|" + "|".join(" --- " for _ in cols) + "|"]
+    for n, d in enumerate(datos, start=desde):
+        celdas = [str(n) if c["clave"] == "numero" else f"**{_celda(d['nombre'])}**" if c["clave"] == "nombre" else _celda(d[c["clave"]])
+                  for c in cols]
+        salida.append("| " + " | ".join(celdas) + " |")
+    return salida
+
+
+def _ficha_elegida(f: dict, columnas: list[dict], con_notas: bool, cubiertos: tuple[str, ...], marcar_destacados: bool,
+                   leyenda: dict[str, str], numero: int) -> list[str]:
+    """Un contacto como ficha a medida (2026-10-28, Edison: «para formato lista, varias variedades similares»): «1. **Nombre**»
+    (con N.º elegido; si no, «- **Nombre**») y debajo una línea «Rótulo: valor» por cada dato elegido que tenga, en el orden
+    elegido. La sangría de cuatro espacios mantiene los datos dentro del ítem aunque el número tenga dos cifras."""
+    d = _celdas_elegidas(f, columnas, con_notas, cubiertos, marcar_destacados, leyenda)
+    base = f["nombre"].strip()
+    numerar = any(c["clave"] == "numero" for c in columnas)
+    salida = [f"{f'{numero}.' if numerar else '-'} **{base}**{d['nombre'][len(base):]}"]
+    sangria = "    " if numerar else "  "
+    for c in columnas:
+        valor = d.get(c["clave"], "") if c["clave"] not in ("numero", "nombre") else ""
+        if valor:
+            salida.append(f"{sangria}- {c.get('rotulo') or ELEGIBLES_MD[c['clave']]}: {' '.join(valor.split())}")
+    return salida
+
+
+def a_markdown(grupos: list[dict], filas: dict, titulo: str, descripcion: str = "", con_notas: bool = False, hoy: date | None = None,
+               agrupar: list[str] | tuple[str, ...] = (), marcar_destacados: bool = True, estilo: str = "lista",
+               columnas: list[dict] | None = None, seguido: bool = False, lugar_comun: str = "", conteo_titulos: bool = True,
+               abreviaturas: bool = True, nota: str = "") -> str:
+    """Los contactos como `.md` para compartir: título, fecha y conteo; un `##` por grupo y un `###` por subgrupo, cada
+    uno con cuántos trae. En `estilo` «lista», cada contacto es un ítem con el nombre en negrita y su cargo y, debajo, solo
+    lo que los títulos no dicen (`agrupar`: los modos de los títulos), los teléfonos y el correo; en «tabla», una tabla por
+    grupo con esas mismas cosas en columnas. Los ids que no están en `filas` se omiten.
+
+    `columnas` ([{clave, rotulo, siglas}], claves de `ELEGIBLES_MD`) fija qué datos salen, en qué orden y con qué rótulo:
+    en tabla, como columnas; en lista, como fichas («1. Nombre» y debajo «Rótulo: valor»). Con siglas, la institución o la
+    organización salen abreviadas y, con `abreviaturas`, explicadas al pie. `seguido`: todos sin títulos de grupo, en el
+    orden de los grupos, en una tabla o una lista (lo que los títulos decían vuelve a los datos); la numeración sigue de
+    un grupo al siguiente. `lugar_comun` («departamento», «provincia» o «distrito»): hasta dónde el título ya dice el
+    lugar. `conteo_titulos`: cuántos trae cada título. `nota`: un párrafo al final, tal como se escribe."""
+    hoy = hoy or date.today()
+    tabla = estilo == "tabla"
+    elegidas = [c for c in (columnas or []) if c.get("clave") in ELEGIBLES_MD]
+    sola = seguido
+    con_notas = con_notas or any(c["clave"] == "notas" for c in elegidas)
+    cubiertos = tuple(a for a in ((() if sola else tuple(agrupar)) + ((lugar_comun,) if lugar_comun else ())) if a)
+    total = len({i for g in grupos for i in (g.get("ids", []) + [j for s in g.get("subgrupos", []) for j in s.get("ids", [])]) if i in filas})
+    conteo = f"{total} contacto{'s' if total != 1 else ''}" + ("" if marcar_destacados else f" destacado{'s' if total != 1 else ''}")
+    salida = [f"# {titulo.strip() or 'Contactos'}", "", f"{hoy.strftime('%d/%m/%Y')} · {conteo}"
+              + (f" · {descripcion.strip()}" if descripcion.strip() else "")]
+    leyenda: dict[str, str] = {}
+    numero = [1]
+
+    def bloque(ids: list[int]) -> list[str]:
+        if elegidas and tabla:
+            hechos = _tabla_elegida(ids, filas, elegidas, con_notas, cubiertos, marcar_destacados, leyenda, numero[0])
+            numero[0] += len(hechos) - 2
+            return [""] + hechos
+        if elegidas:
+            salida_fichas = []
+            for i in ids:
+                salida_fichas += [""] + _ficha_elegida(filas[i], elegidas, con_notas, cubiertos, marcar_destacados, leyenda, numero[0])
+                numero[0] += 1
+            return salida_fichas
+        if tabla:
+            return [""] + _tabla_md(ids, filas, con_notas, cubiertos, marcar_destacados)
+        return [linea for i in ids for linea in [""] + _ficha_md(filas[i], con_notas, cubiertos, marcar_destacados)]
+
+    if sola:
+        vistos: list[int] = []
+        for g in grupos:
+            vistos += [i for i in g.get("ids", []) + [j for s in g.get("subgrupos", []) for j in s.get("ids", [])] if i in filas and i not in vistos]
+        salida += bloque(vistos)
+    for g in [] if sola else grupos:
+        n = _contar(g, filas)
+        if not n:
+            continue
+        if g.get("titulo"):
+            salida += ["", f"## {g['titulo']}" + (f" ({n})" if conteo_titulos else "")]
+        propios = [i for i in g.get("ids", []) if i in filas]
+        if propios:
+            salida += bloque(propios)
+        for s in g.get("subgrupos", []):
+            ids = [i for i in s.get("ids", []) if i in filas]
+            if not ids:
+                continue
+            salida += ["", f"### {s.get('titulo') or 'Otros'}" + (f" ({len(ids)})" if conteo_titulos else "")] + bloque(ids)
+    if leyenda and abreviaturas:
+        salida += ["", "Abreviaturas: " + "; ".join(f"{s}: {n}" for s, n in sorted(leyenda.items(), key=lambda x: plano(x[0]))) + "."]
+    if nota.strip():
+        salida += ["", nota.strip()]
+    return "\n".join(salida) + "\n"
+
+
+def a_excel(grupos: list[dict], filas: dict, titulo: str = "Contactos", con_notas: bool = False) -> bytes:
+    """Los contactos como `.xlsx`: una fila por contacto con su grupo y subgrupo, encabezado fijo, filtros y anchos
+    legibles (como el registro de visitas); las notas, en la última columna solo si se piden."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    columnas = COLUMNAS_EXCEL + ([("Notas", 40)] if con_notas else [])
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = (titulo or "Contactos")[:31].replace("/", "-")
+    hoja.append([c for c, _ in columnas])
+    for celda in hoja[1]:
+        celda.font = Font(bold=True)
+        celda.fill = PatternFill("solid", fgColor="EDEDED")
+
+    def fila_de(f: dict, grupo: str, subgrupo: str) -> list:
+        valores = [grupo, subgrupo, f.get("nombre", ""), f.get("tratamiento", ""), f.get("cargo", ""), f.get("institucion_nombre", ""),
+                   f.get("institucion_siglas", ""), f.get("organizacion", ""), f.get("organizacion_siglas", ""), f.get("organizacion_cargo", ""), f.get("celular", ""),
+                   f.get("celular2", ""), f.get("telefono", ""), f.get("anexo", ""),
+                   " · ".join(x for x in (f.get("email", ""), f.get("email_alterno", "")) if x), f.get("departamento", ""),
+                   f.get("provincia", ""), f.get("distrito", ""), f.get("centro_poblado", ""), f.get("direccion", ""),
+                   ", ".join(f.get("etiquetas") or []), "Sí" if f.get("favorito") else "", "Sí" if f.get("destacado") else ""]
+        return valores + ([f.get("notas", "")] if con_notas else [])
+
+    for g in grupos:
+        for i in g.get("ids", []):
+            if i in filas:
+                hoja.append(fila_de(filas[i], g.get("titulo", ""), ""))
+        for s in g.get("subgrupos", []):
+            for i in s.get("ids", []):
+                if i in filas:
+                    hoja.append(fila_de(filas[i], g.get("titulo", ""), s.get("titulo", "")))
+    for i, (_, ancho) in enumerate(columnas, start=1):
+        hoja.column_dimensions[hoja.cell(row=1, column=i).column_letter].width = ancho
+    for fila in hoja.iter_rows(min_row=2):
+        for celda in fila:
+            celda.alignment = Alignment(vertical="top", wrap_text=True)
+    hoja.freeze_panes = "C2"
+    hoja.auto_filter.ref = hoja.dimensions
+    salida = io.BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
+
+
+# --- la edición en masa (2026-10-28) ----------------------------------------------------------------------------
+# Edison: «marcar varios contactos, o todos los de un grupo, y editarlos en masa: institución, cargo, lugar, etiquetas y
+# destacados; que simule primero y muestre cuántos cambia». Aquí, puro: qué cambiaría en una ficha.
+
+def cambios_en_masa(f: dict, cambio: dict, destacada: bool, con_cuenta: bool, lugar_nuevo: dict | None) -> dict:
+    """Los campos que cambian en la ficha `f` (un dict como `resumen_persona`) con `cambio` (lo pedido: `institucion`
+    como {"id": …} o {"id": None} para quitarla; `cargo`, `organizacion_cargo`, `organizacion` y `organizacion_siglas` como texto; `agregar_etiquetas`,
+    `quitar_etiquetas` como listas; `destacar` True o False). `lugar_nuevo` es el lugar ya resuelto
+    ({departamento, provincia, distrito, ubigeo}) o None si no se cambia. El cargo de quien tiene cuenta no se toca
+    (lo dicta la cuenta: se cambia en Mi perfil o en Administración). Devuelve {campo: valor nuevo}."""
+    salida: dict = {}
+    inst = cambio.get("institucion")
+    if inst is not None and (inst.get("id") or None) != (f.get("institucion_id") or None):
+        salida["institucion_id"] = inst.get("id") or None
+    for campo, largo in (("cargo", 200), ("organizacion_cargo", 120), ("organizacion", 200), ("organizacion_siglas", 40)):
+        v = cambio.get(campo)
+        if v is None or (campo == "cargo" and con_cuenta):
+            continue
+        v = " ".join(str(v).split())[:largo]
+        if v != (f.get(campo) or ""):
+            salida[campo] = v
+    if lugar_nuevo is not None:
+        for campo in ("departamento", "provincia", "distrito"):
+            if (lugar_nuevo.get(campo) or "") != (f.get(campo) or ""):
+                salida.update({k: lugar_nuevo.get(k, "") for k in ("departamento", "provincia", "distrito", "ubigeo")})
+                break
+    agregar = limpiar_etiquetas(cambio.get("agregar_etiquetas") or [])
+    quitar = {plano(e) for e in cambio.get("quitar_etiquetas") or []}
+    if agregar or quitar:
+        actuales = list(f.get("etiquetas") or [])
+        nuevas = [e for e in actuales if plano(e) not in quitar]
+        for e in agregar:
+            if plano(e) not in {plano(x) for x in nuevas}:
+                nuevas.append(e)
+        if nuevas != actuales:
+            salida["etiquetas"] = nuevas
+    if cambio.get("destacar") is not None and bool(cambio["destacar"]) != destacada:
+        salida["destacado"] = bool(cambio["destacar"])
+    return salida

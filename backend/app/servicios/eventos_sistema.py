@@ -28,30 +28,107 @@ log = logging.getLogger("qillqa.eventos")
 
 # Vocabulario: nombre → (qué es, campos que viajan en `datos` y sirven en la plantilla y la condición).
 VOCABULARIO: dict[str, dict] = {
+    # Los temas que no tenían quién los alimentara (2026-11-09, Edison: «que todos los temas estén operativos»).
+    "agenda.plazos": {"que": "Lo que vence hoy y en los próximos días (cada mañana)", "campos": ["fecha", "recibidos", "tareas"]},
+    "evento.solicitado": {"que": "Alguien pidió una reunión (por confirmar)", "campos": ["titulo", "tipo_nombre", "inicio", "lugar", "descripcion"]},
+    "entrada.archivada": {"que": "Un recibido se archivó para conocimiento", "campos": ["asunto", "remitente"]},
+    "entrada.agendada": {"que": "Un recibido pasó a la agenda", "campos": ["asunto", "remitente", "agendado"]},
+    "normas.alerta": {"que": "Cambió una norma que cita un documento de la entidad", "campos": ["documento", "nivel", "normas"]},
+    "normas.peruano": {"que": "El Peruano publicó una norma que toca a la entidad", "campos": ["titulo", "entidad", "fecha", "tocan"]},
+    "normas.congreso": {"que": "Cambió de estado un proyecto de ley que se sigue", "campos": ["numero", "titulo", "estado", "fecha"]},
+    # Una norma que alguien sigue quedó tocada por una relación nueva (2026-11-12; antes «inteligencia.norma_afectada», que
+    # nadie oía): la entidad es lo de la entidad que la toca, si lo es.
+    "normas.afectada": {"que": "Una norma que se sigue quedó afectada por otra", "campos": ["norma", "clave", "tipo", "origen", "ruta", "seguidores"]},
+    "cuaderno.nota_publicada": {"que": "Se publicó una nota en un cuaderno de investigación", "campos": ["titulo", "tema", "tipo"]},
+    "foto.oficial": {"que": "Una foto quedó lista para publicar", "campos": ["titulo", "album", "fecha", "archivo"]},
+    "anuncio.publicado": {"que": "Un aviso de la entidad para todo el equipo", "campos": ["texto", "fecha"]},
+    "qillqa.novedades": {"que": "Lo nuevo de Qillqa en una actualización", "campos": ["version", "items"]},
+    "aporte.registrado": {"que": "Se registró un aporte que llegó de afuera (redes, WhatsApp, llamada o visita)",
+                          "campos": ["clase", "titulo", "resumen", "pedido", "origen", "autor", "prioridad", "agendado"]},
+    # Una noticia o un comunicado compartido desde el chat (2026-11-14, prompt 30, esquema `noticia`): su `ambito` decide el tema.
+    "noticia.registrada": {"que": "Se compartió una noticia en su tema (prompt 30)",
+                           "campos": ["titular", "genero", "medio", "fecha", "ambito", "lugar", "por_que_importa", "enlace", "temas", "referencia"]},
     "entrada.registrada": {"que": "Se registró un documento recibido", "campos": ["asunto", "remitente", "clase", "atencion", "plazo", "responsable_id", "std_numero", "via", "expediente"]},
     # Mesa de partes virtual (2026-10-12): el remitente subió lo que subsana una observación.
     "entrada.subsanada": {"que": "Llegó una subsanación por la mesa de partes virtual", "campos": ["asunto", "remitente", "responsable_id", "expediente", "fuera_de_plazo"]},
     "entrada.asignada": {"que": "Se asignó un recibido a alguien", "campos": ["asunto", "responsable_id", "atencion", "plazo"]},
-    "entrada.vencida": {"que": "Venció el plazo de un recibido sin respuesta", "campos": ["asunto", "responsable_id", "plazo"]},
+    # `aparte` (2026-12-03): «si» cuando en la pasada vencieron pocos (menos de 5) y cada uno sale en su propio aviso;
+    # «no» cuando van juntos en «entrada.vencidas». Lo decide la Mesa de Partes y lo lee la condición de la regla.
+    "entrada.vencida": {"que": "Venció el plazo de un recibido sin respuesta", "campos": ["asunto", "responsable_id", "plazo", "aparte"]},
+    # Un recibido que está POR vencer, en su propio aviso (2026-12-03): lo emite Minka cada mañana, uno por recibido,
+    # cuando son menos de cinco; de ahí en adelante van juntos en la lista de «agenda.plazos». `vence_ya` («si» = hoy o
+    # mañana) decide si su documento va debajo: el aviso se repite cada mañana y el archivo no tiene que repetirse igual.
+    "entrada.por_vencer": {"que": "El plazo de un recibido está por vencer (cada mañana, cuando son pocos)",
+                           "campos": ["asunto", "documento", "remitente", "plazo", "vence_ya"]},
+    # Un resumen por pasada (2026-11-23, Edison: 15 a 25 vencidos de golpe tapaban lo importante): los que vencieron, juntos.
+    "entrada.vencidas": {"que": "Recibidos que vencieron sin respuesta (un resumen por pasada)", "campos": ["fecha", "n", "recibidos"]},
     "entrada.respondida": {"que": "Un recibido quedó respondido", "campos": ["asunto", "responsable_id", "documento"]},
+    # Un recibido a la papelera (auditoría de integraciones, 2026-11-12): la Mesa de Partes lo emitía y se descartaba por no
+    # estar aquí; ahora queda en los eventos del sistema y una regla puede avisarlo.
+    "entrada.eliminada": {"que": "Un recibido se mandó a la papelera", "campos": ["asunto", "remitente", "clase", "responsable_id", "std_numero", "via"]},
+    # Y volvió de la papelera con su número (2026-11-12, pendiente 8): la Agenda desmarca sus vínculos.
+    "entrada.restaurada": {"que": "Un recibido volvió de la papelera", "campos": ["asunto", "remitente", "clase", "responsable_id", "std_numero", "via"]},
+    # Un recibido CADUCÓ y se fue solo a la papelera (2026-12-03; punku/caducidad.py): la invitación a un acto que ya
+    # pasó, la agenda de una sesión, una masiva que nadie tomó. Se declara por lo mismo que «entrada.eliminada» en su
+    # día: sin estar aquí se descartaba en silencio y no quedaba rastro de qué se fue ni por qué. SIN regla de fábrica
+    # a propósito: el punto de la caducidad es quitar ruido, no añadirlo al chat; que algo está por caducar lo avisa el
+    # panel «Qué deja de servir» con días de antelación, y lo que se fue queda aquí y en la bitácora.
+    "entrada.caducada": {"que": "Un recibido caducó y pasó a la papelera",
+                         "campos": ["etiqueta", "regla", "razon", "papelera_id"]},
+    # Proyecto de ley recibido (2026-11-03, prompt 25): al guardar en la Mesa de Partes la ficha de la propuesta de ley
+    # que trae un recibido (quién propone qué, qué pide a la entidad y para cuándo).
+    "entrada.proyecto_ley": {"que": "Se registró un proyecto de ley recibido", "campos": [
+        "titulo", "numero", "situacion", "origen", "proponente", "proponente_cargo", "grupo_parlamentario", "pedido", "plazo",
+        "via", "fecha_recepcion", "materia", "propuesta", "normas", "alertas", "prioridad", "resumen", "std_numero", "responsable_id"]},
     "documento.numerado": {"que": "Un documento recibió su número oficial", "campos": ["numero", "tipo", "asunto", "responsable_id", "autor_id"]},
     "documento.eliminado": {"que": "Se eliminó un documento", "campos": ["etiqueta"]},
     "proyecto.eliminado": {"que": "Se eliminó un proyecto de ley", "campos": ["etiqueta"]},
+    # El trámite de un proyecto de ley (2026-11-12, auditoría de integraciones, pendiente 4): antes solo quedaba en la
+    # bitácora; ahora lo cuenta Proyectos de ley por su bandeja.
+    "proyecto.estado": {"que": "Un proyecto de ley cambió de estado", "campos": [
+        "proyecto", "titulo", "estado", "estado_anterior", "estado_clave", "numero_oficial", "fecha_presentacion", "responsable_id"]},
+    "proyecto.numero_oficial": {"que": "Un proyecto de ley recibió su número oficial", "campos": [
+        "proyecto", "titulo", "numero_oficial", "numero_anterior", "fecha_presentacion", "responsable_id"]},
     "documento.estado": {"que": "Un documento cambió de estado", "campos": ["numero", "tipo", "asunto", "estado", "estado_anterior", "responsable_id", "autor_id"]},
+    # El cargo que llega con el documento ya enviado (2026-11-10, Edison): el aviso de Enviados se publica otra vez con él
+    # por las reglas que publicaron el «Enviado» (avisos_chat.republicar_con_el_cargo); no tiene reglas propias.
+    "documento.cargo": {"que": "Llegó el cargo de recepción de un documento enviado", "campos": ["numero", "tipo", "asunto", "estado", "cargo", "categoria", "responsable_id", "autor_id"]},
     "documento.actuacion": {"que": "Se anotó una actuación del seguimiento", "campos": ["numero", "clase", "texto", "fecha", "fuente", "responsable_id"]},
     # Estado del expediente (2026-10-18): al aplicar el pegado de seguimiento, dónde está el documento y qué falta.
     "documento.seguimiento": {"que": "Se actualizó el estado del trámite de un documento", "campos": ["numero", "asunto", "expediente_entidad", "estado_propuesto", "ubicacion", "responsable_entidad", "ultima_fecha", "plazo_legal", "pendientes", "resumen"]},
     "evento.creado": {"que": "Se agendó un evento", "campos": ["titulo", "tipo", "inicio", "lugar", "responsable_id"]},
-    "evento.recordatorio": {"que": "Llegó la hora de avisar un evento", "campos": ["titulo", "tipo", "inicio", "lugar", "responsable_id"]},
+    "evento.recordatorio": {"que": "Llegó la hora de avisar un evento",
+                            "campos": ["titulo", "tipo", "inicio", "lugar", "responsable_id", "minutos", "falta", "repeticion"]},
     # Programación del día (2026-10-13): cada mañana, las actividades de hoy (servicios/programacion.py).
     "agenda.programacion_diaria": {"que": "La programación de actividades del día", "campos": ["fecha", "n", "resumen", "ruta"]},
     "tarea.asignada": {"que": "Se asignó una tarea", "campos": ["titulo", "responsable_id", "vence"]},
     "tarea.vencida": {"que": "Venció una tarea", "campos": ["titulo", "responsable_id", "vence"]},
-    "sr.actividad_registrada": {"que": "Se registró una actividad de la Semana de representación", "campos": ["semana", "codigo", "titulo", "fecha", "distrito"]},
+    # Lo que una persona hace con una tarea o un evento, desde la web o desde el chat (2026-11-12, «funciones que faltan en
+    # los contratos»; Minka lo emite en `acciones`). Sin regla de fábrica: el aviso que ya presenta la tarea o el evento
+    # en el chat lo pone al día `propagar` («Cancelado»), y un segundo mensaje lo repetiría. La excepción es
+    # `evento.reprogramado` (2026-11-24): se publica con su fecha nueva y el aviso anterior se retira.
+    "tarea.completada": {"que": "Una tarea quedó hecha", "campos": ["titulo", "responsable_id", "creado_por", "vence", "estado_anterior"]},
+    "tarea.reabierta": {"que": "Se reabrió una tarea", "campos": ["titulo", "responsable_id", "creado_por", "vence", "estado", "estado_anterior"]},
+    "tarea.comentada": {"que": "Se anotó un avance en una tarea", "campos": ["titulo", "responsable_id", "creado_por", "vence", "texto", "autor_id"]},
+    "evento.reprogramado": {"que": "Cambió la fecha de un evento",
+                            "campos": ["titulo", "tipo", "inicio", "inicio_anterior", "lugar", "estado", "responsable_id"]},
+    "evento.estado": {"que": "Cambió el estado de un evento",
+                      "campos": ["titulo", "tipo", "inicio", "lugar", "estado", "estado_anterior", "alcance", "responsable_id"]},
+    "evento.cancelado": {"que": "Se canceló un evento", "campos": ["titulo", "tipo", "inicio", "lugar", "responsable_id", "estado_anterior"]},
+    "evento.descartado": {"que": "Se descartó una solicitud de reunión", "campos": ["titulo", "tipo", "inicio", "lugar", "responsable_id"]},
+    # Lo emite la Semana al registrar una actividad a mano o al traerla de la Agenda (2026-11-12; `origen`: «a mano» o «agenda»).
+    "sr.actividad_registrada": {"que": "Se registró una actividad de la Semana de representación", "campos": ["semana", "codigo", "titulo", "fecha", "distrito", "origen"]},
     "sr.pedido_derivado": {"que": "Un pedido de la Semana se derivó con oficio", "campos": ["semana", "codigo", "pedido", "numero"]},
+    # El informe aprobado, con su PDF para revisarlo y corregirlo (2026-11-10, Edison): solo al aprobar, nunca un borrador.
+    "sr.informe_aprobado": {"que": "Se aprobó el informe de la Semana de representación",
+                            "campos": ["semana", "codigo", "tema", "isr", "periodo", "version", "pdf", "aprobo_id", "error"]},
     "pl.parte_estado": {"que": "Una parte de un proyecto de ley cambió de estado", "campos": ["proyecto", "parte", "estado", "responsable_id"]},
     "pegado.aplicado": {"que": "Se aplicó el resultado de un prompt", "campos": ["tipo", "entidad", "usuario_id"]},
-    "prensa.pieza_registrada": {"que": "Se registró una pieza de prensa", "campos": ["titular", "clase", "fuente", "accion_sugerida", "responsable_id"]},
+    # `referencia` (2026-11-16): la fuente en APA 7 (titular, fecha, medio y enlace), `redaccion_chat.con_referencia`.
+    "prensa.pieza_registrada": {"que": "Se registró una pieza de prensa",
+                                "campos": ["titular", "clase", "fuente", "fecha", "enlace", "accion_sugerida", "responsable_id", "referencia"]},
+    # El paso de una pieza entre sus estados, desde la web o desde el chat (2026-11-12; Awana, `piezas.cambiar_estado`).
+    "prensa.pieza_estado": {"que": "Una pieza de prensa cambió de estado", "campos": ["titular", "clase", "estado", "estado_anterior", "estado_texto", "responsable_id"]},
     "chat.reconocido": {"que": "El chat reconoció un resultado de prompt y lo registró", "campos": ["tipo", "entidad", "canal", "usuario_id"]},
 }
 ACCIONES = ("notificar", "tarea", "publicar", "telegram")
@@ -59,6 +136,10 @@ ACCIONES = ("notificar", "tarea", "publicar", "telegram")
 PROPAGAN = {"documento.numerado", "documento.estado"}
 DESTINOS_FIJOS = ("responsable", "autor", "equipo", "administradores")
 ROLES = ("administrador", "secretaria", "asesor", "diputado", "prensa")
+
+# Los tipos de la Agenda que van a su tema «Agenda»; el Pleno y las comisiones van a los suyos (2026-11-09: un aviso en
+# un solo tema, sin repetirse en dos).
+TIPOS_DE_AGENDA = ("despacho", "externa", "semana_representacion", "medio", "otro")
 
 # Reglas de fábrica: se siembran una vez (`ajustes.reglas_evento_fabrica`); si alguien las borra o
 # apaga, se respeta. Nada de la entidad: solo roles y campos.
@@ -73,23 +154,23 @@ FABRICA: list[dict] = [
      "condicion": {"atencion": "responder"}, "accion": "tarea", "destino": "responsable", "texto": "Responder: {asunto}", "activa": False},
     # Canales temáticos del chat (2026-10-12, fase 9): lo que pasa en cada módulo se cuenta en su canal.
     {"de_fabrica": "canal-recibidos", "evento": "entrada.registrada", "nombre": "Contar en el canal Mesa de Partes cada recibido nuevo",
-     "condicion": {}, "accion": "publicar", "destino": "canal:recibidos", "texto": "Nuevo recibido de {remitente}: «{asunto}» · {atencion} · plazo {plazo}", "activa": True},
+     "condicion": {}, "accion": "publicar", "destino": "canal:{tema_chat}", "texto": "Nuevo recibido de {remitente}: «{asunto}» · {atencion} · plazo {plazo}", "activa": True},
     {"de_fabrica": "canal-recibidos-subsanado", "evento": "entrada.subsanada", "nombre": "Contar en el canal Mesa de Partes cada subsanación de la mesa virtual",
-     "condicion": {}, "accion": "publicar", "destino": "canal:recibidos", "texto": "Subsanación recibida ({expediente}) de {remitente}: «{asunto}»", "activa": True},
-    {"de_fabrica": "canal-recibidos-respondido", "evento": "entrada.respondida", "nombre": "Contar en el canal Mesa de Partes lo respondido",
-     "condicion": {}, "accion": "publicar", "destino": "canal:recibidos", "texto": "Respondido: «{asunto}»", "activa": True},
-    {"de_fabrica": "canal-documentos", "evento": "documento.numerado", "nombre": "Contar en el canal Documentos cada documento numerado",
-     "condicion": {}, "accion": "publicar", "destino": "canal:documentos", "texto": "Numerado {numero}: «{asunto}»", "activa": True},
+     "condicion": {}, "accion": "publicar", "destino": "canal:{tema_chat}", "texto": "Subsanación recibida ({expediente}) de {remitente}: «{asunto}»", "activa": True},
+    {"de_fabrica": "canal-recibidos-respondido", "evento": "entrada.respondida", "nombre": "Pasar a «Recibidos atendidos» lo respondido",
+     "condicion": {}, "accion": "publicar", "destino": "canal:recibidos-atendidos", "texto": "Respondido: «{asunto}»", "activa": True},
+    {"de_fabrica": "canal-documentos", "evento": "documento.numerado", "nombre": "Pasar a «Por firmar y enviar» cada documento numerado",
+     "condicion": {}, "accion": "publicar", "destino": "canal:documentos-listos", "texto": "Numerado {numero}: «{asunto}»", "activa": True},
     {"de_fabrica": "canal-documentos-estado", "evento": "documento.estado", "nombre": "Contar en el canal Documentos lo firmado y enviado",
      "condicion": {"estado": ["FIRMADO", "ENVIADO"]}, "accion": "publicar", "destino": "canal:documentos", "texto": "{numero} pasó a {estado}: «{asunto}»", "activa": True},
-    {"de_fabrica": "canal-agenda", "evento": "evento.creado", "nombre": "Contar en el canal Agenda cada evento agendado",
-     "condicion": {}, "accion": "publicar", "destino": "canal:agenda", "texto": "Agendado: {titulo} · {inicio} · {lugar}", "activa": True},
-    {"de_fabrica": "canal-agenda-recordatorio", "evento": "evento.recordatorio", "nombre": "Recordar en el canal Agenda lo que se acerca",
-     "condicion": {}, "accion": "publicar", "destino": "canal:agenda", "texto": "Se acerca: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-agenda", "evento": "evento.creado", "nombre": "Contar en el canal Agenda cada evento agendado (salvo Pleno y comisiones)",
+     "condicion": {"tipo": list(TIPOS_DE_AGENDA)}, "accion": "publicar", "destino": "canal:agenda", "texto": "Agendado: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-agenda-recordatorio", "evento": "evento.recordatorio", "nombre": "Recordar en el canal Agenda lo que se acerca (salvo Pleno y comisiones)",
+     "condicion": {"tipo": list(TIPOS_DE_AGENDA)}, "accion": "publicar", "destino": "canal:agenda", "texto": "Se acerca: {titulo} · {inicio} · {lugar}", "activa": True},
     {"de_fabrica": "canal-representacion", "evento": "sr.pedido_derivado", "nombre": "Contar en el canal Semana cada pedido derivado",
      "condicion": {}, "accion": "publicar", "destino": "canal:representacion", "texto": "Pedido {codigo} derivado con oficio: {pedido}", "activa": True},
     {"de_fabrica": "canal-prensa", "evento": "prensa.pieza_registrada", "nombre": "Contar en el canal Prensa cada pieza registrada",
-     "condicion": {}, "accion": "publicar", "destino": "canal:prensa", "texto": "Pieza ({clase}): {titular} · {fuente} · sugerido: {accion_sugerida}", "activa": True},
+     "condicion": {}, "accion": "publicar", "destino": "canal:prensa", "texto": "Pieza ({clase}): {titular} · sugerido: {accion_sugerida} · Fuente: {referencia}", "activa": True},
 ]
 
 
@@ -97,24 +178,206 @@ FABRICA: list[dict] = [
 # llena solo con lo que le toca. Al sembrarlos, la regla vieja que contaba lo firmado y enviado en
 # «Documentos» se apaga y la de Prensa deja las noticias a su tema (`chat._ordenar_reglas_viejas`).
 FABRICA += [
-    {"de_fabrica": "canal-documentos-listos", "evento": "documento.estado", "nombre": "Contar en «Documentos listos» cada documento firmado",
-     "condicion": {"estado": "FIRMADO"}, "accion": "publicar", "destino": "canal:documentos-listos", "texto": "Firmado {numero}: «{asunto}»", "activa": True},
+    {"de_fabrica": "canal-documentos-listos", "evento": "documento.estado", "nombre": "Contar en «Por firmar y enviar» lo firmado (o vuelto a aprobado)",
+     "condicion": {"estado": ["FIRMADO", "APROBADO"]}, "accion": "publicar", "destino": "canal:documentos-listos", "texto": "Firmado {numero}: «{asunto}»", "activa": True},
     {"de_fabrica": "canal-documentos-enviados", "evento": "documento.estado", "nombre": "Contar en «Documentos enviados» cada documento enviado",
      "condicion": {"estado": "ENVIADO"}, "accion": "publicar", "destino": "canal:documentos-enviados", "texto": "Enviado {numero}: «{asunto}»", "activa": True},
-    {"de_fabrica": "canal-borradores", "evento": "documento.estado", "nombre": "Contar en «Borradores y revisión» lo que pasa a revisión u observado",
-     "condicion": {"estado": ["EN_REVISION", "OBSERVADO"]}, "accion": "publicar", "destino": "canal:borradores", "texto": "{numero} pasó a {estado}: «{asunto}»", "activa": True},
+    {"de_fabrica": "canal-borradores", "evento": "documento.estado", "nombre": "Contar en «En revisión» lo que pasa a revisión u observado",
+     "condicion": {"estado": ["EN_REVISION", "OBSERVADO", "OBSERVADO_ENVIADO"]}, "accion": "publicar", "destino": "canal:borradores", "texto": "{numero} pasó a {estado}: «{asunto}»", "activa": True},
     {"de_fabrica": "canal-seguimiento", "evento": "documento.actuacion", "nombre": "Contar en «Seguimiento de documentos» cada actuación anotada",
      "condicion": {}, "accion": "publicar", "destino": "canal:seguimiento", "texto": "Seguimiento de {numero}: {texto} · {fecha}", "activa": True},
     {"de_fabrica": "canal-pleno", "evento": "evento.creado", "nombre": "Contar en «Pleno» cada sesión del Pleno agendada",
      "condicion": {"tipo": "pleno"}, "accion": "publicar", "destino": "canal:pleno", "texto": "Pleno: {titulo} · {inicio} · {lugar}", "activa": True},
     {"de_fabrica": "canal-noticias", "evento": "prensa.pieza_registrada", "nombre": "Contar en «Noticias» cada noticia registrada en Prensa",
-     "condicion": {"clase": ["noticia_local", "noticia_nacional", "noticia_internacional"]}, "accion": "publicar", "destino": "canal:noticias",
-     "texto": "Noticia: {titular} · {fuente}", "activa": True},
+     "condicion": {"clase": "noticia_local"}, "accion": "publicar", "destino": "canal:noticias",
+     "texto": "Noticia: {referencia}", "activa": True},
     {"de_fabrica": "canal-seguimiento-estado", "evento": "documento.seguimiento", "nombre": "Contar en «Seguimiento de documentos» el estado del trámite al pegar el seguimiento",
      "condicion": {}, "accion": "publicar", "destino": "canal:seguimiento", "texto": "Estado de {numero}: {estado_propuesto} · {ubicacion}", "activa": True},
     {"de_fabrica": "canal-programacion", "evento": "agenda.programacion_diaria", "nombre": "Publicar cada mañana la programación del día",
      "condicion": {}, "accion": "publicar", "destino": "canal:programacion", "texto": "Programación del día ({n}): {resumen}", "activa": True},
 ]
+
+
+# Proyectos de ley recibidos (2026-11-03, Edison: «identificar los datos y compartir a Telegram»): la ficha que la Mesa de
+# Partes guarda con el prompt 25 se cuenta en el canal Proyectos de ley y, si el puente tiene token, en el grupo de Telegram.
+FABRICA += [
+    {"de_fabrica": "canal-proyectos-recibidos", "evento": "entrada.proyecto_ley", "nombre": "Contar en «Proyectos de ley» cada proyecto de ley recibido",
+     "condicion": {}, "accion": "publicar", "destino": "canal:analisis-pl", "texto": "Proyecto de ley recibido: {titulo} · {proponente} · pide {pedido} · plazo {plazo}", "activa": True},
+    {"de_fabrica": "telegram-proyectos-recibidos", "evento": "entrada.proyecto_ley", "nombre": "Enviar al grupo de Telegram cada proyecto de ley recibido",
+     "condicion": {}, "accion": "telegram", "destino": "equipo", "texto": "Proyecto de ley recibido: {titulo} · {proponente} · pide {pedido} · plazo {plazo}",
+     # Apagada desde el 2026-11-09: el tema «Proyectos de ley» ya sale a su tema del grupo (se repetía en General).
+     "activa": False},
+]
+
+# El tablero (2026-11-09, Edison: «los mensajes se van limpiando y pasando al tópico correspondiente»): el Pleno y las
+# comisiones, con su aviso y su recordatorio en su tema (no en «Agenda»). Un aviso vivo por cosa lo cuida el chat.
+FABRICA += [
+    {"de_fabrica": "canal-pleno-recordatorio", "evento": "evento.recordatorio", "nombre": "Recordar en «Pleno» la sesión que se acerca",
+     "condicion": {"tipo": "pleno"}, "accion": "publicar", "destino": "canal:pleno", "texto": "Se acerca el Pleno: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-comisiones", "evento": "evento.creado", "nombre": "Contar en «Comisiones» cada sesión de comisión agendada",
+     "condicion": {"tipo": "comision"}, "accion": "publicar", "destino": "canal:comisiones", "texto": "Comisión: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-comisiones-recordatorio", "evento": "evento.recordatorio", "nombre": "Recordar en «Comisiones» la sesión que se acerca",
+     "condicion": {"tipo": "comision"}, "accion": "publicar", "destino": "canal:comisiones", "texto": "Se acerca la comisión: {titulo} · {inicio} · {lugar}", "activa": True},
+]
+# Lo que se mueve de fecha (2026-11-24, Edison: al mover una tarjeta de la agenda, en Telegram «el antiguo mensaje debe
+# eliminarse para quedarnos solo con el reprogramado»): un aviso nuevo en su tema y el anterior de esa actividad se retira
+# («un aviso vivo por cosa»). Antes se editaba en silencio y, con varios archivos, la imagen conservaba la hora vieja.
+FABRICA += [
+    {"de_fabrica": "canal-agenda-reprogramado", "evento": "evento.reprogramado", "nombre": "Contar en el canal Agenda lo reprogramado, en lugar de su aviso anterior",
+     "condicion": {"tipo": list(TIPOS_DE_AGENDA), "estado": "confirmado"}, "accion": "publicar", "destino": "canal:agenda", "texto": "Reprogramado: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-pleno-reprogramado", "evento": "evento.reprogramado", "nombre": "Contar en «Pleno» la sesión reprogramada, en lugar de su aviso anterior",
+     "condicion": {"tipo": "pleno", "estado": "confirmado"}, "accion": "publicar", "destino": "canal:pleno", "texto": "Pleno reprogramado: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-comisiones-reprogramado", "evento": "evento.reprogramado", "nombre": "Contar en «Comisiones» la sesión reprogramada, en lugar de su aviso anterior",
+     "condicion": {"tipo": "comision", "estado": "confirmado"}, "accion": "publicar", "destino": "canal:comisiones", "texto": "Comisión reprogramada: {titulo} · {inicio} · {lugar}", "activa": True},
+    # Apagada el mismo día (Edison: «cuando lleve de la parte derecha al calendario que no vuelva a mandar el mensaje»): mover
+    # algo por confirmar no avisa; su aviso de siempre se pone al día, sin uno nuevo.
+    {"de_fabrica": "canal-solicitudes-reprogramado", "evento": "evento.reprogramado", "nombre": "Contar en «Solicitudes de reunión» la solicitud que cambió de fecha, en lugar de la anterior",
+     "condicion": {"estado": "propuesto"}, "accion": "publicar", "destino": "canal:solicitudes-reunion", "texto": "Solicitud con nueva fecha: {titulo} · {inicio}", "activa": False},
+]
+# Lo que cambia de estado (2026-11-24, Edison: «volver a mandar solo cuando se confirma o se cambia de estado, pero cuando es
+# descartado no es necesario»): un aviso con su estado, en lugar del anterior. Confirmar una solicitud es `evento.creado`;
+# descartar no manda nada (retira el aviso de la actividad: `SALEN_AL_DESCARTAR`).
+FABRICA += [
+    {"de_fabrica": "canal-agenda-estado", "evento": "evento.estado", "nombre": "Contar en el canal Agenda el cambio de estado, en lugar de su aviso anterior",
+     "condicion": {"tipo": list(TIPOS_DE_AGENDA)}, "accion": "publicar", "destino": "canal:agenda", "texto": "{titulo}: {estado} · {inicio}", "activa": True},
+    {"de_fabrica": "canal-pleno-estado", "evento": "evento.estado", "nombre": "Contar en «Pleno» el cambio de estado de la sesión, en lugar de su aviso anterior",
+     "condicion": {"tipo": "pleno"}, "accion": "publicar", "destino": "canal:pleno", "texto": "Pleno, {titulo}: {estado} · {inicio}", "activa": True},
+    {"de_fabrica": "canal-comisiones-estado", "evento": "evento.estado", "nombre": "Contar en «Comisiones» el cambio de estado de la sesión, en lugar de su aviso anterior",
+     "condicion": {"tipo": "comision"}, "accion": "publicar", "destino": "canal:comisiones", "texto": "Comisión, {titulo}: {estado} · {inicio}", "activa": True},
+]
+# Lo que el sistema ya contaba y no llegaba a ningún tema (2026-11-09, Edison: «crea todos los topics posibles sin duplicar
+# funciones, para todos los casos y todos los módulos»): las tareas que se asignan, a «Tareas del equipo»; el recibido que
+# vence sin respuesta, a «Recibidos por atender» (reemplaza su aviso: el mismo recibido, ahora vencido); y lo aprobado u
+# observado en un proyecto de ley, a «Proyectos de ley».
+FABRICA += [
+    {"de_fabrica": "canal-tareas", "evento": "tarea.asignada", "nombre": "Contar en «Tareas del equipo» cada tarea asignada",
+     "condicion": {}, "accion": "publicar", "destino": "canal:tareas", "texto": "Tarea: {titulo} · vence {vence}", "activa": True},
+    # Apagada de fábrica desde el 2026-11-23: un mensaje por recibido vencido tapaba lo importante en los temas de Recibidos;
+    # los vencidos van juntos, en un resumen, a «Notificaciones · Plazos» («canal-notificaciones-vencidos»).
+    {"de_fabrica": "canal-recibidos-vencido", "evento": "entrada.vencida", "nombre": "Marcar en «Recibidos por atender» el recibido vencido",
+     "condicion": {}, "accion": "publicar", "destino": "canal:{tema_chat}", "texto": "Venció sin respuesta: «{asunto}» (plazo {plazo})", "activa": False},
+    {"de_fabrica": "canal-proyectos-partes", "evento": "pl.parte_estado", "nombre": "Contar en «Proyectos de ley» cada parte aprobada u observada",
+     "condicion": {}, "accion": "publicar", "destino": "canal:proyectos", "texto": "{proyecto}: «{parte}» quedó {estado}", "activa": True},
+    # El estado del proyecto (2026-11-12): un mensaje por cambio, con el número oficial si ya lo tiene (al registrar la
+    # presentación llegan los dos hechos; solo este se publica).
+    {"de_fabrica": "canal-proyectos-estado", "evento": "proyecto.estado", "nombre": "Contar en «Proyectos de ley» cada cambio de estado de un proyecto",
+     "condicion": {}, "accion": "publicar", "destino": "canal:proyectos", "texto": "{proyecto}: {estado_anterior} → {estado}", "activa": True},
+]
+# El informe de la Semana aprobado, con su PDF, a su tema para revisarlo y corregirlo (2026-11-10, Edison: «solo cuando lo
+# ponga en aprobado en Qillqa, no cuando esté como borrador»). Lo emite Qillqasqa al terminar la generación que aprobó.
+FABRICA += [
+    {"de_fabrica": "canal-representacion-informe", "evento": "sr.informe_aprobado", "nombre": "Contar en «Semana de representación» cada informe aprobado, con su PDF",
+     "condicion": {}, "accion": "publicar", "destino": "canal:representacion", "texto": "Informe aprobado {isr} v{version} · {codigo} · {periodo}", "activa": True},
+]
+# La estructura completa del chat (2026-11-09): lo recibido va al tema que la Mesa de Partes le da (`tema_chat`: por su
+# origen, o «Respuestas» si contesta a lo que enviamos; el destino `canal:{tema_chat}` lo resuelve `avisos_chat`); las
+# noticias, por su alcance; las entrevistas y la agenda de medios, a su tema de Prensa.
+FABRICA += [
+    # Lo nacional se juntó con lo internacional (2026-11-14): «noticias-nacionales» quedó archivado.
+    {"de_fabrica": "canal-noticias-nacionales", "evento": "prensa.pieza_registrada", "nombre": "Contar en «Noticias · Nacionales e internacionales» cada noticia nacional",
+     "condicion": {"clase": "noticia_nacional"}, "accion": "publicar", "destino": "canal:noticias-internacionales", "texto": "Noticia: {referencia}", "activa": True},
+    {"de_fabrica": "canal-noticias-internacionales", "evento": "prensa.pieza_registrada", "nombre": "Contar en «Noticias · Internacionales» cada noticia internacional",
+     "condicion": {"clase": "noticia_internacional"}, "accion": "publicar", "destino": "canal:noticias-internacionales", "texto": "Noticia: {referencia}", "activa": True},
+    {"de_fabrica": "canal-prensa-medios", "evento": "prensa.pieza_registrada", "nombre": "Contar en «Prensa · Entrevistas y agenda de medios» cada entrevista o cita con medios",
+     "condicion": {"clase": ["entrevista", "agenda_de_medios"]}, "accion": "publicar", "destino": "canal:prensa-medios", "texto": "{titular} · Fuente: {referencia}", "activa": True},
+]
+# Los temas que no tenían quién los alimentara (2026-11-09): cada hecho nuevo, a su tema.
+FABRICA += [
+    {"de_fabrica": "canal-plazos", "evento": "agenda.plazos", "nombre": "Publicar cada mañana lo que vence en los próximos días",
+     "condicion": {}, "accion": "publicar", "destino": "canal:plazos", "texto": "Plazos por vencer", "activa": True},
+    {"de_fabrica": "canal-solicitudes-reunion", "evento": "evento.solicitado", "nombre": "Contar en «Solicitudes de reunión» cada pedido de reunión",
+     "condicion": {}, "accion": "publicar", "destino": "canal:solicitudes-reunion", "texto": "Solicitud de reunión: {titulo}", "activa": True},
+    {"de_fabrica": "canal-atendidos-conocimiento", "evento": "entrada.archivada", "nombre": "Contar en «Atendidos · Para conocimiento» lo archivado",
+     "condicion": {}, "accion": "publicar", "destino": "canal:atendidos-conocimiento", "texto": "Archivado: {asunto}", "activa": True},
+    # Apagada de fábrica desde el 2026-11-23 (Edison: lo agendado, SOLO en «Agenda»): la actividad confirmada ya sale allá con
+    # su ficha y el documento recibido que la originó; el tema se volvió «Notificaciones · Plazos».
+    {"de_fabrica": "canal-atendidos-agendados", "evento": "entrada.agendada", "nombre": "Contar en «Atendidos · Agendados» lo que pasó a la agenda",
+     "condicion": {}, "accion": "publicar", "destino": "canal:atendidos-agendados", "texto": "Agendado: {asunto}", "activa": False},
+    {"de_fabrica": "canal-reuniones-actas", "evento": "documento.numerado", "nombre": "Contar en «Reuniones y acuerdos» cada acta numerada",
+     "condicion": {"tipo": "acta"}, "accion": "publicar", "destino": "canal:reuniones", "texto": "Acta: {numero} · {asunto}", "activa": True},
+    {"de_fabrica": "canal-inteligencia-alertas", "evento": "normas.alerta", "nombre": "Contar en «Inteligencia · Alertas normativas» cada alerta",
+     # Apagada de fábrica: Yachay ya publica en ese tema el aviso agrupado por gravedad que Edison pidió el 2026-11-09
+     # (yachay/alertas.py::sincronizar); encenderla lo contaría dos veces.
+     "condicion": {}, "accion": "publicar", "destino": "canal:inteligencia", "texto": "Alerta normativa: {documento}", "activa": False},
+    {"de_fabrica": "canal-normas-del-dia", "evento": "normas.peruano", "nombre": "Contar en «Inteligencia · Normas del día» lo de El Peruano",
+     "condicion": {}, "accion": "publicar", "destino": "canal:normas-del-dia", "texto": "El Peruano: {titulo}", "activa": True},
+    {"de_fabrica": "canal-congreso-proyectos", "evento": "normas.congreso", "nombre": "Contar en «Inteligencia · Proyectos en el Congreso» cada cambio",
+     "condicion": {}, "accion": "publicar", "destino": "canal:congreso-proyectos", "texto": "{numero}: {estado}", "activa": True},
+    {"de_fabrica": "canal-cuadernos", "evento": "cuaderno.nota_publicada", "nombre": "Contar en «Cuadernos de investigación» cada nota publicada",
+     "condicion": {}, "accion": "publicar", "destino": "canal:cuadernos", "texto": "Cuaderno: {titulo}", "activa": True},
+    {"de_fabrica": "canal-fotos-oficiales", "evento": "foto.oficial", "nombre": "Contar en «Fotos y videos · Oficiales» cada foto lista para publicar",
+     "condicion": {}, "accion": "publicar", "destino": "canal:fotos-oficiales", "texto": "Foto oficial: {titulo}", "activa": True},
+    {"de_fabrica": "canal-general-avisos", "evento": "anuncio.publicado", "nombre": "Contar en «General» cada aviso de la entidad",
+     "condicion": {}, "accion": "publicar", "destino": "canal:general", "texto": "Aviso: {texto}", "activa": True},
+    {"de_fabrica": "canal-qillqa-novedades", "evento": "qillqa.novedades", "nombre": "Contar en «Qillqa · Novedades» lo nuevo de cada actualización",
+     "condicion": {}, "accion": "publicar", "destino": "canal:qillqa-novedades", "texto": "Novedades de Qillqa ({version})", "activa": True},
+]
+# Los plazos vencidos, juntos (2026-11-23, Edison): un resumen por pasada de la Mesa de Partes, en el tema que antes era
+# «Atendidos · Agendados» (la clave sigue, el nombre es «Notificaciones · Plazos»: su tema de Telegram no cambia).
+FABRICA += [
+    {"de_fabrica": "canal-notificaciones-vencidos", "evento": "entrada.vencidas",
+     "nombre": "Juntar en «Notificaciones · Plazos» los recibidos que vencieron sin respuesta", "condicion": {}, "accion": "publicar",
+     "destino": "canal:atendidos-agendados", "texto": "Vencieron sin respuesta: {n}", "activa": True},
+    # Y cuando son POCOS, cada uno por separado (2026-12-03, Edison: «si son menos de 5 sería bueno que mande por separado
+    # con sus documentos adjuntos»): la Mesa de Partes pone `aparte` en «si» y solo entonces esta regla publica, así que
+    # las dos nunca cuentan lo mismo dos veces. Va al mismo tema, con la ficha entera del recibido y sus archivos.
+    {"de_fabrica": "canal-notificaciones-vencido-solo", "evento": "entrada.vencida",
+     "nombre": "Avisar en «Notificaciones · Plazos» cada recibido vencido, cuando son menos de 5", "condicion": {"aparte": "si"},
+     "accion": "publicar", "destino": "canal:atendidos-agendados", "texto": "Venció sin respuesta: «{asunto}» (plazo {plazo})",
+     "activa": True},
+]
+# Lo que está POR vencer, cuando son pocos (2026-12-03, Edison: la misma lógica que los vencidos): cada recibido en su
+# aviso, en el mismo tema donde sale la lista de la mañana. Lo emite Minka solo cuando son menos de cinco, así que no hace
+# falta condición: si el evento existe, es porque va separado.
+FABRICA += [
+    {"de_fabrica": "canal-plazos-por-vencer-solo", "evento": "entrada.por_vencer",
+     "nombre": "Avisar en «Plazos» cada recibido por vencer, cuando son menos de 5", "condicion": {}, "accion": "publicar",
+     "destino": "canal:plazos", "texto": "Por vencer: «{asunto}» (plazo {plazo})", "activa": True},
+]
+# Lo que llega de afuera (prompt 27, esquema `aporte-externo`), al tema de su clase; la solicitud de reunión que ya entró a
+# la Agenda la cuenta la Agenda («evento.solicitado»), así que aquí solo la que no traía fecha.
+FABRICA += [
+    {"de_fabrica": f"canal-aporte-{clase}", "evento": "aporte.registrado", "nombre": f"Contar en «{nombre}» cada aporte de afuera ({clase.replace('_', ' ')})",
+     "condicion": {"clase": clase, **({"agendado": "no"} if clase == "solicitud_reunion" else {})}, "accion": "publicar",
+     "destino": f"canal:{tema}", "texto": "Aporte: {titulo}", "activa": True}
+    for clase, tema, nombre in (
+        ("denuncia", "denuncias", "Denuncias y fiscalización"),
+        ("pedido_ciudadano", "atencion", "Atención ciudadana"), ("acceso_informacion", "atencion", "Atención ciudadana"),
+        ("solicitud_reunion", "solicitudes-reunion", "Solicitudes de reunión"),
+        ("pedido_inversion", "inversion-cui", "Inversión pública y CUI"), ("presupuesto", "analisis-presupuestal", "Análisis presupuestal"),
+        ("bancada", "bancada", "Bancada"), ("grupo_parlamentario", "grupo-parlamentario", "Grupo parlamentario"))
+]
+# Las noticias que se pegan en el chat (2026-11-14, prompt 30, esquema `noticia`; Edison: «que el bot ya reconozca a dónde debe
+# mandar»): por su `ambito`, a uno de los DOS temas de noticias del grupo. «noticias-internacionales» se llama en el grupo
+# «Noticias · Nacionales e internacionales» (lo nacional se juntó ahí; «noticias-nacionales» quedó archivado).
+FABRICA += [
+    {"de_fabrica": "canal-noticia-nacional-internacional", "evento": "noticia.registrada",
+     "nombre": "Contar en «Noticias · Nacionales e internacionales» cada noticia nacional o internacional que se comparte",
+     "condicion": {"ambito": ["nacional", "internacional"]}, "accion": "publicar", "destino": "canal:noticias-internacionales",
+     "texto": "Noticia: {referencia}", "activa": True},
+    {"de_fabrica": "canal-noticia-local-regional", "evento": "noticia.registrada",
+     "nombre": "Contar en «Noticias · Locales y regionales» cada noticia local o regional que se comparte",
+     "condicion": {"ambito": ["regional", "local"]}, "accion": "publicar", "destino": "canal:noticias",
+     "texto": "Noticia: {referencia}", "activa": True},
+]
+# Los textos de fábrica de antes de la fuente en APA (2026-11-16): las reglas ya sembradas los conservan en la base, y una
+# regla con el texto de fábrica de antes sigue siendo «de fábrica» (`avisos_chat.usa_redaccion`: sale con el formato del
+# equipo, no con su plantilla).
+TEXTOS_ANTERIORES: dict[str, tuple[str, ...]] = {
+    "canal-prensa": ("Pieza ({clase}): {titular} · {fuente} · sugerido: {accion_sugerida}",),
+    "canal-noticias": ("Noticia: {titular} · {fuente}",),
+    "canal-noticias-nacionales": ("Noticia: {titular} · {fuente}",),
+    "canal-noticias-internacionales": ("Noticia: {titular} · {fuente}",),
+    "canal-prensa-medios": ("{titular} · {fuente}",),
+    "canal-noticia-nacional-internacional": ("Noticia: {titular} · {medio}",),
+    "canal-noticia-local-regional": ("Noticia: {titular} · {medio}",),
+}
+# Lo que SALE del tablero: el documento que vuelve a borrador o se archiva deja de verse en sus temas.
+# Una actividad descartada: su aviso deja de verse en estos temas, sin mandar otro (2026-11-24).
+SALEN_AL_DESCARTAR = ("agenda", "pleno", "comisiones")
+# Hechos de la Agenda tras los que Qillqa pone al día los demás mensajes que la nombran, después de publicar o retirar.
+PONEN_AL_DIA = ("evento.reprogramado", "evento.estado", "evento.descartado")
+SALEN_DEL_TABLERO = {"documento.estado": ("estado", ("BORRADOR", "ARCHIVADO"), "documentos")}
 
 
 # --- puras ---------------------------------------------------------------------------------
@@ -194,7 +457,17 @@ async def destinatarios(sesion: AsyncSession, destino: str, datos: dict, emitido
 async def _aplicar(sesion: AsyncSession, regla: ReglaEvento, ev: EventoSistema) -> str:
     from app.servicios import notificaciones
 
-    texto = plantilla(regla.texto, ev.datos) or VOCABULARIO.get(ev.nombre, {}).get("que", ev.nombre)
+    from app.servicios.redaccion_chat import con_referencia
+
+    # La fuente de prensa, en APA en `referencia` (2026-11-16).
+    texto = plantilla(regla.texto, con_referencia(ev.nombre, ev.datos)) or VOCABULARIO.get(ev.nombre, {}).get("que", ev.nombre)
+    if regla.accion not in ("telegram", "publicar") and (ev.datos or {}).get("solo_chat"):
+        # «Volver a enviar a Telegram» (2026-11-17): solo el aviso del chat; la campana y las tareas ya se hicieron.
+        return f"{regla.accion}→(solo el chat)"
+    if regla.accion in ("telegram", "publicar") and (ev.datos or {}).get("sin_aviso_chat"):
+        # El administrador lo envió sin avisar (2026-11-17, Gestión documental): ni chat ni Telegram; las demás reglas
+        # (notificar, tareas) siguen. Gestión documental solo lo acepta de un administrador.
+        return f"{regla.accion}→(sin aviso, por el administrador)"
     if regla.accion == "notificar":
         ids = await destinatarios(sesion, regla.destino, ev.datos, ev.emitido_por)
         for uid in ids:
@@ -270,6 +543,11 @@ async def emitir(sesion: AsyncSession, nombre: str, entidad: str, datos: dict | 
         except Exception as e:  # noqa: BLE001  una regla rota no tumba al módulo
             log.exception("Regla %s sobre %s falló", r.id, clave)
             hechas.append(f"{r.id}:error:{type(e).__name__}")
+    sale = SALEN_DEL_TABLERO.get(nombre)
+    if sale and str(ev.datos.get(sale[0]) or "") in sale[1] and ev.entidad:
+        from app.servicios import avisos_chat
+
+        hechas.append(await avisos_chat.retirar_del_tablero(sesion, ev.entidad, sale[2]))
     ev.acciones = hechas
     ev.procesado_en = datetime.now(timezone.utc)
     return ev
@@ -309,6 +587,16 @@ async def desde_bus(evento) -> None:
             # Ya está en el bus (lo puso el módulo): la bandeja de Qillqa no lo reparte otra vez (Punku P1b: Tareas y
             # Agenda escucha «entrada.registrada» y lo recibiría dos veces).
             ev.repartido_en = datetime.now(timezone.utc)
+            if evento.tipo == "evento.descartado" and ev.entidad:
+                from app.servicios import avisos_chat
+
+                ev.acciones = [*(ev.acciones or []), *[await avisos_chat.retirar_del_tablero(sesion, ev.entidad, f) for f in SALEN_AL_DESCARTAR]]
+            if evento.tipo in PONEN_AL_DIA:
+                # Lo demás que la nombra en el chat, al día, DESPUÉS de publicar el aviso nuevo en la misma bandeja: el chat
+                # ya retiró el anterior y no lo edita (2026-11-24). Sin regla encendida, el aviso de siempre se edita.
+                from app.servicios import etiquetas
+
+                await etiquetas.propagar(sesion, ev.entidad)
         await sesion.commit()
 
 
@@ -327,6 +615,10 @@ async def desde_qillqasqa(evento) -> None:
         ev = await emitir(sesion, evento.tipo, entidad, d, clave=clave or None, usuario_id=quien)
         if ev is not None:
             ev.repartido_en = datetime.now(timezone.utc)
+            if evento.tipo == "documento.cargo":
+                from app.servicios import avisos_chat
+
+                await avisos_chat.republicar_con_el_cargo(sesion, ev)
             if evento.tipo in PROPAGAN:
                 from app.servicios import etiquetas
 
@@ -352,4 +644,18 @@ async def sembrar_fabrica(sesion: AsyncSession) -> int:
             sesion.add(Ajuste(despacho_id=1, clave="reglas_evento_fabrica", valor={"claves": sorted(sembradas)}))
         await sesion.commit()
         log.info("Reglas de fábrica sembradas: %s", nuevas)
+    # Una vez (2026-11-24): la regla de la solicitud movida, que nació encendida esa tarde, se apaga.
+    if await sesion.get(Ajuste, {"despacho_id": 1, "clave": "reglas_solicitud_movida_2026_11_24"}) is None:
+        for r in (await sesion.execute(select(ReglaEvento).where(ReglaEvento.de_fabrica == "canal-solicitudes-reprogramado"))).scalars():
+            r.activa = False
+        sesion.add(Ajuste(despacho_id=1, clave="reglas_solicitud_movida_2026_11_24", valor={"apagada": True}))
+        await sesion.commit()
+    # Una vez (2026-11-23): lo agendado, solo en «Agenda»; los vencidos, en un resumen (avisos_chat.reglas_de_plazos).
+    from app.servicios import avisos_chat
+
+    try:
+        await avisos_chat.reglas_de_plazos(sesion)
+    except Exception:  # noqa: BLE001  un fallo aquí no impide arrancar
+        log.exception("No se pudieron ordenar las reglas de los plazos")
+        await sesion.rollback()
     return nuevas

@@ -2,12 +2,14 @@
 // derecha la lista de todos los PDF para ir seleccionando y abrirlos en esa misma ventana»).
 // Cada archivo se pide recién al elegirlo (obtener → blob URL).
 import { useMemo, useState } from 'react'
-import { Box, IconButton, InputBase, Tooltip, Typography } from '@mui/material'
+import { Box, IconButton, InputBase, Typography } from '@mui/material'
+import Tooltip from '@mui/material/Tooltip'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined'
 import SearchIcon from '@mui/icons-material/Search'
 import CloseIcon from '@mui/icons-material/Close'
+import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import { PALETA } from '../paleta'
 
@@ -27,7 +29,7 @@ export interface ArchivoVisor {
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 function Icono({ nombre }: { nombre: string }) {
-  const sx = { fontSize: 22, flexShrink: 0 }
+  const sx = { fontSize: 24, flexShrink: 0 }
   if (/\.(png|jpe?g|gif|webp|svg)$/i.test(nombre)) return <ImageOutlinedIcon sx={{ ...sx, color: PALETA.textoSecundario }} />
   if (/\.\w{2,4}$/.test(nombre) && !/\.pdf$/i.test(nombre)) return <InsertDriveFileOutlinedIcon sx={{ ...sx, color: PALETA.textoTenue }} />
   return <PictureAsPdfOutlinedIcon sx={{ ...sx, color: PALETA.texto }} />
@@ -39,12 +41,18 @@ export default function PanelArchivosVisor({
   cargando,
   alElegir,
   alCerrar,
+  alVolver,
+  alCerrarVisor,
 }: {
   archivos: ArchivoVisor[]
   actual: string
   cargando: string
   alElegir: (a: ArchivoVisor) => void
+  /** Ocultar la lista (la computadora: el PDF queda solo). */
   alCerrar?: () => void
+  /** El celular, donde la lista y el PDF se alternan (2026-11-14): volver al PDF y cerrar el visor. */
+  alVolver?: () => void
+  alCerrarVisor?: () => void
 }) {
   const [filtro, setFiltro] = useState('')
   const grupos = useMemo(() => {
@@ -57,7 +65,12 @@ export default function PanelArchivosVisor({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, bgcolor: PALETA.superficie }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, minHeight: 52, borderBottom: `1px solid ${PALETA.borde}` }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: alVolver ? 0.5 : 1.5, minHeight: 52, borderBottom: `1px solid ${PALETA.borde}` }}>
+        {alVolver && (
+          <Tooltip title="Volver al documento">
+            <IconButton onClick={alVolver} aria-label="Volver al documento" sx={{ width: 44, height: 44 }}><ArrowBackIcon /></IconButton>
+          </Tooltip>
+        )}
         <Typography sx={{ flex: 1, fontWeight: 700, fontSize: 14 }}>
           Archivos <Box component="span" sx={{ color: PALETA.textoTenue, fontWeight: 400 }}>({archivos.length})</Box>
         </Typography>
@@ -66,17 +79,22 @@ export default function PanelArchivosVisor({
             <IconButton size="small" onClick={alCerrar} aria-label="Ocultar la lista de archivos"><CloseIcon fontSize="small" /></IconButton>
           </Tooltip>
         )}
+        {alCerrarVisor && (
+          <Tooltip title="Cerrar (Esc)">
+            <IconButton onClick={alCerrarVisor} aria-label="Cerrar el visor" sx={{ width: 44, height: 44 }}><CloseIcon /></IconButton>
+          </Tooltip>
+        )}
       </Box>
       {archivos.length > 5 && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mx: 1.5, my: 1, px: 1, borderRadius: 1, bgcolor: PALETA.superficieMedia }}>
           <SearchIcon sx={{ fontSize: 18, color: PALETA.textoTenue }} />
-          <InputBase placeholder="Buscar archivo" value={filtro} onChange={(e) => setFiltro(e.target.value)} sx={{ flex: 1, fontSize: 13.5 }} />
+          <InputBase placeholder="Buscar archivo" value={filtro} onChange={(e) => setFiltro(e.target.value)} sx={{ flex: 1, fontSize: 14 }} />
         </Box>
       )}
       <Box sx={{ flex: 1, overflowY: 'auto', pb: 2 }}>
         {grupos.map(([grupo, lista]) => (
           <Box key={grupo}>
-            <Typography sx={{ px: 1.5, pt: 1.5, pb: 0.5, fontSize: 11.5, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: PALETA.textoTenue }}>
+            <Typography sx={{ px: 1.5, pt: 1.5, pb: 0.5, fontSize: 12, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: PALETA.textoTenue }}>
               {grupo}
             </Typography>
             {lista.map((a) => {
@@ -100,12 +118,12 @@ export default function PanelArchivosVisor({
                   <Icono nombre={a.nombre} />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography
-                      sx={{ fontSize: 13.5, fontWeight: elegido ? 700 : 500, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}
+                      sx={{ fontSize: 14, fontWeight: elegido ? 700 : 400, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}
                       title={a.nombre}
                     >
                       {a.nombre}
                     </Typography>
-                    {a.detalle && <Typography sx={{ fontSize: 11.5, color: PALETA.textoTenue, lineHeight: 1.3 }}>{cargando === a.clave ? 'Abriendo…' : a.detalle}</Typography>}
+                    {a.detalle && <Typography sx={{ fontSize: 12, color: PALETA.textoTenue, lineHeight: 1.3 }}>{cargando === a.clave ? 'Abriendo…' : a.detalle}</Typography>}
                   </Box>
                   {a.descargar && (
                     <Tooltip title="Descargar">

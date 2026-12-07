@@ -164,7 +164,9 @@ def test_predeterminado_solo_al_crear():
         for ruta in raiz.rglob("*.py"):
             if "formato_defecto(" in ruta.read_text(encoding="utf-8"):
                 usos.append(ruta.relative_to(raiz).as_posix())
-    assert sorted(usos) == ["api/ajustes.py", "api/documentos.py"]
+    # api/emisores.py: la vista previa de un emisor (2026-10-29) es una muestra compilada en el caché, no un
+    # documento; sale con el predeterminado del tipo para que se vea como saldrá lo que se cree.
+    assert sorted(usos) == ["api/ajustes.py", "api/documentos.py", "api/emisores.py"]
     documentos = (RAIZ_QILLQASQA / "api" / "documentos.py").read_text(encoding="utf-8")
     assert documentos.count("formato_defecto(") == 1
     generador = (RAIZ_QILLQASQA / "latex" / "generador.py").read_text(encoding="utf-8")

@@ -64,6 +64,47 @@ journalctl --user -u respaldo-openproject.service -n 20
 (14 por defecto) más recientes. **Copie los `.tar.gz` fuera del equipo**: un respaldo en el mismo
 disco no protege ante robo o falla (el respaldo externo está en `decisiones.md` §Pendientes).
 
+## Desactivar y reactivar
+
+**Desactivada desde el 2026-10-27** (`decisiones.md` §1.4): la instancia del despacho no corre ni arranca
+con el equipo, su timer está deshabilitado y Qillqa tiene la integración apagada. Nada se borró.
+
+Desactivar (lo que se hizo; en este orden, con un respaldo verificado antes):
+
+```bash
+cd ~/Documents/qillqa/openproject
+systemctl --user start respaldo-openproject.service     # el último respaldo, por el mismo camino del timer (y su copia externa)
+gzip -t "$OP_RESPALDOS"/openproject_<fecha>.tar.gz        # OP_RESPALDOS lo define config.sh; o tar tzf … | wc -l
+bash -c 'source ./config.sh && compose stop'            # detiene; los volúmenes openproject_pgdata y openproject_assets quedan
+docker update --restart=no openproject                  # no arranca con el equipo (el compose dice unless-stopped)
+systemctl --user disable --now respaldo-openproject.timer
+```
+
+y en el `.env` de operaciones de Qillqa (`$QILLQA_OPERACIONES/.env`), `OPENPROJECT_URL`, `OPENPROJECT_URL_PUBLICA`
+y `OPENPROJECT_TOKEN` en blanco (los valores quedan comentados ahí mismo); después, la API de Qillqa se relanza
+fuera de horario con su `iniciar.sh`.
+
+**Retirada del equipo el 2026-11-10** (Edison: «no lo uso»; disco al 97 %): se borraron el contenedor `openproject`,
+la imagen `openproject/openproject:17` (3,3 GB), los volúmenes `openproject_pgdata` y `openproject_assets` y la red
+`openproject_default`. Antes, un último respaldo con el contenedor detenido, `openproject_2026-11-10_2306.tar.gz` en
+`OP_RESPALDOS` (verificado: `gzip -t` y 2 843 archivos, los mismos que los volúmenes). Para reactivar hay que crear los
+volúmenes desde ese respaldo (`restaurar.md`) antes del `./iniciar.sh`, que vuelve a bajar la imagen.
+
+Reactivar (el camino inverso, si el contenedor y los volúmenes existen):
+
+```bash
+cd ~/Documents/qillqa/openproject
+./iniciar.sh                                            # compose up -d: arranca el contenedor que quedó, con sus volúmenes
+docker update --restart=unless-stopped openproject      # vuelve a arrancar con el equipo (up -d no cambia la política del contenedor que ya existe)
+./estado.sh                                             # esperar healthy (varios minutos si la imagen migró)
+systemctl --user enable --now respaldo-openproject.timer
+```
+
+y en el `.env` de operaciones de Qillqa, devolver las tres claves desde sus líneas comentadas y relanzar la API fuera
+de horario; luego Administración › Integraciones › OpenProject › «Sincronizar ahora», que adopta por clave lo que ya
+estaba reflejado. Si pasó mucho tiempo, `./actualizar.sh` después (respalda primero y trae el último parche de la
+serie fijada en `docker-compose.yml`).
+
 ## Actualizar
 
 `./actualizar.sh` respalda primero (`respaldar.sh --silencioso`), descarga la última imagen de la

@@ -30,7 +30,7 @@ export default function AdminEnlaceStd() {
   }
   return (
     <Tarjeta icono={<AccountBalanceOutlinedIcon />} titulo="Trámite documentario del Congreso (STD)"
-      texto="Los documentos internos se envían por el STD de la intranet: con este enlace, el botón «Enviar» del editor lo abre.">
+      texto="Los internos se envían por el STD de la intranet: este enlace lo abre desde «Enviar».">
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <TextField size="small" label="Enlace del STD" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" sx={{ flex: '1 1 260px' }} />
         <Button variant="contained" onClick={() => void guardar()} disabled={url.trim() === guardada}>Guardar</Button>

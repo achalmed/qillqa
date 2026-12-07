@@ -28,6 +28,17 @@ dentro; `identidad-visual`).
 detención y respaldo; volúmenes con nombre fijo para que los respaldos los encuentren.
 `actualizar.sh` sube dentro de la serie; cambiar de serie es editar `../docker-compose.yml`.
 
+**1.4 La instancia del despacho está desactivada, no retirada** (2026-10-27, decisión de Edison: «no digo
+que lo desacoplemos sino que lo dejamos desactivado; tal vez lo activamos mucho más adelante; no debe arrancar
+ni nada»). El despacho dejó de usarla (Qillqa es la fuente de tareas y agenda desde el 2026-10-06) y el
+contenedor ocupaba 2,8 GB de RAM. Se detuvo con `compose stop` (los volúmenes siguen), se fijó
+`docker update --restart=no` para que no arranque con el equipo, se deshabilitó `respaldo-openproject.timer`
+y Qillqa apagó su integración vaciando `OPENPROJECT_URL`, `OPENPROJECT_URL_PUBLICA` y `OPENPROJECT_TOKEN`
+en su `.env` de operaciones (`qillqa/docs/decisiones.md` §OpenProject). Antes, el último respaldo por el
+camino del timer, verificado (`openproject_2026-10-27_2256.tar.gz`, local y externo idénticos). Nada se borró
+ni se desacopló: código, seeds, puentes, volúmenes e imagen quedan; la suite pasa a `en_espera`. El
+procedimiento para volver está en `despliegue.md` §Desactivar y reactivar.
+
 ## 2. Carpeta y vault
 
 **2.1 La carpeta es a la vez el repo y `tareas` del vault** (2026-09-15, decisión del autor). Las

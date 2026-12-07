@@ -2,7 +2,8 @@
 está suelto; cuando actualice algo, se actualiza lo vinculado»).
 
 Una entidad se nombra por su clave `tipo:id` (`doc:12`, `entrada:7`, `pl:3`, `sr:2`, `persona:5`,
-`inst:4` o `institucion:4`, `usuario:1`, `tarea:9`, `evento:8`, `pedido:6`, `foto:3`, `rend:2`). Lo que no es
+`inst:4` o `institucion:4`, `usuario:1`, `tarea:9`, `evento:8`, `pedido:6`, `foto:3` o `fototeca:foto:3`, `rend:2`,
+`pieza:4`) o, una norma, `norma:<clave>` (`norma:ley_27444`; 2026-11-12). Lo que no es
 un documento oficial se muestra con el valor VIGENTE de lo vinculado: quien guarda la clave la
 resuelve aquí al leer (`etiquetas_de`), en vez de guardar una copia del número, el asunto o el nombre.
 
@@ -24,9 +25,13 @@ ALIAS = {"institucion": "inst", "documento": "doc", "proyecto": "pl", "semana": 
 
 
 def partir(clave: str) -> tuple[str, int] | None:
-    """`doc:12` → ('doc', 12); `institucion:4` → ('inst', 4); lo que no es clave → None. Pura."""
+    """`doc:12` → ('doc', 12); `institucion:4` → ('inst', 4); `fototeca:foto:3` (la referencia de la Mediateca) →
+    ('foto', 3); lo que no es clave → None. Pura."""
+    c = (clave or "").strip()
+    if c.startswith("fototeca:foto:"):
+        c = c[len("fototeca:"):]
     try:
-        tipo, n = (clave or "").strip().split(":", 1)
+        tipo, n = c.split(":", 1)
         return ALIAS.get(tipo, tipo), int(n)
     except ValueError:
         return None
@@ -136,6 +141,24 @@ async def etiquetas_de(sesion: AsyncSession, destinos: set[str] | list[str]) -> 
                 r = await resolver(f"tareas:{tipo}:{ident}")
                 if r is not None:
                     poner(tipo, ident, r["titulo"])
+    # Las piezas de prensa son del editor de piezas (Awana): por referencia («piezas:pieza:<id>», 2026-11-12).
+    if por_tipo.get("pieza"):
+        from tiqsi.modulo import resolver
+
+        for pid in por_tipo["pieza"]:
+            r = await resolver(f"piezas:pieza:{pid}")
+            if r is not None:
+                poner("pieza", pid, f"Pieza: {r['titulo']}")
+    # Las normas no tienen número: «norma:ley_27444», por «normas.v1».ficha (2026-11-12); hasta 40 por llamada.
+    normas = [d for d in destinos or () if str(d).startswith("norma:")][:40]
+    if normas and (inteligencia := opcional("normas.v1")) is not None:
+        for d in normas:
+            try:
+                f = await inteligencia.ficha(d[len("norma:"):])
+            except Exception:  # noqa: BLE001: una norma que no se puede leer queda con su clave
+                f = None
+            if f:
+                salida[d] = f"{f['legible']} — {f['titulo'][:80]}" if f.get("titulo") and f["titulo"] != f.get("legible") else f.get("legible") or d
     if por_tipo.get("rend"):
         # Rendición de cuentas (2026-10-18): el comisionado y la semana, vigentes. Por referencia
         # («rendicion:rendicion:<id>», fase 10.2b): Rendición es un módulo aislado (Yupay); sin él, queda sin rótulo.

@@ -5,13 +5,14 @@ del USUARIO, no del administrador: cada persona elige la suya. El panel solo
 puede RESTABLECERLA, y al hacerlo la deja marcada como temporal.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import ve_generador_prompts
 from app.db import obtener_sesion
-from app.servicios import modulos, perfil
+from app.servicios import limites_ingreso, modulos, perfil
 from app.servicios.cuentas import DOMINIO
 from app.modelos import SolicitudClave, Usuario
 from app.seguridad import (
@@ -43,6 +44,7 @@ class OlvideClave(BaseModel):
 @router.post("/login")
 async def iniciar_sesion(
     credenciales: Credenciales,
+    peticion: Request,
     sesion: AsyncSession = Depends(obtener_sesion),
 ) -> dict:
     # Se entra con el usuario, con el correo institucional completo o con su
@@ -50,6 +52,9 @@ async def iniciar_sesion(
     # usuario no coincide con el correo sigue entrando de las dos formas.
     ingresado = credenciales.usuario.strip().lower()
     local = ingresado.split("@", 1)[0]
+    # Límite de fallos por conexión (AD-01, servicios/limites_ingreso.py): se mira antes de la clave.
+    ip = limites_ingreso.conexion(peticion)
+    limites_ingreso.antes_de_ingresar(ip, ingresado)
     usuario = (
         await sesion.execute(
             select(Usuario).where(
@@ -66,6 +71,7 @@ async def iniciar_sesion(
         or not usuario.activo
         or not verificar_clave(credenciales.clave, usuario.clave_hash)
     ):
+        limites_ingreso.ingreso_fallido(ip, ingresado)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario o contraseña incorrectos.",
@@ -80,6 +86,8 @@ async def iniciar_sesion(
             "debe_cambiar_clave": usuario.debe_cambiar_clave,
             # Después de la contraseña, el paso de bienvenida (2026-10-18): sus datos.
             "debe_completar_datos": await _pide_datos(sesion, usuario),
+            # La página «Generador de prompts», solo para su dueño (2026-11-16).
+            "generador_prompts": ve_generador_prompts(usuario.nombre_usuario),
         },
     }
 
@@ -125,6 +133,7 @@ async def cambiar_clave_propia(
 @router.post("/olvide")
 async def olvide_mi_clave(
     datos: OlvideClave,
+    peticion: Request,
     sesion: AsyncSession = Depends(obtener_sesion),
 ) -> dict:
     """«¿Olvidaste tu contraseña?» — deja un aviso para el administrador.
@@ -138,8 +147,16 @@ async def olvide_mi_clave(
     Responde SIEMPRE lo mismo, exista o no la cuenta: si contestara distinto,
     cualquiera podría averiguar qué usuarios hay probando nombres.
     """
-    nombre = datos.usuario.strip().lower()
-    if nombre:
+    # Cinco avisos por conexión y hora (AD-02), y una sola solicitud abierta por nombre: repetirla no llena el panel.
+    limites_ingreso.aviso_de_clave(limites_ingreso.conexion(peticion))
+    nombre = datos.usuario.strip().lower()[:50]
+    abierta = nombre and (
+        await sesion.execute(
+            select(SolicitudClave.id).where(SolicitudClave.nombre_usuario == nombre, SolicitudClave.atendida.is_(False))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if nombre and not abierta:
         usuario = (
             await sesion.execute(
                 select(Usuario).where(Usuario.nombre_usuario == nombre)
@@ -147,7 +164,7 @@ async def olvide_mi_clave(
         ).scalar_one_or_none()
         sesion.add(
             SolicitudClave(
-                nombre_usuario=nombre[:50],
+                nombre_usuario=nombre,
                 usuario_id=usuario.id if usuario else None,
                 nota=datos.nota.strip(),
             )

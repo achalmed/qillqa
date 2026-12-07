@@ -20,7 +20,8 @@ miles de puntos sin relación con nada más.
 Nada aquí escribe en la base; solo lee y une. Las funciones de coincidencia
 son puras (pruebas en tests/test_grafo.py).
 
-Los documentos, los proyectos y las semanas son de Qillqasqa: llegan por «documentos.v1», «proyectos.v1» y
+Las normas con sus relaciones y los proyectos del Congreso son de Inteligencia Legislativa: llegan por «normas.v1»
+(Yachay Y2, 2026-10-28). Los documentos, los proyectos y las semanas son de Qillqasqa: llegan por «documentos.v1», «proyectos.v1» y
 «semanas.v1» (`mapa()`, Qillqasqa Q3c, 2026-10-21); sin uno de ellos, el mapa no tiene esos nodos. El Mapa es del
 anfitrión: une lo de cada módulo con el directorio, las relaciones genéricas y el equipo.
 """
@@ -122,6 +123,88 @@ class Grafo:
         return {"nodos": nodos, "aristas": list(self.aristas.values())}
 
 
+MAX_PROYECTOS_AL_CONGRESO = 60   # cuántos proyectos con número oficial se buscan en Inteligencia Legislativa por mapa
+
+
+async def unir_con_el_congreso(g: Grafo, proyectos: list[dict], buscar=None) -> int:
+    """El proyecto de la entidad («pl:N») y el mismo en el Congreso («congreso:<número>»), unidos por «presentado como»
+    (auditoría de integraciones, pendiente 3; 2026-11-12). Se reconocen por la forma canónica del número
+    (`tiqsi.consolidados.numero_pl`): «Proyecto de Ley N.º 1234/2025-CR» y «01234/2025-CR» son el mismo. Si el del
+    Congreso no está aún en el mapa (solo están los que tocan una norma o alguien sigue), se pide a `buscar`
+    («normas.v1».proyecto) y se agrega. → cuántos unió."""
+    try:
+        from tiqsi.consolidados import numero_pl
+    except ImportError:   # un Tiqsi anterior al 2026-11-12: el mapa sale igual, sin esta unión
+        return 0
+
+    del_congreso = {numero_pl(nid[len("congreso:"):]): nid for nid, n in g.nodos.items() if n.get("tipo") == "congreso"}
+    unidos = consultas = 0
+    for p in proyectos:
+        canon = numero_pl(p.get("numero_oficial"))
+        if not canon or f"pl:{p['id']}" not in g.nodos:
+            continue
+        nid = del_congreso.get(canon)
+        if nid is None and buscar is not None and consultas < MAX_PROYECTOS_AL_CONGRESO:
+            consultas += 1
+            try:
+                r = await buscar(str(p["numero_oficial"]))
+            except Exception:  # noqa: BLE001: Inteligencia Legislativa caída no deja sin mapa
+                r = None
+            if r and numero_pl(r.get("numero")) == canon:
+                nid = f"congreso:{r['numero']}"
+                g.nodo(nid, tipo="congreso", subtipo="Proyecto del Congreso", etiqueta=f"PL {r['numero']}", titulo=r.get("titulo") or "",
+                       estado=r.get("estado") or "", ruta=r.get("ruta") or "")
+                del_congreso[canon] = nid
+        if nid is not None:
+            g.arista(f"pl:{p['id']}", nid, "presentado", True, "presentado como")
+            unidos += 1
+    return unidos
+
+
+def unir_tareas_y_eventos(g: Grafo, de_minka: dict) -> int:
+    """Las tareas y los eventos de la Agenda que vinculan algo YA dibujado (un documento, un proyecto, un recibido…), con
+    su arista «vinculada a» (2026-11-12, auditoría de integraciones, pendiente 11; el pendiente del 2026-10-06). Lo que
+    solo vincula a lo que no está en el mapa no se dibuja. → cuántas aristas."""
+    propios = {f"tarea:{t['id']}": ("tarea", "Tarea", t, f"/tareas?abrir={t['id']}") for t in de_minka.get("tareas", [])}
+    propios |= {f"evento:{e['id']}": ("evento", "Evento de la Agenda", e, f"/agenda?abrir={e['id']}") for e in de_minka.get("eventos", [])}
+    n = 0
+    for v in de_minka.get("vinculos", []):
+        o, d = v.get("origen", ""), v.get("destino", "")
+        if o not in propios or d not in g.nodos:
+            continue
+        tipo, subtipo, x, ruta = propios[o]
+        g.nodo(o, tipo=tipo, subtipo=subtipo, etiqueta=(x.get("titulo") or "")[:60], titulo=x.get("titulo") or "",
+               estado=x.get("estado") or "", ruta=ruta)
+        g.arista(o, d, "vinculo", True, "vinculada a" if tipo == "tarea" else "vinculado a")
+        n += 1
+    return n
+
+
+def unir_casos(g: Grafo, de_casos: dict) -> int:
+    """LAS FICHAS DE CASO de la Mesa de Partes (2026-11-14, los tipos de caso para los próximos cinco años; «recibidos.v1»
+    `mapa_casos`): cada caso de cualquier tipo que reúne algo YA dibujado (un recibido, un documento propio), unido a ello
+    («en el caso») y a su clave si es un nodo dibujado (su norma, su proyecto). Un tipo nuevo de la tipología entra solo.
+    → cuántas aristas."""
+    propios = {n["id"]: n for n in de_casos.get("nodos", []) if str(n.get("id", "")).startswith("caso:")}
+    aristas = de_casos.get("aristas", [])
+    unidos = {a["destino"] for a in aristas if a.get("destino") in propios and a.get("origen") in g.nodos}
+    n = 0
+    for cid in unidos:
+        c = propios[cid]
+        etiqueta = f"{c.get('tipo_etiqueta') or 'Caso'} {c.get('clave') or ''}".strip() if c.get("clave") else (c.get("titulo") or c.get("tipo_etiqueta") or "Caso")
+        g.nodo(cid, tipo="caso", subtipo=c.get("tipo_etiqueta") or "Caso", etiqueta=etiqueta[:60], titulo=c.get("titulo") or "",
+               estado=c.get("estado") or "", ruta=c.get("ruta") or "")
+    for a in aristas:
+        o, d = a.get("origen", ""), a.get("destino", "")
+        if a.get("tipo") == "en_caso" and d in unidos and o in g.nodos:
+            g.arista(o, d, "en_caso", True, "en el caso")
+            n += 1
+        elif a.get("tipo") == "clave_caso" and o in unidos and d in g.nodos:
+            g.arista(o, d, "clave_caso", True, "trata de")
+            n += 1
+    return n
+
+
 async def _parte(capacidad: str, *args) -> dict:
     """Lo que un módulo da para el mapa (`mapa()` de su contrato); {} si no está."""
     modulo = opcional(capacidad)
@@ -159,7 +242,7 @@ async def construir(sesion: AsyncSession, *, ver_ocultos: bool, ver_autoria: boo
 
     def nodo_persona(p: Persona) -> str:
         nid = f"persona:{p.id}"
-        g.nodo(nid, tipo="persona", subtipo="Persona", etiqueta=p.nombre, titulo=p.cargo or "", ruta=f"/directorio?contacto={p.id}")
+        g.nodo(nid, tipo="persona", subtipo="Persona", etiqueta=p.nombre, titulo=p.cargo or p.organizacion_cargo or "", ruta=f"/directorio?contacto={p.id}")
         if p.institucion_id and p.institucion_id in instituciones:
             g.arista(nid, nodo_institucion(instituciones[p.institucion_id]), "trabaja_en", True, "trabaja en")
         return nid
@@ -227,6 +310,9 @@ async def construir(sesion: AsyncSession, *, ver_ocultos: bool, ver_autoria: boo
         m = re.fullmatch(r"qillqa:doc:(\d+)", (f["clave_externa"] or "").strip())
         if m:
             g.arista(f"pl:{f['proyecto_id']}", f"doc:{m.group(1)}", "fuente", True, "fuente")
+    # La idea de ley de la que nació cada proyecto (2026-11-15): la fuente `inteligencia:idea:N`, con su título por
+    # «cuadernos.v1» (sin Inteligencia Legislativa, la idea no se dibuja).
+    await unir_ideas(g, de_proyectos.get("fuentes", []))
 
     # Semanas de representación: su informe y los oficios de sus pedidos (de la Semana, por su contrato).
     de_semanas = await _parte("semanas.v1")
@@ -294,6 +380,35 @@ async def construir(sesion: AsyncSession, *, ver_ocultos: bool, ver_autoria: boo
                 g.arista(f"sr:{pe['semana_id']}", destino, "pedido", True, "pedido de la semana")
         g.arista(r.origen, destino, r.tipo, True, ETIQUETA_RELACION.get(r.tipo, "relacionado con"))
 
+    # Inteligencia Legislativa (Yachay Y2, 2026-10-28): las normas con sus relaciones (modifica, deroga, reglamenta…) y
+    # los proyectos del Congreso que tocan una norma de la colección o que alguien sigue, por «normas.v1». Sus ids son
+    # los del Mapa (`norma:ley-27444`): se unen con las normas que ya citan los documentos. Lo confirmado por un asesor
+    # es fiable; lo propuesto por las reglas, punteado.
+    de_normas = await _parte("normas.v1")
+    for n in de_normas.get("normas", []):
+        g.nodo(n["id"], tipo="norma", subtipo="Norma de la colección" if n.get("en_coleccion") else "Norma",
+               etiqueta=n["etiqueta"], titulo=n["titulo"], estado=n.get("estado", ""), ruta=n["ruta"])
+    for p in de_normas.get("proyectos", []):
+        g.nodo(p["id"], tipo="congreso", subtipo="Proyecto del Congreso", etiqueta=p["etiqueta"], titulo=p["titulo"],
+               estado=p["estado"], ruta=p["ruta"])
+    # Los temas de los cuadernos (Y4), unidos a las normas que estudian.
+    for t in de_normas.get("temas", []):
+        g.nodo(t["id"], tipo="tema", subtipo="Tema de los cuadernos", etiqueta=t["etiqueta"], titulo=t["titulo"], ruta=t["ruta"])
+    for r in de_normas.get("relaciones", []):
+        g.arista(r["origen"], r["destino"], r["tipo"], r["fiable"], r["etiqueta"])
+    # Las tareas y los eventos que vinculan algo de lo dibujado (2026-11-12): «tareas.v1».mapa (un Minka anterior no lo da).
+    minka = opcional("tareas.v1")
+    del_mapa = getattr(minka, "mapa", None) if minka is not None else None
+    if del_mapa is not None:
+        unir_tareas_y_eventos(g, await del_mapa())
+    # Las fichas de caso de la Mesa de Partes (2026-11-14): «recibidos.v1».mapa_casos (una Punku anterior no lo da).
+    casos_del_mapa = getattr(recibidos, "mapa_casos", None) if recibidos is not None else None
+    if casos_del_mapa is not None:
+        unir_casos(g, await casos_del_mapa())
+    # El proyecto de la entidad y el mismo en el Congreso, por su número oficial (2026-11-12).
+    normas = opcional("normas.v1")
+    await unir_con_el_congreso(g, proyectos, getattr(normas, "proyecto", None) if normas is not None else None)
+
     # El equipo: quién creó cada documento y quién está en cada proyecto. Es
     # dato interno (como la autoría de las versiones): no lo ve el invitado.
     if ver_autoria:
@@ -317,7 +432,126 @@ async def construir(sesion: AsyncSession, *, ver_ocultos: bool, ver_autoria: boo
             if (u := nodo_usuario(m["usuario_id"])):
                 g.arista(u, f"pl:{m['proyecto_id']}", "equipo", True, "integra")
 
-    return g.salida()
+    return unir_respuestas_duplicadas(g.salida())
+
+
+RE_IDEA = re.compile(r"inteligencia:idea:(\d+)")
+
+
+def ideas_de_fuentes(fuentes: list[dict]) -> list[tuple[int, int]]:
+    """[(proyecto, idea)] de las fuentes `inteligencia:idea:N` de los proyectos, sin repetir (pura)."""
+    pares: list[tuple[int, int]] = []
+    for f in fuentes:
+        m = RE_IDEA.fullmatch((f.get("clave_externa") or "").strip())
+        if m and (par := (int(f["proyecto_id"]), int(m.group(1)))) not in pares:
+            pares.append(par)
+    return pares
+
+
+async def unir_ideas(g: Grafo, fuentes: list[dict], pedir=None) -> int:
+    """Suma al mapa cada idea de ley de la que nació un proyecto (nodo `idea:N`, unido «viene de la idea»); el título lo
+    da «cuadernos.v1».ideas_por_id (o `pedir`, en las pruebas). → cuántas ideas dibujó."""
+    pares = ideas_de_fuentes(fuentes)
+    if not pares:
+        return 0
+    if pedir is None:
+        cap = opcional("cuadernos.v1")
+        pedir = getattr(cap, "ideas_por_id", None) if cap is not None else None
+    if pedir is None:
+        return 0
+    try:
+        ideas = {int(k): v for k, v in (await pedir(sorted({i for _, i in pares}))).items()}
+    except Exception:  # noqa: BLE001 (sin la base de Inteligencia Legislativa, el mapa sigue sin las ideas)
+        return 0
+    for pid, iid in pares:
+        idea = ideas.get(iid)
+        if idea is None:
+            continue
+        g.nodo(f"idea:{iid}", tipo="idea", subtipo="Idea de ley", etiqueta=(idea.get("titulo") or "Idea de ley")[:60],
+               titulo=idea.get("titulo") or "", estado=idea.get("estado") or "", ruta=idea.get("ruta") or f"/inteligencia/idea/{iid}")
+        g.arista(f"pl:{pid}", f"idea:{iid}", "idea", True, "viene de la idea")
+    return len({i for _, i in pares if i in ideas})
+
+
+def _codigo(etiqueta: str) -> str:
+    """«Oficio N° 000821-2026-GRA/DREA-UGELPSS-D» y «000821-2026-GRA/DREA-UGELPSS-D» → la misma clave: desde la primera
+    cifra (o letra seguida de cifra), sin ceros a la izquierda ni signos (pura)."""
+    t = unicodedata.normalize("NFKC", (etiqueta or "").replace("º", "°")).upper()
+    partes = re.split(r"\bN\s*\.?\s*[°º]|\bNRO\.?", t, maxsplit=1)
+    resto = partes[1] if len(partes) > 1 else t
+    m = re.search(r"[A-Z]?\d[\w\-/.]*", resto.replace(" ", ""))
+    return re.sub(r"[^0-9A-Z]", "", m.group(0)).lstrip("0") if m else ""
+
+
+def unir_respuestas_duplicadas(mapa: dict) -> dict:
+    """Una respuesta registrada DOS veces —como respuesta externa en Gestión documental y como recibido en la Mesa de
+    Partes— es un solo punto (2026-11-08, Edison: «¿en qué se diferencia el punto 11 de los demás?»): el recibido se queda
+    con las relaciones y los archivos de la respuesta externa, que deja de dibujarse. Se reconocen por responder al mismo
+    documento con el mismo número (pura)."""
+    nodos = {n["id"]: n for n in mapa["nodos"]}
+    responde: dict[str, set[str]] = {}
+    for a in mapa["aristas"]:
+        s, t = a["source"], a["target"]
+        if s.startswith("entrada:") and t.startswith("doc:"):
+            responde.setdefault(s, set()).add(t)
+        elif s.startswith("doc:") and t.startswith("entrada:"):
+            responde.setdefault(t, set()).add(s)
+    por_clave: dict[tuple[str, str], str] = {}
+    for eid, docs in responde.items():
+        c = _codigo(nodos.get(eid, {}).get("etiqueta", ""))
+        if c:
+            for d in docs:
+                por_clave[(d, c)] = eid
+    reemplazo: dict[str, str] = {}
+    for a in mapa["aristas"]:
+        s, t = a["source"], a["target"]
+        if s.startswith("doc:") and t.startswith("ext:"):
+            e = por_clave.get((s, _codigo(nodos.get(t, {}).get("etiqueta", ""))))
+            if e:
+                reemplazo[t] = e
+    if not reemplazo:
+        return mapa
+    ya_responde = {(e, d) for e, docs in responde.items() for d in docs}
+    aristas, vistas = [], set()
+    for a in mapa["aristas"]:
+        s, t = reemplazo.get(a["source"], a["source"]), reemplazo.get(a["target"], a["target"])
+        clave = (s, t, a["tipo"])
+        # «doc respondido por ext» pasa a ser «doc respondido por el recibido», que ya está como «responde a».
+        if s == t or clave in vistas or (a["source"] in reemplazo or a["target"] in reemplazo) and (t, s) in ya_responde:
+            continue
+        vistas.add(clave)
+        aristas.append({**a, "source": s, "target": t})
+    for ext, e in reemplazo.items():
+        if e in nodos and ext in nodos:
+            nodos[e] = {**nodos[e], "tambien_externo": nodos[ext].get("etiqueta", ""), "unido_de": [*nodos[e].get("unido_de", []), ext]}
+    return {**mapa, "nodos": [n for nid, n in nodos.items() if nid not in reemplazo], "aristas": aristas}
+
+
+def completar_cadenas(completo: dict, sub: dict) -> dict:
+    """La vecindad con la persona y la institución de cada recibido o respuesta que tiene (2026-11-08, Edison: «estos
+    documentos no tienen personas ni instituciones»): a dos saltos del foco, el remitente de otra respuesta quedaba fuera
+    del alcance; así cada cadena llega completa (pura)."""
+    ids = {n["id"] for n in sub["nodos"]}
+    respuestas = {i for i in ids if i.startswith(("entrada:", "ext:"))}
+    nuevos = set()
+    aristas = list(sub["aristas"])
+    for a in completo["aristas"]:
+        s, t = a["source"], a["target"]
+        if s in respuestas and t.startswith(("persona:", "inst:")) or t in respuestas and s.startswith(("persona:", "inst:")):
+            otro = t if s in respuestas else s
+            if otro not in ids:
+                nuevos.add(otro)
+            if a not in aristas:
+                aristas.append(a)
+    if not nuevos and len(aristas) == len(sub["aristas"]):
+        return sub
+    todos = ids | nuevos
+    # Entre lo nuevo, también la persona → su institución.
+    for a in completo["aristas"]:
+        if a["source"] in nuevos and a["target"] in todos and a not in aristas or a["target"] in nuevos and a["source"] in todos and a not in aristas:
+            if a["tipo"] in ("trabaja_en",):
+                aristas.append(a)
+    return {**sub, "nodos": sub["nodos"] + [n for n in completo["nodos"] if n["id"] in nuevos], "aristas": aristas}
 
 
 def vecindad(grafo: dict, foco: str, saltos: int = 1, excluir: frozenset[str] = frozenset({"copia", "equipo"})) -> dict:
@@ -382,6 +616,40 @@ def _promedio(dias: list[int]) -> int | None:
     return round(sum(dias) / len(dias)) if dias else None
 
 
+def _de_quien(mapa: dict, nodos: dict) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """(quién envía cada respuesta, a qué institución pertenece cada persona): las aristas «enviado por» y «emitido
+    por» de los recibidos y externos, y «trabaja en» del directorio. Sirven para atribuir una respuesta a UNO de los
+    destinatarios de un oficio múltiple (2026-10-28)."""
+    remite: dict[str, set[str]] = {}
+    trabaja: dict[str, set[str]] = {}
+    for a in mapa["aristas"]:
+        if a["tipo"] in ("remitente", "emitido_por") and a["target"] in nodos:
+            remite.setdefault(a["source"], set()).add(a["target"])
+        elif a["tipo"] == "trabaja_en":
+            trabaja.setdefault(a["source"], set()).add(a["target"])
+    return remite, trabaja
+
+
+def respondidos_por_destino(destinos: list[str], respuestas_doc: list[dict], nodos: dict,
+                            remite: dict[str, set[str]], trabaja: dict[str, set[str]]) -> dict[str, list[dict]]:
+    """{destinatario: las respuestas que le corresponden} (pura). Con un solo destinatario (una persona, con o sin su
+    institución), toda respuesta es suya. Con varios (el oficio múltiple), solo la que envía esa persona, su institución
+    o alguien de ella: antes una sola respuesta daba por respondidos a todos (2026-10-28, Edison: «llevar quién ya
+    respondió y quién falta»)."""
+    personas = [d for d in destinos if nodos.get(d, {}).get("tipo") == "persona"]
+    if len(personas) <= 1 and (personas or len([d for d in destinos if nodos.get(d, {}).get("tipo") == "institucion"]) <= 1):
+        return {d: list(respuestas_doc) for d in destinos}
+    salida: dict[str, list[dict]] = {d: [] for d in destinos}
+    for r in respuestas_doc:
+        de = set(remite.get(r["id"], set()))
+        for x in list(de):
+            de |= trabaja.get(x, set())
+        for d in destinos:
+            if de & ({d} | trabaja.get(d, set())):
+                salida[d].append(r)
+    return salida
+
+
 def correspondencia(mapa: dict, hoy) -> dict:
     """De los oficios enviados: cuántos tienen respuesta, en cuántos días (de la fecha del
     oficio a la de la respuesta) y, por institución y persona destinataria (las aristas
@@ -405,15 +673,24 @@ def correspondencia(mapa: dict, hoy) -> dict:
             "respondido": n["id"] in resp, "dias": dias,
             "espera": (hoy - emitido).days if emitido and n["id"] not in resp else None,
         }
+    remite, trabaja = _de_quien(mapa, nodos)
     por_nodo: dict[str, dict] = {}
     for doc, d in por_doc.items():
-        for destino in dict.fromkeys(destinos.get(doc, [])):
+        lista = list(dict.fromkeys(destinos.get(doc, [])))
+        suyas = respondidos_por_destino(lista, resp.get(doc, []), nodos, remite, trabaja)
+        emitido = _dia(nodos[doc].get("fecha"))
+        faltan = []
+        for destino in lista:
             fila = por_nodo.setdefault(destino, {"enviados": 0, "respondidos": 0, "_dias": []})
             fila["enviados"] += 1
-            if d["respondido"]:
+            if suyas[destino]:
                 fila["respondidos"] += 1
-                if d["dias"] is not None:
-                    fila["_dias"].append(d["dias"])
+                fechas = sorted(f for f in (_dia(r.get("fecha")) for r in suyas[destino]) if f)
+                if emitido and fechas and fechas[0] >= emitido:
+                    fila["_dias"].append((fechas[0] - emitido).days)
+            else:
+                faltan.append(destino)
+        d["faltan"] = faltan
     for fila in por_nodo.values():
         fila["sin_respuesta"] = fila["enviados"] - fila["respondidos"]
         fila["dias_promedio"] = _promedio(fila.pop("_dias"))
@@ -435,8 +712,10 @@ def correspondencia(mapa: dict, hoy) -> dict:
     return {
         "enviados": len(por_doc), "respondidos": respondidos, "sin_respuesta": len(por_doc) - respondidos,
         "dias_promedio": _promedio(dias),
-        "por_institucion": instituciones[:12],
-        "pendientes": pendientes[:10],
+        # Enteras (2026-10-22, Edison: «en estadísticas solo muestra los últimos o relevantes; que pueda mostrar
+        # todo»): quien las muestra decide cuántas (Estadísticas: 12 y 10, o todas con «Ver todo»).
+        "por_institucion": instituciones,
+        "pendientes": pendientes,
         "por_nodo": por_nodo, "por_doc": por_doc,
     }
 
@@ -462,6 +741,8 @@ def anotar_correspondencia(mapa: dict, hoy) -> dict:
 ARCHIVO = {
     "firmado": ("Documento firmado", "firmado", "su versión firmada"),
     "recepcion": ("Cargo de recepción", "recepcion", "su cargo de recepción"),
+    # El cargo de una persona con copia (2026-11-08): la misma forma; su respuesta sale de él como la del destinatario.
+    "recepcion_copia": ("Cargo de recepción de una copia", "recepcion", "el cargo de una copia"),
     "respuesta": ("Archivo de la respuesta", "respuesta", "archivo de la respuesta"),
     "": ("Adjunto", "adjunto", "adjunto"),
 }
@@ -483,6 +764,8 @@ def agregar_archivos(sub: dict, adjuntos: list, foco: str, expediente: str | Non
             cerca.add(a["source"])
     docs = {nid for nid in cerca if nid.startswith("doc:")}
     por_id = {n["id"]: n for n in sub["nodos"]}
+    # Una respuesta externa unida a su recibido (unir_respuestas_duplicadas): sus archivos cuelgan del recibido.
+    alias = {ext: n["id"] for n in sub["nodos"] for ext in n.get("unido_de", [])}
 
     def unir(origen: str, nodo: dict, tipo: str, etiqueta: str) -> None:
         sub["nodos"].append({**nodo, "grado": 1})
@@ -496,13 +779,16 @@ def agregar_archivos(sub: dict, adjuntos: list, foco: str, expediente: str | Non
             continue
         subtipo, tipo, etiqueta = ARCHIVO.get(adj.categoria or "", ARCHIVO[""])
         externo = f"ext:{adj.relacion_id}" if adj.relacion_id else ""
-        origen = externo if externo in ids else doc
+        origen = externo if externo in ids else alias.get(externo) or doc
         fecha = adj.subido_en.date().isoformat() if getattr(adj, "subido_en", None) else ""
         unir(origen, {
             "id": f"archivo:{adj.id}", "tipo": "archivo", "subtipo": subtipo, "categoria": tipo,
             "etiqueta": adj.etiqueta or adj.nombre_original, "titulo": adj.nombre_original, "fecha": fecha,
             "archivo": f"/api/documentos/{adj.documento_id}/adjuntos/{adj.id}", "nombre": adj.nombre_original,
             "documento": adj.documento_id,
+            # El cargo dice de qué destinatario es SOLO por su etiqueta: sin ella, el rótulo es el nombre del archivo
+            # (el asunto del oficio, igual en todos los cargos de un múltiple) y no sirve para emparejar respuestas.
+            **({"destinatario": (adj.etiqueta or "").strip()} if tipo == "recepcion" else {}),
         }, tipo, etiqueta)
     if expediente and foco.startswith("doc:") and foco in ids:
         did = int(foco.split(":", 1)[1])
@@ -521,11 +807,80 @@ async def con_archivos(sesion: AsyncSession, sub: dict, foco: str) -> dict:
 
     docs = [int(n["id"].split(":", 1)[1]) for n in sub["nodos"] if n["id"].startswith("doc:")]
     documentos = opcional("documentos.v1")
-    if not docs or documentos is None:
-        return sub
-    foco_doc = int(foco.split(":", 1)[1]) if foco.startswith("doc:") and foco.split(":", 1)[1].isdigit() else None
-    a = await documentos.archivos(docs, foco_doc)
-    return agregar_archivos(sub, [SimpleNamespace(**x) for x in a["adjuntos"]], foco, a["expediente"])
+    if docs and documentos is not None:
+        foco_doc = int(foco.split(":", 1)[1]) if foco.startswith("doc:") and foco.split(":", 1)[1].isdigit() else None
+        a = await documentos.archivos(docs, foco_doc)
+        sub = agregar_archivos(sub, [SimpleNamespace(**x) for x in a["adjuntos"]], foco, a["expediente"])
+    # De qué destinatario es cada respuesta y los anexos de cada recibido, por «recibidos.v1» (2026-11-08).
+    recibidos = opcional("recibidos.v1")
+    if recibidos is not None:
+        entradas = [int(n["id"].split(":", 1)[1]) for n in sub["nodos"] if n["id"].startswith("entrada:")]
+        try:
+            por_dest = await recibidos.respuestas_por_destinatario(docs) if entradas and docs else {}
+            anexos = await recibidos.anexos(entradas) if entradas else {}
+        except AttributeError:   # una Mesa de Partes de antes: sin esto, el mapa como antes
+            por_dest, anexos = {}, {}
+        sub = agregar_respuestas_por_cargo(sub, por_dest)
+        sub = agregar_anexos_de_recibidos(sub, anexos)
+    return sub
+
+
+def _cargo_de(cargos: list[tuple[str, str]], destinatario: str) -> str | None:
+    """El cargo de recepción de `destinatario` entre los `cargos` [(id, destinatario normalizado)] de un documento, o None
+    si no se sabe con certeza (pura). Primero el mismo nombre; si no, el único cargo cuyo destinatario contiene al de la
+    respuesta, o al revés, palabra por palabra («UGEL Sucre» ⊂ «Director de la UGEL Sucre»). Un cargo sin destinatario
+    no se elige nunca, y entre dos cargos posibles no se elige ninguno: antes se tomaba el primero y en el OM-0013
+    (2026-11-08) las respuestas de la UGEL Sucre y de la UGEL Huanta colgaban del mismo cargo."""
+    clave = normalizar(destinatario)
+    if not clave:
+        return None
+    exactos = [c for c, rot in cargos if rot == clave]
+    if exactos:
+        return exactos[0]
+    palabras = set(clave.split())
+    parecidos = {rot: c for c, rot in cargos if rot and (set(rot.split()) <= palabras or palabras <= set(rot.split()))}
+    return next(iter(parecidos.values())) if len(parecidos) == 1 else None
+
+
+def agregar_respuestas_por_cargo(sub: dict, por_destinatario: dict) -> dict:
+    """Une cada CARGO de recepción de un documento con la respuesta de ese destinatario (2026-11-08, Edison: «del cargo de
+    recepción recién salen los recibidos»; un cargo puede tener varias respuestas, de varias personas). El destinatario de
+    cada respuesta lo dice la Mesa de Partes (el control «quién respondió y quién falta»); el del cargo, su etiqueta
+    (`destinatario` del nodo, `_cargo_de`). Un cargo que no dice de quién es no recibe respuestas (pura)."""
+    ids = {n["id"] for n in sub["nodos"]}
+    cargos: dict[int, list[tuple[str, str]]] = {}
+    for n in sub["nodos"]:
+        if n.get("tipo") == "archivo" and n.get("categoria") == "recepcion" and n.get("documento"):
+            rot = n["destinatario"] if "destinatario" in n else n.get("etiqueta", "")
+            cargos.setdefault(int(n["documento"]), []).append((n["id"], normalizar(rot or "")))
+    for did, respuestas in (por_destinatario or {}).items():
+        for eid, destinatario in respuestas.items():
+            entrada = f"entrada:{eid}"
+            cargo = _cargo_de(cargos.get(int(did), []), destinatario)
+            if cargo and entrada in ids:
+                sub["aristas"].append({"source": cargo, "target": entrada, "tipo": "respuesta_destinatario", "fiable": True,
+                                       "etiqueta": "respuesta de este destinatario"})
+    return sub
+
+
+def agregar_anexos_de_recibidos(sub: dict, anexos: dict) -> dict:
+    """Los anexos de cada recibido, como archivos que cuelgan de él (2026-11-08: «el documento respuesta puede venir con
+    varios documentos adjuntos») (pura)."""
+    ids = {n["id"] for n in sub["nodos"]}
+    for eid, lista in (anexos or {}).items():
+        origen = f"entrada:{eid}"
+        if origen not in ids:
+            continue
+        for x in lista:
+            nid = f"anexo_rec:{x['id']}"
+            if nid in ids:
+                continue
+            ids.add(nid)
+            sub["nodos"].append({"id": nid, "tipo": "archivo", "subtipo": "Anexo del recibido", "categoria": "anexo",
+                                 "etiqueta": x.get("titulo") or x.get("nombre") or "Anexo", "titulo": x.get("nombre") or "",
+                                 "fecha": x.get("fecha") or "", "archivo": x.get("ruta"), "nombre": x.get("nombre") or "", "grado": 1})
+            sub["aristas"].append({"source": origen, "target": nid, "tipo": "anexo", "fiable": True, "etiqueta": "su anexo"})
+    return sub
 
 
 # --- rendiciones de cuentas (2026-10-18) -------------------------------------

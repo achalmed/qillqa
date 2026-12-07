@@ -66,9 +66,12 @@ def extraer_bloque(texto: str) -> tuple[str, str]:
     bloque: list[str] = []
     for i, ln in enumerate(lineas):
         if ln.strip() == "":
-            # Una línea en blanco cierra el bloque solo si lo que sigue no es YAML (clave: o lista).
+            # Una línea en blanco cierra el bloque solo si lo que sigue no es YAML: ni clave, ni lista, ni una línea
+            # SANGRADA. La sangría es la continuación de un texto en bloque (`cuerpo: |`): sus párrafos van separados
+            # por líneas en blanco. Sin esto, pegado sin cerca ```, el cuerpo se cortaba en el primer párrafo y se
+            # perdía lo demás, observaciones incluidas (2026-10-26, los oficios de donación «de un solo párrafo»).
             siguiente = next((x for x in lineas[i + 1:] if x.strip()), "")
-            if not re.match(r"^\s*(-\s|[A-Za-z_][\w\-]*\s*:)", siguiente):
+            if not re.match(r"^(\s+\S|\s*-\s|\s*[A-Za-z_][\w\-]*\s*:)", siguiente):
                 break
             bloque.append(ln)
             continue
@@ -80,13 +83,90 @@ def extraer_bloque(texto: str) -> tuple[str, str]:
     return cuerpo, resto
 
 
-def _leer_yaml(bloque: str) -> tuple[dict | None, str]:
+_RE_TIPO_RAIZ = re.compile(r"^tipo[ \t]*:", re.M | re.I)
+_RE_SEPARADOR = re.compile(r"^(?:---[ \t]*$\n?|(?=tipo[ \t]*:))", re.M | re.I)
+
+
+def extraer_bloques(texto: str) -> list[str]:
+    """Todos los bloques del pegado, el primero el de `extraer_bloque` (2026-11-09: con dos oficios, la IA suele devolver un
+    bloque por documento, con cerca o sin ella, o los dos en una cerca separados por `---`). Un bloque empieza en cada
+    `tipo:` de la columna 0; un `tipo:` sangrado es de un sub-bloque (`agenda:`) y no corta (pura)."""
+    t = (texto or "").replace("\r\n", "\n")
+    crudos = [m.group(1).strip("\n") for m in _RE_CERCA.finditer(t) if _RE_TIPO.search(m.group(1))]
+    if not crudos:
+        resto = t
+        for _ in range(20):
+            b, resto = extraer_bloque(resto)
+            if not b:
+                break
+            crudos.append(b)
+    salida: list[str] = []
+    for b in crudos:
+        salida += [p.strip("\n") for p in _RE_SEPARADOR.split(b) if p.strip()]
+    return [b for b in salida if _RE_TIPO_RAIZ.search(b)]
+
+
+# Una línea «clave: valor» con el valor sin comillas (2026-10-31, Edison: «no se reconoce el resultado del prompt»): las
+# IA escriben `asunto: Remito información: proyecto de agua` y los dos puntos del valor rompían el bloque entero.
+_RE_LINEA = re.compile(r"^(\s*(?:-\s+)?)([A-Za-z_][\w\-]*)(\s*:[ \t]+)(.+?)\s*$")
+_ABRE = tuple("\"'[{|>&*!")
+_TIPOGRAFICAS = {"“": "”", "«": "»", "‘": "’"}
+
+
+def reparar_yaml(bloque: str) -> tuple[str, int]:
+    """(bloque, cuántas líneas se tocaron): entre comillas el valor de una línea «clave: valor» que lleva «: » o « #»
+    dentro, o que viene entre comillas tipográficas (pura). No toca bloques de texto (`|`, `>`), listas ni mapas."""
+    salida, n = [], 0
+    for ln in bloque.split("\n"):
+        m = _RE_LINEA.match(ln)
+        if m:
+            sangria, clave, sep, valor = m.groups()
+            tipograficas = valor[:1] in _TIPOGRAFICAS and valor.endswith(_TIPOGRAFICAS[valor[:1]])
+            if tipograficas:
+                valor = valor[1:-1]
+            if tipograficas or (not valor.startswith(_ABRE) and (": " in valor or " #" in valor)):
+                valor = '"' + valor.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                ln, n = f"{sangria}{clave}{sep}{valor}", n + 1
+        salida.append(ln)
+    return "\n".join(salida), n
+
+
+def _sin_comillas_tipograficas(v):
+    """Un valor entre comillas tipográficas («“Ana”») sin ellas, en todo el bloque (pura)."""
+    if isinstance(v, str):
+        t = v.strip()
+        if len(t) >= 2 and t[0] in _TIPOGRAFICAS and t.endswith(_TIPOGRAFICAS[t[0]]):
+            return t[1:-1].strip()
+        return v
+    if isinstance(v, list):
+        return [_sin_comillas_tipograficas(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _sin_comillas_tipograficas(x) for k, x in v.items()}
+    return v
+
+
+def _yaml(bloque: str) -> tuple[object, str]:
+    """(lo leído, el error en palabras); el error dice la línea."""
     try:
-        datos = yaml.safe_load(bloque)
+        return yaml.safe_load(bloque), ""
     except yaml.YAMLError as e:
         marca = getattr(e, "problem_mark", None)
         donde = f" (línea {marca.line + 1})" if marca is not None else ""
-        return None, f"El bloque no es YAML válido{donde}: una clave por línea, «clave: valor», sin « · »."
+        return None, (f"El bloque no es YAML válido{donde}: una clave por línea, «clave: valor»; un valor con dos puntos, "
+                      "entre comillas.")
+
+
+def _leer_yaml(bloque: str) -> tuple[dict | None, str]:
+    datos, error = _yaml(bloque)
+    if error:
+        # Antes de rendirse, la reparación de las comillas; si con ella se lee, vale (y se avisa: `__reparadas__`).
+        reparado, n = reparar_yaml(bloque)
+        if n:
+            otra, _ = _yaml(reparado)
+            if isinstance(otra, dict):
+                otra["__reparadas__"] = n
+                return otra, ""
+        return None, error
     if not isinstance(datos, dict):
         return None, "El bloque no es un mapa de claves (clave: valor)."
     return datos, ""
@@ -118,11 +198,35 @@ def _por_rotulos(texto: str, tipos_admitidos: tuple[str, ...] | None) -> Lectura
     )
 
 
+def _sumar_bloques(datos: dict, esquema, tipo: str, otros: list[str]) -> int:
+    """Pone los bloques de más del mismo `tipo` en la lista `@campos` del esquema (los otros documentos del envío), con
+    los documentos que cada uno ya traía; → cuántos se sumaron (0 si el esquema no tiene esa lista)."""
+    clave = next((k for k, d in esquema.campos.items() if d.get("tipo") == "lista_bloques" and d.get("esquema") == "@campos"), None)
+    if not clave:
+        return 0
+    lista = [x for x in (datos.get(clave) or []) if isinstance(x, dict)] if isinstance(datos.get(clave), list) else []
+    sumados = 0
+    for b in otros:
+        d, _ = _leer_yaml(b)
+        if not isinstance(d, dict) or str(d.get("tipo") or "").strip().lower() != tipo:
+            continue
+        d = _sin_comillas_tipograficas(d)
+        anidados = d.get(clave) if isinstance(d.get(clave), list) else []
+        lista.append({k: v for k, v in d.items() if k not in ("tipo", "version", "__reparadas__", clave)})
+        lista += [x for x in anidados if isinstance(x, dict)]
+        sumados += 1
+    if sumados:
+        datos[clave] = lista
+    return sumados
+
+
 def interpretar(texto: str, tipos_admitidos: tuple[str, ...] | None = None) -> Lectura:
     """El texto pegado → Lectura. `tipos_admitidos` limita lo que ese endpoint acepta (un
     `agenda-actividades` pegado en Recibidos es un error claro, no un rellenado raro)."""
     texto = texto or ""
-    bloque, resto = extraer_bloque(texto)
+    _, resto = extraer_bloque(texto)
+    bloques = extraer_bloques(texto)
+    bloque = bloques[0] if bloques else ""
     aceptados = [f for f in formatos() if not tipos_admitidos or f["tipo"] in tipos_admitidos]
     nombres = ", ".join(f"{f['tipo']} ({f['titulo']})" for f in aceptados)
     if not bloque:
@@ -136,6 +240,9 @@ def interpretar(texto: str, tipos_admitidos: tuple[str, ...] | None = None) -> L
     datos, error = _leer_yaml(bloque)
     if datos is None:
         return Lectura(texto=texto, errores=[error], resto=resto)
+    reparadas = int(datos.pop("__reparadas__", 0) or 0)
+    datos = _sin_comillas_tipograficas(datos)
+    otros = len(bloques) - 1
     tipo = str(datos.get("tipo") or "").strip().lower()
     esquema = cargar().get(tipo)
     if esquema is None:
@@ -146,10 +253,22 @@ def interpretar(texto: str, tipos_admitidos: tuple[str, ...] | None = None) -> L
         return Lectura(tipo=tipo, esquema=esquema, texto=texto, crudo=datos, resto=resto, errores=[
             f"Este formulario no acepta «{tipo}» ({esquema.titulo}); aquí van: {nombres}."
         ])
+    # Varios bloques del mismo formato: si el esquema tiene la lista de los otros documentos del envío (`@campos`, el
+    # recibido), cada bloque de más es un documento de esa lista (2026-11-09: dos oficios en un registro, un bloque por
+    # oficio); si no, se lee el primero y se dice.
+    sumados = _sumar_bloques(datos, esquema, tipo, bloques[1:]) if otros > 0 else 0
     r = validar(datos, esquema)
     version = datos.get("version")
+    avisos = list(r.avisos)
+    if reparadas:
+        avisos.insert(0, f"Se pusieron entre comillas {reparadas} valor(es) que traían dos puntos: revise que se lean bien.")
+    if sumados:
+        avisos.insert(0, f"Llegaron {otros + 1} bloques: cada uno se lee como un documento del envío, con su ficha.")
+    elif otros > 0:
+        avisos.insert(0, f"Llegaron {otros + 1} bloques y se leyó el primero: con varios archivos, el prompt debe dar un solo "
+                         "resultado (el documento principal y sus anexos).")
     return Lectura(
         tipo=tipo, version=int(version) if str(version or "").isdigit() else None, esquema=esquema,
-        valores=r.valores, crudo=datos, errores=r.errores, avisos=r.avisos, dudas=r.dudas,
+        valores=r.valores, crudo=datos, errores=r.errores, avisos=avisos, dudas=r.dudas,
         fuente="yaml", texto=texto, resto=resto,
     )

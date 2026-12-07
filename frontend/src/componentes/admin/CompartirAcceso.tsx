@@ -105,7 +105,6 @@ export default function CompartirAcceso({ u, claveConocida, alCerrar, alAvisar, 
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button color="inherit" onClick={alCerrar}>Cerrar</Button>
         <Button variant="contained" startIcon={<ContentCopyIcon />} disabled={u.debe_cambiar_clave && !clave}
           onClick={() => void copiar(texto, 'Mensaje copiado: péguelo en el chat.')}>
           Copiar mensaje

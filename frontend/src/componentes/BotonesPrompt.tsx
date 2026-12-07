@@ -59,7 +59,8 @@ export function AvisoPromptSnackbar({ aviso, alCerrar }: { aviso: AvisoPrompt | 
 
 /** Los dos botones. `compacto`: solo íconos con su explicación (celular, cabeceras estrechas).
  *  Con `sinAviso`, quien lo usa pinta el aviso con `AvisoPromptSnackbar` (p. ej. dentro de un diálogo). */
-export default function BotonesPrompt({ tipo, compacto = false, soloCopiar = false }: { tipo: string; compacto?: boolean; soloCopiar?: boolean }) {
+/** `soloDescargar`: cuando el módulo ya copia el prompt a su manera (con el documento, 2026-10-26), solo «Descargar». */
+export default function BotonesPrompt({ tipo, compacto = false, soloCopiar = false, soloDescargar = false }: { tipo: string; compacto?: boolean; soloCopiar?: boolean; soloDescargar?: boolean }) {
   const { aviso, setAviso, ocupado, conPrompt } = useConPrompt(tipo)
   const copiar = () => void conPrompt('copiar')
   const bajar = () => void conPrompt('bajar')
@@ -68,14 +69,16 @@ export default function BotonesPrompt({ tipo, compacto = false, soloCopiar = fal
       <Box sx={{ display: 'inline-flex', gap: compacto ? 0 : 1, alignItems: 'center', flexWrap: 'wrap' }}>
         {compacto ? (
           <>
-            <Tooltip title="Copiar el prompt"><IconButton size="small" disabled={ocupado} onClick={copiar} aria-label="Copiar el prompt"><ContentCopyOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+            {!soloDescargar && <Tooltip title="Copiar el prompt"><IconButton size="small" disabled={ocupado} onClick={copiar} aria-label="Copiar el prompt"><ContentCopyOutlinedIcon fontSize="small" /></IconButton></Tooltip>}
             {!soloCopiar && <Tooltip title="Descargar el prompt (.md)"><IconButton size="small" disabled={ocupado} onClick={bajar} aria-label="Descargar el prompt"><DownloadOutlinedIcon fontSize="small" /></IconButton></Tooltip>}
           </>
         ) : (
           <>
-            <Button size="small" variant="outlined" startIcon={<ContentCopyOutlinedIcon fontSize="small" />} disabled={ocupado} onClick={copiar}>
-              Copiar el prompt
-            </Button>
+            {!soloDescargar && (
+              <Button size="small" variant="outlined" startIcon={<ContentCopyOutlinedIcon fontSize="small" />} disabled={ocupado} onClick={copiar}>
+                Copiar el prompt
+              </Button>
+            )}
             {!soloCopiar && (
               <Button size="small" color="inherit" startIcon={<DownloadOutlinedIcon fontSize="small" />} disabled={ocupado} onClick={bajar} sx={{ color: 'text.secondary' }}>
                 Descargar .md

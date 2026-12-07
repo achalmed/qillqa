@@ -1,0 +1,62 @@
+# backend/app/esquemas/pegado/analisis-proyecto-de-ley.yml — contrato de pegado: análisis de un proyecto de ley para Inteligencia Legislativa
+# Contrato de pegado: el análisis de un proyecto de ley que el asesor escribe con su chat a partir del paquete de fuentes de un tema de
+# Inteligencia Legislativa (Yachay Y3, 2026-10-28). Lo produce prompts/06 legislativo/prompt_23_analisis_proyecto_de_ley. Lo lee
+# `POST /api/inteligencia/notas/pegar`: cada afirmación queda como un párrafo con su clase y su cita, y el verificador
+# (sin IA) comprueba que el texto citado esté en la unidad citada.
+tipo: analisis-proyecto-de-ley
+version: 1
+titulo: Análisis de proyecto de ley
+modulo: inteligencia
+prompt: "prompts/06 legislativo/prompt_23_analisis_proyecto_de_ley.md"
+campos:
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  proyecto:
+    etiqueta: Proyecto analizado
+    tipo: texto
+    destino: proyecto
+    ayuda: el número del proyecto en el Congreso («00005-2026-2031-CR») o el código interno («PL-2026-003»)
+  resumen:
+    etiqueta: En pocas líneas
+    tipo: texto_largo
+    destino: resumen
+  afirmaciones:
+    etiqueta: Afirmaciones
+    tipo: lista_bloques
+    esquema: afirmacion
+    obligatorio: true
+  recomendaciones:
+    etiqueta: Recomendaciones
+    tipo: lista
+    destino: recomendaciones
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  afirmacion:
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [H, D, I, E, Hi, P]
+      sinonimos: {H: [hecho, hecho comprobado], D: [dato, dato oficial], I: [interpretacion, interpretación, interpretación jurídica], E: [estimacion, estimación, estimación económica], Hi: [hipotesis, hipótesis, HI], P: [propuesta, recomendación]}
+      obligatorio: true
+      destino: clase
+    texto:
+      etiqueta: Afirmación
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+      destino: cita
+      ayuda: el código de la unidad del paquete («u123»); null si la afirmación no se apoya en una fuente del paquete
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+      ayuda: el pasaje LITERAL de la unidad que sostiene la afirmación (el verificador lo busca en ella)

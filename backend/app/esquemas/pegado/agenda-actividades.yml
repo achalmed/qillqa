@@ -1,7 +1,13 @@
 # backend/app/esquemas/pegado/agenda-actividades.yml — contrato de pegado: actividades para la Agenda
 # Contrato de pegado: actividades para la Agenda. Lo produce prompts/06 legislativo/prompt_14_agenda_de_actividades.
+# version 2 (2026-11-11, Edison: «las agendas a veces son reprogramadas, canceladas o suspendidas en el Congreso; mandan
+# documentos [...] actualizar la agenda existente: no duplicar»): lo que el documento CAMBIA de una actividad que ya está
+# (`cambio`, `fecha_anterior`, `motivo`), de qué órgano es (`organo`), su número de sesión (`sesion`, `sesion_numero`) y
+# su orden del día (`temas`). Todo opcional: la 1 se lee sin aviso. Tareas y Agenda decide con eso cuál actividad es y la
+# actualiza (minka/agenda_cambios.py). El bloque `agenda` del documento recibido es esta misma `actividad`.
 tipo: agenda-actividades
-version: 1
+version: 2
+compatibles: [1]
 titulo: Actividades de agenda
 modulo: agenda
 prompt: "prompts/06 legislativo/prompt_14_agenda_de_actividades.md"
@@ -107,3 +113,40 @@ bloques:
       tipo: entero
       destino: recordatorio_minutos
       ayuda: minutos antes del inicio; null = el valor por omisión del tipo
+    cambio:
+      etiqueta: Qué cambia
+      tipo: opcion
+      valores: [nueva, reprogramacion, suspension, cancelacion, cambio_lugar, ampliacion_agenda, actualizacion]
+      sinonimos: {nueva: [nuevo, citación, convocatoria, primera vez], reprogramacion: [reprogramación, reprogramada, postergación, nueva fecha, cambio de fecha, cambio de hora], suspension: [suspensión, suspendida, se suspende], cancelacion: [cancelación, cancelada, sin efecto, se deja sin efecto], cambio_lugar: [cambio de lugar, cambio de sala, nueva sala], ampliacion_agenda: [ampliación de agenda, agenda ampliada, amplía la agenda], actualizacion: [actualización, rectificación, fe de erratas, modifica]}
+      destino: null
+      ayuda: "nueva = la convoca por primera vez; las demás, si el documento cambia una actividad ya convocada (la reprograma, la suspende, la cancela, le cambia el lugar, le amplía la agenda o corrige otro dato). Qillqa actualiza la que ya está en vez de agendar otra"
+    fecha_anterior:
+      etiqueta: Fecha que cambia
+      tipo: fecha_hora
+      destino: null
+      ayuda: "la fecha y hora que la actividad tenía ANTES (la sesión que se reprograma, suspende o cancela), AAAA-MM-DD HH:MM; null si es nueva o si el documento no la dice. En una suspensión o cancelación, `inicio` es la misma fecha"
+    organo:
+      etiqueta: Órgano que sesiona
+      tipo: texto
+      destino: null
+      ayuda: "el Pleno o la comisión que sesiona, con su nombre completo («Pleno de la Cámara de Diputados», «Comisión de Educación, Cultura y Deporte»); null si no es una sesión"
+    sesion:
+      etiqueta: Sesión
+      tipo: texto
+      destino: null
+      ayuda: "la sesión con su número y clase, literal («Quinta Sesión Ordinaria», «Décima Segunda Sesión No Ordinaria»); null si no la numera"
+    sesion_numero:
+      etiqueta: Número de la sesión
+      tipo: entero
+      destino: null
+      ayuda: "el número de la sesión en cifras (5 para la «Quinta»); null si no lo dice. Qillqa lo pone en el título de esa fecha, nunca lo calcula"
+    temas:
+      etiqueta: Orden del día
+      tipo: lista
+      destino: null
+      ayuda: "los puntos de la agenda de la sesión, uno por línea y en orden, como los trae el documento; en una ampliación de agenda, solo los que se agregan"
+    motivo:
+      etiqueta: Motivo del cambio
+      tipo: texto
+      destino: null
+      ayuda: "por qué se reprograma, suspende o cancela, si el documento lo dice («por ser día no laborable»)"

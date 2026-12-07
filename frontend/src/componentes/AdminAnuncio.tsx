@@ -3,12 +3,15 @@
 // Publica un aviso breve que sale en el centro de la pantalla de cada persona
 // (componentes/AnuncioCentral.tsx) con un botón: «Recargar ahora» tras una
 // actualización, o «Entendido» para un aviso que solo se lee. Publicar uno
-// nuevo retira el anterior; vence solo a las 24 h.
+// nuevo retira el anterior; vence solo a las 24 h. Al chat («General») solo va si
+// se pide con el interruptor (2026-11-10): el aviso de un despliegue no deja eco allá.
 import { useEffect, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import MenuItem from '@mui/material/MenuItem'
+import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined'
 import { api } from '../api'
@@ -25,6 +28,7 @@ export default function AdminAnuncio() {
   const [vigente, setVigente] = useState<Anuncio | null>(null)
   const [accion, setAccion] = useState<'recargar' | 'entendido'>('recargar')
   const [texto, setTexto] = useState(MODELOS.recargar)
+  const [chat, setChat] = useState(false)
   const [mensaje, setMensaje] = useState<{ tipo: 'success' | 'error'; t: string } | null>(null)
 
   const cargar = () => api<{ anuncio: Anuncio | null }>('/api/anuncios/vigente').then((r) => setVigente(r.anuncio)).catch(() => undefined)
@@ -32,8 +36,9 @@ export default function AdminAnuncio() {
 
   async function publicar() {
     try {
-      await api('/api/anuncios', { method: 'POST', body: JSON.stringify({ texto, accion }) })
-      setMensaje({ tipo: 'success', t: 'Aviso publicado: cada persona lo verá en menos de un minuto.' })
+      await api('/api/anuncios', { method: 'POST', body: JSON.stringify({ texto, accion, chat }) })
+      setMensaje({ tipo: 'success', t: `Aviso publicado: cada persona lo verá en menos de un minuto${chat ? ', y sale en el chat' : ''}.` })
+      setChat(false)
       void cargar()
     } catch (e) {
       setMensaje({ tipo: 'error', t: e instanceof Error ? e.message : 'No se pudo publicar.' })
@@ -71,6 +76,10 @@ export default function AdminAnuncio() {
         />
         <Button variant="contained" onClick={() => void publicar()} disabled={!texto.trim()}>Publicar</Button>
       </Box>
+      <FormControlLabel
+        sx={{ mt: 0.5 }} label="Publicarlo también en el chat (General)"
+        control={<Switch size="small" checked={chat} onChange={(e) => setChat(e.target.checked)} />}
+      />
       {mensaje && <Alert severity={mensaje.tipo} sx={{ mt: 1.5 }} onClose={() => setMensaje(null)}>{mensaje.t}</Alert>}
     </Tarjeta>
   )

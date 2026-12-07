@@ -54,7 +54,7 @@ function Titular({ admin, alAvisar }: { admin: boolean; alAvisar: (t: string, e?
             ) : (
               <Box key={k} sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>{etiqueta}</Typography>
+                  <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{etiqueta}</Typography>
                   <Typography sx={{ fontSize: 14, wordBreak: 'break-word' }}>{datos[k] || '—'}</Typography>
                 </Box>
                 {datos[k] && (
@@ -99,14 +99,12 @@ export default function MesasDePartes() {
                 ? <Chip size="small" color="success" variant="outlined" label="Instalada en este navegador" />
                 : <Chip size="small" variant="outlined" label="No instalada en este navegador" />}
             </Box>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Con ella, al pulsar «Abrir mesa de partes» en un documento, los datos aparecen solos dentro de la
-              página de la mesa: autocompletar el formulario o el ingreso, copiar cada dato y adjuntar el firmado.
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }} title="Desde «Abrir mesa de partes»: autocompletar el formulario o el ingreso, copiar cada dato y adjuntar el firmado.">
+              Con ella, los datos del documento aparecen solos dentro de la página de la mesa de partes.
             </Typography>
             <InstalarExtension alError={(t) => alAvisar(t, true)} />
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              Sin extensión (por ejemplo, en otra computadora): use «Ventana de apoyo» y este marcador, que se arrastra a la
-              barra de marcadores: <Marcador />
+              Sin extensión, use «Ventana de apoyo» o arrastre este marcador a su barra: <Marcador />
             </Typography>
           </CardContent>
         </Card>

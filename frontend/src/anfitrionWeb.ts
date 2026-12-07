@@ -8,10 +8,11 @@
  * distritos, la ficha de un recibido, el pegado, la cola sin conexión, el aviso breve, si un módulo está encendido;
  * para el chat, los archivos sin red, la actividad, el aviso push, la ficha de una persona y las referencias) y sus
  * piezas por nombre (el avatar con foto, la invitación a los avisos push, los diálogos de Tareas y Agenda; para la Mesa
- * de Partes, la tabla del pegado, las actuaciones del seguimiento y el autocompletado del directorio).
+ * de Partes, la tabla del pegado, las actuaciones del seguimiento y el autocompletado del directorio; para Gestión documental,
+ * los accesos al directorio del destinatario; para todos, «Raphi ▸»).
  * Se activa antes de pintar (main.tsx).
  */
-import { lazy, type ComponentType } from 'react'
+import { createElement, lazy, type ComponentType } from 'react'
 import { activarAnfitrionWeb, type AnfitrionWeb } from '@qillqa/tiqsi'
 import { publicarCuenta, registrarApertura } from './actividad'
 import { EVENTO_CACHE, api, apiPdf, cerrarSesion, descargarArchivo, descargarBlob, leyendoDeCache, subirArchivo, traerArchivo } from './api'
@@ -24,12 +25,16 @@ import { EstadoVacio } from './componentes/Estilo'
 import Marco from './componentes/Marco'
 import { abrirTarjeta } from './componentes/perfil/fotos'
 import { NOMBRE_PREFIJO, PREFIJO_REFERENCIA, rutaVinculo } from '@qillqa/minka/referencias'
-import { avisoSiCorresponde, carpetaGuardada, elegirCarpeta, escribirEn, guardarEn, puedeElegirCarpeta } from './descargas'
+import { avisoSiCorresponde, carpetaGuardada, conPermiso, elegirCarpeta, escribirEn, guardarEn, puedeElegirCarpeta } from './descargas'
 import { EVENTO_RELACIONES } from './extensiones/consultaReferencias'
 import { configOP } from './openproject'
+import { configuracionAUrl, type Configuracion } from './consolidados'
 import { moduloActivo } from './modulos'
+import { esInstanciaPrueba } from './entornoPrueba'
+import { esSuDueno } from './fondo'
 import { DESDE_MENU } from './navegacion'
-import { MODO, PALETA } from './paleta'
+import { MODO, PALETA, PALETA_OSCURA } from './paleta'
+import { tema, temaOscuro } from './theme'
 import { guardarPreferencia, leerPreferencias, preferenciasInmediatas } from './preferencias'
 import { alCambiarCola, cuerpoDe, encolar, encolarEscritura, enEspera, pendientes, sincronizar } from './sinconexion'
 import { guardarHandle, guardarMapa, leerHandle, olvidarHandle } from './sync/almacen'
@@ -61,7 +66,19 @@ const EquipoEnLinea = lazy(() => import('./componentes/EquipoEnLinea'))
 const DialogoMesaDePartes = nombrada(() => import('./componentes/MesaDePartes'), 'DialogoMesaDePartes')
 const BotonOpenProject = nombrada(() => import('./componentes/OpenProject'), 'BotonOpenProject')
 const VisorAvanzado = lazy(() => import('./componentes/VisorAvanzado'))
+const PanelTablaVinculada = lazy(() => import('./componentes/consolidados/PanelTablaVinculada'))
+const AccesosDirectorio = lazy(() => import('./componentes/directorio/Vistazo'))
+// «Copiar a prueba» en el menú del documento (2026-11-28): solo para el dueño del sistema y nunca en la instancia de
+// prueba. La guarda va antes del componente diferido: a nadie más le llega ni su código.
+const CopiarDocumentoAPrueba = lazy(() => import('./componentes/CopiarDocumentoAPrueba'))
+const CopiarAPruebaSiEsSuDueno = (props: Record<string, unknown>) =>
+  !esInstanciaPrueba && esSuDueno() ? createElement(CopiarDocumentoAPrueba, props as never) : null
 const SelectorMediateca = nombrada(() => import('@qillqa/rikchay/publico'), 'Selector')
+// Una norma de Inteligencia Legislativa en una ventana sobre otra página (Gestión documental, 2026-11-14).
+const VistazoNorma = nombrada(() => import('@qillqa/yachay/publico'), 'VistazoNorma')
+// «Raphi ▸» junto a un archivo de cualquier módulo (Raphi R6): con Raphi apagada en Administración, no se pinta.
+const AccionesRaphi = nombrada(() => import('@qillqa/raphi/publico'), 'Acciones')
+const RaphiSiEncendida = (props: Record<string, unknown>) => (moduloActivo('raphi') ? createElement(AccionesRaphi, props) : null)
 const deTareas = <K extends 'DialogoTarea' | 'DialogoEvento' | 'DialogoPegarTareas' | 'DialogoPegarAgenda' | 'BotonAgendaDocumento'>(k: K) =>
   lazy(() => import('@qillqa/minka/publico').then((m) => ({ default: m[k] as unknown as ComponentType<any> })))
 
@@ -95,10 +112,38 @@ activarAnfitrionWeb({
     'referencias.buscar': (q: string, contexto = '') =>
       api(`/api/referencias/buscar?q=${encodeURIComponent(q)}&contexto=${encodeURIComponent(contexto)}`),
     'territorio.distritos': () => api('/api/territorio/distritos'),
+    // Las consultas guardadas del panel común de filtros (FiltrosFacetados de Tiqsi; backend/app/api/consultas.py).
+    'consultas.listar': (vista: string) => api(`/api/consultas?vista=${encodeURIComponent(vista)}`),
+    'consultas.guardar': ({ id, ...c }: { id?: number; vista: string; nombre: string; seleccion: unknown; compartido: boolean }) =>
+      api(id ? `/api/consultas/${id}` : '/api/consultas', { method: id ? 'PUT' : 'POST', body: JSON.stringify(c) }),
+    'consultas.quitar': (id: number) => api(`/api/consultas/${id}`, { method: 'DELETE' }),
+    // La ruta del Generador de consolidados para una configuración (2026-11-10, fase 4): la Mesa de Partes abre ahí lo que
+    // filtró (sus facetas tienen las claves de la fuente «recibidos»). Sin este servicio, el módulo no ofrece el botón.
+    'consolidados.ruta': (c: Partial<Configuracion> & { fuente: string }, nombre = '') =>
+      `/consolidados?${new URLSearchParams({ vista: 'generador', c: configuracionAUrl(c as Configuracion), ...(nombre ? { n: nombre } : {}) })}`,
+    // Las TABLAS VINCULADAS de un documento (2026-11-12; api/consolidados.py, «/documentos»): el editor de Gestión documental
+    // pregunta qué versión tiene cada consolidado del documento, trae la tabla nueva y crea una desde una plantilla.
+    'consolidados.vinculados': (documento: string) => api(`/api/consolidados/documentos?documento=${encodeURIComponent(documento)}`),
+    'consolidados.tabla': (id: string | number) => api(`/api/consolidados/documentos/${id}`),
+    // Lo que se hace en la tabla del documento (quitar columnas, numerar, total) llega a su consolidado (2026-11-12).
+    'consolidados.operar': (id: string | number, op: Record<string, unknown>) =>
+      api(`/api/consolidados/documentos/${id}/operar`, { method: 'POST', body: JSON.stringify(op) }),
+    'consolidados.plantillas': async () => {
+      const [p, g] = await Promise.all([api<{ predefinidos: { clave: string; nombre: string; caso: number | string; configuracion: unknown; disponible: boolean }[] }>('/api/consolidados/predefinidos'),
+        api<{ guardados: { id: number; nombre: string; configuracion: unknown; predefinido: string }[] }>('/api/consolidados/guardados')])
+      return [...g.guardados.map((x) => ({ origen: `guardado:${x.id}`, nombre: x.nombre, configuracion: x.configuracion, tema: '' })),
+        ...p.predefinidos.filter((x) => x.disponible).map((x) => ({ origen: `predefinido:${x.clave}`, nombre: x.nombre, configuracion: x.configuracion, tema: String(x.caso) }))]
+    },
+    'consolidados.vincular': (datos: { documento: string; nombre: string; configuracion: unknown; origen: string; tema: string; tabla?: unknown }) =>
+      api('/api/consolidados/documentos', { method: 'POST', body: JSON.stringify(datos) }),
     'recibidos.ficha': (id: number | string) => api(`/api/entradas/${id}`),
     'pegado.registrar': async (datos: Parameters<typeof import('./pegar').registrarPegado>[0]) =>
       (await import('./pegar')).registrarPegado(datos),
     'chat.texto_de_mensaje': async (mid: number | string) => (await import('./pegar')).textoDeMensaje(mid),
+    // El texto del prompt que produce un formato, o una de sus variantes (los estudios normativos de Inteligencia
+    // Legislativa: una variante por mirada, 2026-10-29).
+    'pegado.prompt': (tipo: string, variante = '') =>
+      api(`/api/pegar/prompt/${encodeURIComponent(tipo)}${variante ? `?variante=${encodeURIComponent(variante)}` : ''}`),
     'sinconexion.encolar': encolarEscritura,
     'sinconexion.en_espera': enEspera,
     'sinconexion.al_cambiar': alCambiarCola,
@@ -126,6 +171,10 @@ activarAnfitrionWeb({
     'documentos.buscar_vinculo': (q: string) => api(`/api/documentos/buscar-vinculo?q=${encodeURIComponent(q)}`),
     'agenda.vincular_evento': (id: number, destino: string) =>
       api(`/api/agenda/eventos/${id}/vincular`, { method: 'POST', body: JSON.stringify({ destino }) }),
+    // Lo que un recibido cambia en una actividad que ya está (2026-11-11): la reprograma, la suspende, la cancela o le
+    // cambia el lugar o los temas, en vez de crear otra (Tareas y Agenda, minka/agenda_cambios.py).
+    'agenda.aplicar_cambio': (actividad: Record<string, unknown>, destino: string, eleccion: string | null) =>
+      api('/api/agenda/cambios/aplicar', { method: 'POST', body: JSON.stringify({ actividad, destino, eleccion }) }),
     // Lo que pide Gestión documental (Qillqasqa Q6b-2d): el PDF también sin red, la cola sin conexión entera, la
     // carpeta recordada para exportar en lote, «hacerlo al volver», la carpeta sincronizada (el mapa con que se abre sin
     // red), las preferencias de la cuenta y copiar una hoja del PDF como imagen (pdf.js, diferido).
@@ -143,6 +192,7 @@ activarAnfitrionWeb({
     'descargas.carpeta_guardada': carpetaGuardada,
     'descargas.elegir_carpeta': elegirCarpeta,
     'descargas.escribir_en': escribirEn,
+    'descargas.permiso': (dir: FileSystemDirectoryHandle) => conPermiso(dir),
     'descargas.guardar_en': guardarEn,
     // Diferido: AvisoAlVolver trae MUI y, estático aquí, se evaluaba antes que su tema (la página no abría).
     'alvolver.ofrecer': async (tipo: Parameters<typeof import('./componentes/AvisoAlVolver').ofrecerAlVolver>[0], rotulo: string, ruta: string) =>
@@ -191,6 +241,8 @@ activarAnfitrionWeb({
     'seguimiento.Actuaciones': Actuaciones,
     'directorio.Autocompletado': AutocompletadoDirectorio,
     'directorio.DialogoAgregar': DialogoAgregarDirectorio,
+    // La ficha, el organigrama y la persona del destinatario en una ventana sobre el documento (2026-10-28).
+    'directorio.Accesos': AccesosDirectorio,
     'pegado.BotonesPrompt': BotonesPrompt,
     'presencia.Equipo': EquipoEnLinea,
     'mesa.Dialogo': DialogoMesaDePartes,
@@ -198,8 +250,24 @@ activarAnfitrionWeb({
     'visor.Avanzado': VisorAvanzado,
     'mediateca.Selector': SelectorMediateca,
     'tareas.BotonAgendaDocumento': deTareas('BotonAgendaDocumento'),
+    'raphi.Acciones': RaphiSiEncendida,
+    // El panel de una tabla vinculada a un consolidado (2026-11-12): agregar por CUI, quitar, mover y columnas desde el documento.
+    'consolidados.PanelTabla': PanelTablaVinculada,
+    // La norma citada en un documento: su vigencia, sus estudios, cuadernos y análisis, y «Armar un estudio» (2026-11-14).
+    'normas.Vistazo': VistazoNorma,
+    // Copiar el documento abierto a Qillqa de prueba (2026-11-28; servicios/pasar_a_prueba.py del backend).
+    'prueba.CopiarDocumento': CopiarAPruebaSiEsSuDueno,
+    // Cualquier pantalla de Qillqa montada dentro de otra, con su propio historial (2026-11-29; el banco del Taller).
+    'pantalla.Embebida': lazy(() => import('./componentes/PantallaEmbebida')),
   },
   paleta: PALETA as unknown as Record<string, string>,
   modo: MODO,
+  // Los editores de Prensa (marcos de HTML suelto) se pintan siempre oscuros, con la oscura de Qillqa y su letra
+  // (Edison 2026-10-27: «editores siempre oscuros»); la leen de `window.tiqsiTema`.
+  paletaOscura: PALETA_OSCURA as unknown as Record<string, string>,
+  fuente: String(tema.typography.fontFamily),
+  // Lo que se muestra oscuro en los dos modos (Edison 2026-10-27: la Mediateca y el kit de transmisiones), con
+  // `SiempreOscuro` de Tiqsi.
+  temaOscuro,
   almacen: { guardarHandle, leerHandle, olvidarHandle },
 })

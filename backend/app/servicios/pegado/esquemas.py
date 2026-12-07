@@ -6,11 +6,12 @@ Un esquema es un dict con `tipo`, `version`, `titulo`, `modulo`, `prompt`, `camp
 (clave → definición) y, opcionalmente, `bloques` (nombre → definición de campos). Cada
 definición de campo: `etiqueta`, `tipo` (TIPOS_CAMPO), `valores`, `sinonimos`,
 `obligatorio`, `destino` (campo del formulario; None = informativo), `anexar_a`, `cruza`,
-`esquema`, `ayuda`, `ejemplo`.
+`esquema`, `ayuda`, `ejemplo`. `incompletos: omitir` deja de lado, con un aviso, el bloque
+opcional que llega a medias (por omisión, `error`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -34,10 +35,24 @@ class Esquema:
     prompt: str
     campos: dict
     bloques: dict
+    # Otros prompts que devuelven el MISMO formato (2026-10-26): `revision` → el que corrige un documento ya
+    # redactado (prompt_20). Se piden con `GET /api/pegar/prompt/{tipo}?variante=revision`.
+    variantes: dict = field(default_factory=dict)
+    # Versiones anteriores que se leen sin aviso (2026-10-31): sus claves siguen valiendo; las nuevas faltan y ya.
+    compatibles: tuple = ()
+    # Qué hacer con un bloque OPCIONAL que llega incompleto (2026-11-09): «error» (por omisión) tumba el pegado;
+    # «omitir» lo deja de lado con un aviso (la Mesa de Partes: una agenda sin fecha no impide registrar el oficio).
+    incompletos: str = "error"
 
     def bloque(self, referencia: str) -> dict:
         """La definición de campos de un sub-bloque: `actividad` (de este archivo) o
         `agenda-actividades/actividad` (de otro)."""
+        if referencia == "@campos":
+            # Una lista de bloques con los MISMOS campos de este esquema (2026-11-03, `documentos` del recibido: los otros
+            # documentos de un envío, cada uno con todas sus claves). Sin la propia lista: no se anida.
+            # Nada es obligatorio dentro de la lista: un documento secundario incompleto no tumba el pegado entero; quien lo
+            # aplica completa lo que falte (Punku: el asunto, desde el número del documento) o lo pide.
+            return {k: {**v, "obligatorio": False} for k, v in self.campos.items() if v.get("esquema") != "@campos"}
         if "/" in referencia:
             otro, nombre = referencia.split("/", 1)
             return esquema_de(otro).bloque(nombre)
@@ -84,6 +99,9 @@ def cargar(carpeta: str | None = None) -> dict[str, Esquema]:
             tipo=tipo, version=int(datos.get("version") or 1), titulo=str(datos.get("titulo") or tipo),
             modulo=str(datos.get("modulo") or ""), prompt=str(datos.get("prompt") or ""),
             campos=campos, bloques=bloques,
+            variantes={str(k): str(v) for k, v in (datos.get("variantes") or {}).items()},
+            compatibles=tuple(int(v) for v in (datos.get("compatibles") or [])),
+            incompletos=str(datos.get("incompletos") or "error"),
         )
     return esquemas
 

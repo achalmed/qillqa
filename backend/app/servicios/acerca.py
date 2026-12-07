@@ -13,6 +13,7 @@ responde sale como `None`; la ficha nunca falla por él.
 
 from __future__ import annotations
 
+import os
 import platform
 import re
 import subprocess
@@ -21,10 +22,45 @@ from functools import lru_cache
 from importlib import metadata
 from pathlib import Path
 
-VERSION = "0.2.0"
+# QUÉ QILLQA ES ESTE (2026-11-28, Edison: «el qillqa de prueba también se puede considerar como un emisor?»). No lo
+# es —un emisor es quién firma, y la de prueba es otra instancia entera—, pero la pregunta destapó lo que sí faltaba:
+# la instancia de prueba se ve IDÉNTICA a producción, y eso se arregla aquí, diciéndolo.
+#
+# Lo declara el entorno (`QILLQA_ENTORNO`, que exporta scripts/instancia_prueba.sh) y, si una copia vieja del guion no
+# lo exporta, se deduce del nombre de la base: la de prueba se llama `qillqa_prueba`. Nunca al revés: sin señal
+# ninguna, se responde «produccion», que es lo prudente (una banda de más asusta; una de menos engaña).
+_ENTORNOS = ("prueba", "produccion")
+
+
+def entorno() -> str:
+    declarado = (os.environ.get("QILLQA_ENTORNO") or "").strip().lower()
+    if declarado in _ENTORNOS:
+        return declarado
+    url = os.environ.get("DATABASE_URL") or os.environ.get("QILLQASQA_DATABASE_URL") or ""
+    return "prueba" if re.search(r"/qillqa_prueba\b", url) else "produccion"
+
 
 # Raíz del repositorio (backend/app/servicios/acerca.py → tres niveles arriba de app/).
 RAIZ = Path(__file__).resolve().parents[3]
+
+
+def version_del_changelog(texto: str) -> str | None:
+    """La última versión publicada del CHANGELOG: el primer «## X.Y.Z — fecha» (lo de «## [Unreleased]» aún no tiene
+    número). None si no hay ninguna. Pura."""
+    m = re.search(r"^## (\d+\.\d+\.\d+)\b", texto or "", re.M)
+    return m.group(1) if m else None
+
+
+def _version() -> str:
+    try:
+        return version_del_changelog((RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")) or "0.2.0"
+    except OSError:   # una imagen sin el CHANGELOG
+        return "0.2.0"
+
+
+# La versión sale del CHANGELOG, la única fuente (2026-11-12; antes se mantenía a mano aquí y podía no coincidir). Publicar
+# una versión es poner su número y fecha a lo de «[Unreleased]»; hasta entonces, la ficha dice la última y su commit.
+VERSION = _version()
 
 # Paquetes de Python que se muestran, con su nombre en la ficha.
 PAQUETES = (

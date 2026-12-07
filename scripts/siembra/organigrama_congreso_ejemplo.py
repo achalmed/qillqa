@@ -5,7 +5,10 @@ Congreso en gob.pe. Aprobado por Acuerdo de Mesa N.° 059-2023-2024/MESA-CR del
 """
 import json, os, urllib.request
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — Congreso de la República: Estructura orgánica del Servicio Parlamentario"
 URL_FUENTE = "https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6MjE4NjY1LCJwdXIiOiJibG9iX2lkIn19--c3a38b08edc11f9b14f42b96052dfe5dad788300/ORGANIGRAMA_03012024.pdf"
 FECHA = "2026-08-24"
@@ -120,7 +123,7 @@ def req(method, path, tok=None, body=None):
 
 
 def main():
-    tok = req("POST", "/api/auth/login", body={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=500", tok)
     cong = next((i for i in todas if "congreso de la" in i["nombre"].lower()), None) \
         or next(i for i in todas if "congreso" in i["nombre"].lower())

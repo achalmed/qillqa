@@ -3,7 +3,10 @@ Fundamento: PDF de la página institucional de la ONPE en gob.pe.
 Norma: Resolución Jefatural N.° 125-2024-JN. Transcrito íntegro. Sin simplificar.
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — ONPE: Organigrama oficial"
 URL_FUENTE = 'https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NjQ0MTk4LCJwdXIiOiJibG9iX2lkIn19--07bc1aa3b5458eaf3cbe0d9929773383e86baad9/Organigrama.pdf'
 FECHA = "2026-08-24"
@@ -80,7 +83,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     onpe = next(i for i in todas if i["siglas"] == "ONPE")
     print(f"ONPE: id={onpe['id']}")

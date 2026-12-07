@@ -13,18 +13,24 @@ import pytest
 QILLQA = Path(__file__).resolve().parents[2]
 HERMANOS = ("qillqasqa", "rikchay", "wayra", "ruray", "tullpu", "kuyuy", "awana", "qhawana", "yupay", "minka", "rimay", "punku")
 HISTORIA = ("CHANGELOG.md", "*/historial/*", "docs/historial/*", "package-lock.json", "docs/decisiones.md", "*/docs/decisiones.md",
-            "docs/plataforma/propuesta-repositorios.md", "docs/plataforma/hoja-de-ruta.md", "scripts/mediateca/*")
+            "docs/plataforma/propuesta-repositorios.md", "docs/plataforma/hoja-de-ruta.md")
 EXPORTADOR = "la carpeta de operaciones de la entidad conserva su nombre viejo hasta que él la renombre"
 
 # archivo → (cuántas menciones, por qué)
 PERMITIDO = {
     # Lo que nombra a producción hasta el corte (10.6): cosas que existen y corren.
-    "qillqa/scripts/verde.sh": (5, "el contenedor, la carpeta, la función de entorno y la base de producción, que el verde solo lee"),
-    "qillqa/scripts/portar_produccion.py": (2, "reconoce la marca vieja «Porta: sgdp <hash>» de los commits ya portados"),
-    "qillqa/entorno.sh": (3, "lectura doble de SGDP_OPERACIONES y la carpeta de operaciones de la entidad"),
-    # Lecturas dobles mientras dure la transición (se retiran en la fase 7, el punto de no retorno).
-    "qillqa/backend/app/config.py": (5, "el .env de producción trae SGDP_BOVEDA_CLAVE y SGDP_URL_PUBLICA; la base vieja «sgdp» deriva su Mediateca"),
-    "rikchay/rikchay/config.py": (2, "la base vieja «sgdp» deriva su Mediateca"),
+    "qillqa/docs/desarrollo.md": (2, "cuenta cómo se portaba lo de producción hasta el corte"),
+    "qillqa/scripts/verde.sh": (6, "fuera de servicio desde el corte; nombra la carpeta y la base anteriores que leía"),
+    "qillqa/instalar_enlace_fijo.sh": (2, "el nodo de Tailscale sigue siendo sgdp-despacho: el enlace no cambia (Edison, 2026-10-22)"),
+    "qillqa/docs/acceso-permanente.md": (2, "el enlace se queda con el nombre de siempre (Edison, 2026-10-22)"),
+    "qillqa/docs/README.md": (13, "el índice generado (core/docs.py) cita los títulos de los documentos del historial"),
+    "qillqa/CLAUDE.md": (6, "dice de dónde viene: el sistema anterior, su archivo, sus etiquetas sgdp/* y el enlace sgdp-despacho"),
+    "qillqa/estado.md": (6, "la historia del corte: el enlace sgdp-despacho y lo archivado del sistema anterior; en §Por hacer, "
+                            "el contenedor y el volumen de Docker que conservan el nombre viejo (los restos del corte, R8)"),
+    "qillqa/entorno.sh": (2, "la carpeta de operaciones de la entidad conserva su nombre viejo hasta que el despacho la renombre"),
+    # Lo que protege datos que ya tiene la gente (navegadores, carpetas sincronizadas, calendarios, OpenProject) y las
+    # migraciones que permiten restaurar un respaldo archivado del sistema anterior: se quedan tras el corte.
+    "qillqa/backend/app/config.py": (1, "recuerda que la clave de la bóveda se llamó SGDP_BOVEDA_CLAVE: cambió de nombre, nunca de valor"),
     "qillqa/backend/app/main.py": (1, "migra las claves del reflejo en OpenProject"),
     "qillqa/backend/app/servicios/openproject_mapa.py": (3, "OpenProject aún guarda claves «sgdp:…» hasta que se reescriben"),
     "qillqa/openproject/bridges/op_api.py": (1, "el puente manual adopta la clave vieja"),
@@ -33,24 +39,35 @@ PERMITIDO = {
     "minka/minka/db.py": (2, "migra origen='sgdp' de tareas y eventos"),
     "minka/minka/api_agenda.py": (3, "reconoce los UID `evento-N@sgdp` del calendario exportado antes"),
     "qillqasqa/qillqasqa/api/semanas_sr.py": (1, "quita la clave vieja de un expediente importado antes"),
-    "qillqa/frontend/index.html": (6, "copia las claves viejas del navegador y marca la página para la extensión instalada"),
-    "qillqa/frontend/src/claves.ts": (3, "la misma copia, con su prueba"),
-    "qillqa/frontend/pruebas/claves.test.ts": (8, "la prueba de esa copia"),
-    "qillqa/frontend/public/sw.js": (7, "borra los cachés viejos y atiende a una pestaña abierta antes"),
+    "qillqa/frontend/index.html": (7, "copia las claves viejas del navegador —salvo las de la sesión, que nombra una por una con "
+                                     "el prefijo viejo (2026-11-25)— y marca la página para la extensión instalada"),
+    "qillqa/frontend/src/claves.ts": (4, "la misma copia, con su prueba; DE_LA_SESION nombra con el prefijo viejo las claves de "
+                                        "sesión que NO se copian: copiarlas revivía la ficha vencida y no dejaba entrar (2026-11-25)"),
+    "qillqa/frontend/pruebas/claves.test.ts": (10, "la prueba de esa copia y de la sesión que no revive: sus datos de prueba son claves viejas"),
+    "qillqa/frontend/public/sw.js": (8, "borra los cachés viejos —también al retirarse en desarrollo (2026-11-28)— y atiende a una "
+                                       "pestaña abierta antes"),
+    "qillqa/frontend/src/sinconexion.ts": (1, "en desarrollo borra los cachés que dejó una versión compilada servida en el mismo "
+                                             "puerto, también los del nombre viejo (2026-11-28)"),
+    "qillqa/frontend/vite.config.ts": (1, "el worker de despedida que el servidor de desarrollo sirve como /sw.js barre esos "
+                                         "mismos cachés viejos (2026-11-28)"),
     "qillqa/frontend/src/api.ts": (3, "habla con un service worker viejo aún activo"),
     "rimay/web/src/componentes/chat/ContadorChat.tsx": (2, "atiende al service worker viejo"),
     "qillqa/frontend/src/mesaExtension.ts": (2, "reconoce la extensión instalada antes"),
     "qillqasqa/web/src/sync/sincronizador.ts": (3, "lee el índice viejo y no vuelve a mandar lo ya importado"),
+    "qillqa/frontend/src/sync/almacen.ts": (2, "recupera la carpeta elegida antes del 2026-10-22 (base y marca de la copia)"),
     "rikchay/web/src/componentes/fototeca/copiaLocal.ts": (1, "lee el índice viejo de la copia local"),
     # Valores FIJOS: cambiarlos rompería algo que ya tiene la gente.
     "punku/punku/mesa_virtual.py": (1, "la sal de las fichas y los enlaces de seguimiento de los ciudadanos"),
     "qillqasqa/qillqasqa/servicios/vigencia.py": (4, "el esquema de la huella guardada en cada documento firmado"),
     "qillqasqa/tests/test_vigencia.py": (4, "la prueba de ese esquema"),
     "qillqasqa/qillqasqa/api/mesa.py": (2, "el id de la extensión en Firefox"),
-    # Los exportadores de demo buscan la carpeta de operaciones de la entidad (y los nombres de su .env).
-    "qillqa/scripts/exportar_demo.py": (3, EXPORTADOR + "; los nombres viejos de su .env"),
-    "qillqasqa/scripts/exportar_demo.py": (3, EXPORTADOR + "; los nombres viejos de su .env"),
-    **{f"{r}/scripts/exportar_demo.py": (1, EXPORTADOR) for r in HERMANOS if r != "qillqasqa"},
+    "qillqasqa/tests/test_extension.py": (2, "comprueba que el id de la extensión en Firefox no cambie"),
+    # Los exportadores de demo buscan la carpeta de operaciones de la entidad (y los nombres de su .env). Una mención
+    # más desde el 2026-12-07: el comentario que explica por qué manda la carpeta que TIENE el mapa y no la primera que
+    # exista (mientras el mapa siga en la del nombre viejo, ninguna demo se exporta).
+    "qillqa/scripts/exportar_demo.py": (4, EXPORTADOR + "; los nombres viejos de su .env"),
+    "qillqasqa/scripts/exportar_demo.py": (4, EXPORTADOR + "; los nombres viejos de su .env"),
+    **{f"{r}/scripts/exportar_demo.py": (2, EXPORTADOR) for r in HERMANOS if r != "qillqasqa"},
 }
 
 

@@ -68,44 +68,55 @@ export function avisar(mensaje: string, op: Opciones = {}): Promise<void> {
 }
 
 export function DialogosSistema() {
+  // Lo que se muestra y si está abierto van aparte (2026-11-13): al cerrar, el diálogo se desvanece con su texto
+  // y sus botones; borrar el pedido al cerrar lo dejaba vacío durante la salida. Se suelta al terminar (`onExited`).
   const [actual, setActual] = useState<Pedido | null>(null)
+  const [abierto, setAbierto] = useState(false)
   const [texto, setTexto] = useState('')
   const campo = useRef<HTMLInputElement>(null)
+  // Ocupado desde que se abre uno hasta que termina de salir: el siguiente de la fila espera.
+  const ocupado = useRef(false)
 
   useEffect(() => {
-    const siguiente = () => setActual((a) => {
-      if (a || !cola.length) return a
+    const siguiente = () => {
+      if (ocupado.current || !cola.length) return
       const p = cola.shift()!
+      ocupado.current = true
       if (p.tipo === 'texto') setTexto(p.op.inicial ?? '')
-      return p
-    })
+      setActual(p)
+      setAbierto(true)
+    }
     avisarCambio = siguiente
     siguiente()
     return () => { avisarCambio = null }
   }, [])
 
   const cerrar = (aceptado: boolean) => {
-    if (!actual) return
+    if (!actual || !abierto) return
     if (actual.tipo === 'confirmar') actual.resolver(aceptado)
     else if (actual.tipo === 'texto') actual.resolver(aceptado ? texto : null)
     else actual.resolver()
+    setAbierto(false)
+  }
+  // Ya salió: se suelta el pedido y entra el siguiente de la fila.
+  const salio = () => {
+    ocupado.current = false
     setActual(null)
-    // El siguiente de la fila, después de que este se cierre.
-    setTimeout(() => avisarCambio?.(), 0)
+    avisarCambio?.()
   }
 
   const op = actual?.op ?? {}
   return (
     <Dialog
-      open={actual !== null}
+      open={abierto}
       onClose={() => cerrar(false)}
       fullWidth
       maxWidth="xs"
-      TransitionProps={{ onEntered: () => campo.current?.select() }}
+      TransitionProps={{ onEntered: () => campo.current?.select(), onExited: salio }}
     >
       {op.titulo && <DialogTitle sx={{ pb: 1 }}>{op.titulo}</DialogTitle>}
       <DialogContent sx={{ pt: op.titulo ? 0 : 2.5 }}>
-        <Typography sx={{ whiteSpace: 'pre-line', fontSize: 15, lineHeight: 1.5 }}>{actual?.mensaje}</Typography>
+        <Typography sx={{ whiteSpace: 'pre-line', fontSize: 16, lineHeight: 1.5 }}>{actual?.mensaje}</Typography>
         {actual?.tipo === 'texto' && (
           <TextField
             inputRef={campo}

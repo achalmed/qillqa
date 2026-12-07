@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import Box from '@mui/material/Box'
 import Card from '@mui/material/Card'
@@ -13,14 +13,24 @@ import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
 import { api, recordarClaveTemporal } from '../api'
+import { alCambiarEntorno, esInstanciaPrueba, esPrueba, preguntarEntorno } from '../entornoPrueba'
+import { destinoDespuesDeEntrar } from './Ir'
 
 interface RespuestaLogin {
   token: string
-  usuario: { nombre: string; rol: string; debe_cambiar_clave?: boolean; debe_completar_datos?: boolean }
+  usuario: { nombre: string; rol: string; debe_cambiar_clave?: boolean; debe_completar_datos?: boolean; generador_prompts?: boolean }
 }
 
 export default function Login() {
-  const [usuario, setUsuario] = useState('')
+  // En qué Qillqa se está (2026-11-28): aquí no hace falta banda, el título ya lo dice; lo que cambió es de dónde se
+  // sabe. Antes solo de la compilación (`npm run dev` con el proxy al 8010); ahora también del servidor, así que la
+  // prueba servida con una compilación tampoco se confunde con producción.
+  const [prueba, setPrueba] = useState(esPrueba)
+  useEffect(() => {
+    preguntarEntorno()
+    return alCambiarEntorno(() => setPrueba(esPrueba()))
+  }, [])
+  const [usuario, setUsuario] = useState(esInstanciaPrueba ? 'prueba' : '')
   const [clave, setClave] = useState('')
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
@@ -60,6 +70,8 @@ export default function Login() {
       localStorage.setItem('qillqa_usuario', usuario.trim())
       localStorage.setItem('qillqa_nombre', datos.usuario.nombre)
       localStorage.setItem('qillqa_rol', datos.usuario.rol)
+      // La página «Generador de prompts», solo para su dueño (2026-11-16).
+      localStorage.setItem('qillqa_generador_prompts', datos.usuario.generador_prompts ? 'si' : 'no')
       // Clave TEMPORAL (la puso el administrador y viajó por un mensaje): antes
       // de nada, la persona elige la suya. El servidor también lo exige, así
       // que esto solo evita el rebote feo de entrar y ser expulsado.
@@ -74,12 +86,16 @@ export default function Login() {
         return
       }
       localStorage.removeItem('qillqa_clave_temporal')
-      navegar(datos.usuario.debe_completar_datos ? '/bienvenida' : '/', { replace: true })
+      navegar(datos.usuario.debe_completar_datos ? '/bienvenida' : (destinoDespuesDeEntrar() ?? '/'), { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo iniciar sesión.')
     } finally {
       setCargando(false)
     }
+  }
+
+  if (new URLSearchParams(window.location.search).get('entorno') === 'prueba' && !esInstanciaPrueba) {
+    return <Alert severity="warning">El acceso de prueba requiere la web conectada a la API 8010 y al servicio de edición 8011.</Alert>
   }
 
   return (
@@ -91,7 +107,6 @@ export default function Login() {
         display: 'flex',
         alignItems: { xs: 'flex-start', sm: 'center' },
         justifyContent: 'center',
-        bgcolor: 'background.default',
         pt: { xs: 4, sm: 2 },
         px: 2,
         pb: 2,
@@ -101,10 +116,10 @@ export default function Login() {
       <Card variant="outlined" sx={{ width: '100%', maxWidth: 380, borderRadius: 3.5, p: 1 }}>
         <CardContent component="form" onSubmit={entrar}>
           <Typography variant="h5" gutterBottom>
-            Qillqa
+            {prueba ? 'Qillqa de prueba' : 'Qillqa'}
           </Typography>
           <Typography color="text.secondary" gutterBottom>
-            {import.meta.env.VITE_NOMBRE_DESPACHO || 'Entidad de demostración'}
+            {prueba ? 'Ingresa con tu cuenta de prueba. Nada de lo que hagas aquí es real.' : import.meta.env.VITE_NOMBRE_DESPACHO || 'Entidad de demostración'}
           </Typography>
           {error && <Alert severity="error" sx={{ my: 1 }}>{error}</Alert>}
           <TextField
@@ -115,12 +130,13 @@ export default function Login() {
             margin="normal"
             value={usuario}
             onChange={(e) => setUsuario(e.target.value)}
-            autoFocus
+            autoFocus={!esInstanciaPrueba}
           />
           <TextField
             label="Contraseña"
             type="password"
             name="clave"
+            autoFocus={esInstanciaPrueba}
             autoComplete="current-password"
             fullWidth
             margin="normal"
@@ -165,12 +181,10 @@ export default function Login() {
           ) : (
             <>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Escriba su usuario y avisamos al administrador de la entidad. Él
-                restablece su contraseña y se lo comunica; al entrar, usted
-                elige una nueva.
+                Escriba su usuario: el administrador restablecerá su contraseña y se la comunicará.
               </Typography>
               <TextField
-                autoFocus
+                autoFocus={!esInstanciaPrueba}
                 fullWidth
                 size="small"
                 label="Su usuario"
@@ -181,9 +195,7 @@ export default function Login() {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDlgOlvide(false)}>
-            {avisoOlvido ? 'Cerrar' : 'Cancelar'}
-          </Button>
+          {!avisoOlvido && <Button onClick={() => setDlgOlvide(false)}>Cancelar</Button>}
           {!avisoOlvido && (
             <Button
               variant="contained"

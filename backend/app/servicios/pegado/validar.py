@@ -67,6 +67,9 @@ _RE_ISO = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _RE_ISO_HORA = re.compile(r"^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?$")
 _RE_DMA_HORA = re.compile(r"^(\d{1,2}/\d{1,2}/\d{4})\s+(.+)$")
 _VACIOS = {"", "null", "none", "no indica", "no consta", "desconocido", "n/a", "na", "-", "—", "ninguno", "ninguna"}
+# Un valor hecho solo de signos es vacío («-», «—»), salvo los que son una unidad (2026-11-16: la unidad «%» de una cifra
+# de lámina se perdía, porque `normalizar` quita los signos).
+_UNIDADES = {"%", "‰", "°", "$", "€", "#"}
 _MESES = {
     "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7,
     "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
@@ -86,8 +89,13 @@ def es_vacio(v) -> bool:
     if v is None:
         return True
     if isinstance(v, str):
-        return normalizar(v).strip(" .") in _VACIOS
-    if isinstance(v, (list, dict)):
+        return v.strip() not in _UNIDADES and normalizar(v).strip(" .") in _VACIOS
+    if isinstance(v, dict):
+        # Un bloque con todas sus claves en null (el prompt pide «todas las claves, las desconocidas con null»: la IA
+        # escribe `agenda:` con `titulo: null`, `inicio: null`…) es un bloque ausente (2026-11-09). Un sí/no suelto
+        # (`todo_el_dia: false`) no lo llena.
+        return all(es_vacio(x) or isinstance(x, bool) for x in v.values())
+    if isinstance(v, list):
         return len(v) == 0
     return False
 
@@ -316,6 +324,9 @@ def validar_campos(datos: dict, campos: dict, esquema: Esquema, prefijo: str = "
             _a_cita(r, clave, etiqueta)
         elif t == "bloque":
             sub = validar_campos(crudo, esquema.bloque(d["esquema"]), esquema, f"{prefijo}{clave}.")
+            if sub.errores and _omitir(d, esquema):
+                r.avisos.append(f"«{etiqueta}»{_donde(prefijo)} incompleto, no se usa: {_falta(sub)}")
+                continue
             r.valores[clave] = sub.valores
             r.errores += sub.errores
             r.avisos += sub.avisos
@@ -330,6 +341,9 @@ def validar_campos(datos: dict, campos: dict, esquema: Esquema, prefijo: str = "
                     r.avisos.append(f"«{etiqueta}» n.º {i} no es un bloque de claves; se ignora.")
                     continue
                 sub = validar_campos(fila, esquema.bloque(d["esquema"]), esquema, f"{prefijo}{clave}[{i}].")
+                if sub.errores and _omitir(d, esquema):
+                    r.avisos.append(f"«{etiqueta}» n.º {i}{_donde(prefijo)} incompleto, no se usa: {_falta(sub)}")
+                    continue
                 salida.append(sub.valores)
                 r.errores += sub.errores
                 r.avisos += sub.avisos
@@ -338,6 +352,26 @@ def validar_campos(datos: dict, campos: dict, esquema: Esquema, prefijo: str = "
             if d.get("obligatorio") and not salida:
                 r.errores.append(f"«{etiqueta}» no trae ningún elemento.")
     return r
+
+
+def _omitir(d: dict, esquema: Esquema) -> bool:
+    """¿Un bloque opcional que llega incompleto se deja de lado con un aviso, en vez de tumbar el pegado entero? Solo en
+    los esquemas que lo declaran (`incompletos: omitir`, los de la Mesa de Partes, 2026-11-09: «Falta Inicio
+    (agenda.inicio)» impedía registrar un oficio que no convoca a nada); en los demás, un bloque a medias sigue siendo un
+    error (un comprobante sin importe no se pierde en silencio)."""
+    return esquema.incompletos == "omitir" and not d.get("obligatorio")
+
+
+def _donde(prefijo: str) -> str:
+    """« (documentos[1])» si el bloque está dentro de otro, para saber de qué documento es; nada en la raíz."""
+    return f" ({prefijo.rstrip('.')})" if prefijo else ""
+
+
+def _falta(sub: Resultado) -> str:
+    """El primer error del bloque, sin la ruta de la clave: «falta Inicio» o «Inicio no es una fecha legible…»."""
+    e = sub.errores[0]
+    m = re.match(r"Falta «([^»]+)»", e)
+    return f"falta {m.group(1)}." if m else re.sub(r"\s*\([\w.\[\]]+\)", "", e)
 
 
 def _a_cita(r: Resultado, clave: str, etiqueta: str) -> None:
@@ -353,9 +387,18 @@ def _a_cita(r: Resultado, clave: str, etiqueta: str) -> None:
 def validar(datos: dict, esquema: Esquema) -> Resultado:
     """El bloque entero contra su esquema. `version` distinta a la del esquema es un aviso
     (las claves se leen igual; lo que no exista se avisa como desconocido)."""
-    r = validar_campos(datos, esquema.campos, esquema)
+    campos = esquema.campos
+    if (
+        esquema.tipo == "documento-administrativo"
+        and isinstance(datos, dict)
+        and opcion(datos.get("tipo_documental"), campos["tipo_documental"]) == "solicitud"
+        and isinstance(datos.get("sumilla_solicito"), str)
+        and not es_vacio(datos["sumilla_solicito"])
+    ):
+        campos = {**campos, "asunto": {**campos["asunto"], "obligatorio": False}}
+    r = validar_campos(datos, campos, esquema)
     v = datos.get("version") if isinstance(datos, dict) else None
-    if v is not None and str(v) != str(esquema.version):
+    if v is not None and str(v) != str(esquema.version) and str(v) not in {str(x) for x in esquema.compatibles}:
         r.avisos.append(
             f"El bloque dice version {v} y el sistema espera {esquema.version}: revise las claves."
         )

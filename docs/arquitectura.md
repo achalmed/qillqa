@@ -286,7 +286,15 @@ semana (`../qillqasqa/qillqasqa/servicios/generador_sr.py`).
 - **Adjuntos**: extensión y tamaño validados, servidos solo autenticados y siempre por
   `backend/app/api/archivos.py`.
 - **Secretos** solo en el `.env` (fuera del repo, enlazado desde el despacho); el servidor de
-  colaboración usa un secreto derivado de `JWT_SECRET`.
+  colaboración usa un secreto derivado de `JWT_SECRET`. La API no arranca con el secreto de fábrica
+  (`config.py::SECRETOS_DE_FABRICA`, AD-05).
+- **Ingreso y sesiones** (auditoría AD-01 a AD-04, 2026-11-14): el ingreso cuenta los fallos por
+  conexión y usuario (5 en 15 minutos) y por conexión (30), y «¿Olvidaste tu contraseña?» los avisos
+  por conexión (5 por hora, una solicitud abierta por nombre); pasado el límite, 429 antes de mirar la
+  clave (`backend/app/servicios/limites_ingreso.py`, en memoria; la conexión es la IP real tras el
+  proxy). Cada sesión lleva la huella de la clave vigente (`cv`, HMAC del hash): cambiarla, la propia
+  o por restablecimiento, cierra todas las sesiones anteriores; la que hizo el cambio recibe una nueva.
+  El esquema de la API (`/docs`, `/redoc`, `/openapi.json`) solo se sirve con `DOCUMENTACION_API=1`.
 
 ## 11. Despliegue
 
@@ -346,9 +354,12 @@ navegador C ─┘   (JWT de Qillqa)                  └─ PUT /api/colab/esta
   (`documentos.colaboracion`, «Editar en simultáneo» en el editor; `PATCH /api/documentos/{id}/colaboracion`),
   que solo rige mientras el documento es **compartible**: origen `qillqa` y estado de borrador a
   numerado sin firmar (`../qillqasqa/qillqasqa/servicios/colab.py` (`documento_compartible`)). Al firmar, enviar o archivar deja
-  de regir solo: el servidor rechaza el siguiente guardado y las pestañas vuelven a turnos. El cuerpo
-  es el texto compartido y los datos del formulario viajan en el mapa Yjs `campos` del mismo estado;
-  el borrador vivo es `documentos.borrador` = {campos, cuerpo}. «Guardar», «Vista previa» y «Generar»
+  de regir solo: el servidor rechaza el siguiente guardado y las pestañas vuelven a turnos. Solo el cuerpo
+  es texto compartido: los datos del formulario NO viajan por Yjs desde el 2026-10-29 (el mapa `campos`
+  que el servidor aún arma no lo lee nadie). Cada guardado manda `campos_base`, los datos sobre los que se
+  editó, y la API aplica solo lo que cambió desde ahí (`fusionar_campos`); el formulario y el Formato Word
+  traen lo guardado por otros en lo que no tocaron (`../qillqasqa/web/src/datosFormulario.ts`). El borrador
+  vivo es `documentos.borrador` = {campos guardados, cuerpo}. «Guardar», «Vista previa» y «Generar»
   desde el editor compartido mandan la `generacion` y, si es la vigente, no se exige `version_base`
   (lo que llega es el texto unido de todos); por fuera, rige el 409 de siempre y el texto compartido
   se reinicia (`../qillqasqa/qillqasqa/api/documentos.py` (`_preparar_escritura`)). Los anexos (figuras y tablas) son editores
@@ -377,9 +388,21 @@ cambiar los dos lados a la vez.
 | consumidor | qué lee | dónde lo usa |
 |---|---|---|
 | `openproject/` (puente antiguo, sin uso desde que el reflejo vive en la API) | la tabla `documentos` —`id`, `tipo`, `serie`, `numero`, `periodo`, `estado`, `campos->>'asunto'`, `campos->>'destinatario_nombre'`, `pdf_archivo`, `actualizado_en`— del contenedor `qillqa-db-1`, y la clave `qillqa:doc:<id>` | `openproject/bridges/sync_documentos.py` |
-| el despacho (cliente) | `.env.example` (las variables que `<despacho>/operaciones/qillqa/.env` debe declarar) y `respaldar.sh` (escribe en `respaldos`, enlazado a `<despacho>/operaciones/qillqa/`; el despacho lo programa a diario con un `cron` y rota los volcados) | `<despacho>/operaciones/qillqa/` y su `README.md` |
+| el despacho (cliente) | `.env.example` (las variables que `<despacho>/operaciones/qillqa/.env` debe declarar) y `respaldar.sh` (escribe en `$RESPALDOS_DIR/cliente/qillqa/`, el SSD externo, por `QILLQA_RESPALDOS`; sin el SSD no respalda, nunca en la laptop; lo programa `respaldo-qillqa.timer` a diario y poda en el SSD lo de más de 14 días) | `<despacho>/operaciones/qillqa/` y su `README.md` |
 | el despacho (cliente) | el marco por `MDD_RUTA`: `../qillqasqa/marco_documental/generadores/informe-sr/main.py` | `<despacho>/representacion/generar.sh` |
 | el despacho (cliente) | el contrato del perfil que espera `MDD_PERFIL` | `perfil.ejemplo/README.md` |
+| el despacho (cliente) | el **token de carga** de sus cargadores del Directorio: `Authorization: Bearer <token>` sobre `/api/directorio/*` (fuera de ahí, 401), leído de `QILLQA_TOKEN` o del archivo `token-carga` de `QILLQA_OPERACIONES` (600) con `scripts/token_carga.py` (`token(BASE)`); vence y se revoca en Qillqa (`docs/decisiones.md` §Tokens de carga) | `<despacho>/operaciones/qillqa/siembra/` |
+| Qillqasqa (cliente) | `directorio.v1`: contactos activos y sus institución, provincia, distrito, organización, siglas, cargo, etiquetas y destacados; edición de contactos en lote por la API del Directorio | `../qillqasqa/qillqasqa/api/matriz.py` |
+| Qillqasqa (cliente) | `agenda.v1` de Minka (2026-11-09): `del_periodo(desde, hasta)` (todos los eventos del periodo, en cualquier estado, como actividades), `actividades_de(ids)`, `cambiar_actividad(id, campos, usuario_id)` (título, día, horas, lugar, estado) y `crear_actividad(campos, usuario_id, vinculos)`; la actividad guarda `tareas:evento:<id>` (`docs/decisiones.md` §La agenda alimenta la Semana) | `../qillqasqa/qillqasqa/servicios/semana_agenda.py` |
+| Yupay (cliente) | `semanas.v1` de Qillqasqa (2026-11-09): `actividades(id)` al día con la agenda (con `evento`, `estado`, `por_revisar`; sin las excluidas), `agenda(id)` (lo que entró, lo que quedó fuera y por qué, lo por revisar) y `cambiar_actividad(id, codigo, campos, usuario_id)` | `../yupay/yupay/api.py` |
+| Rimay (cliente; el motor de órdenes del chat, 2026-11-10) | `identidad.v1` (puerto del anfitrión): `cuenta(id)`, `cuentas()` y `por_usuario(nombre_usuario)` devuelven `{id, usuario, nombre, nombre_completo, nombres, cargo, cargo_vigente, dni, rol, activo, es_administrador, puede_escribir, es_invitado}` (`None` si la cuenta no existe); ni correo ni teléfono. `es_administrador` (activa y administrador) y `puede_escribir` (activa y no invitado) ya exigen la cuenta activa; `es_invitado` solo dice el rol. `rol` es uno de `administrador`, `secretaria`, `asesor`, `diputado`, `prensa`, `invitado` | `backend/app/plataforma.py` (`_ficha_cuenta`) |
+| Rimay (cliente; 2026-11-10) | `directorio.v1`, lo añadido: `buscar_personas(q, limite=8)` (la ficha de la persona con `institucion_nombre` e `institucion_siglas`), `buscar_instituciones(q, limite=8)` e `institucion(id)` (su ficha, `matriz`, hasta 30 `personas` y `total_personas`; `None` si no existe). Con menos de dos caracteres, lista vacía; `limite` entre 1 y 50. Devuelven teléfonos y correos: qué se muestra en un tema público lo decide quien pregunta | `backend/app/servicios/directorio_contrato.py` |
+| Rimay (cliente; 2026-11-10) | `plataforma.v1` (lo que Qillqa cuenta de sí misma; todas son corrutinas): `anuncios()`, `publicar_anuncio(texto, usuario_id, accion="entendido", horas=24, chat=False)` (solo quien administra: `PermissionError`; texto o acción que no valen: `ValueError`; no va al chat salvo `chat=True`), `novedades()` → `{version, items}`, `version()` → `{version, commit, fecha_commit, arranque}` y `manual(tema, limite=5)` → `[{titulo, texto, ancla, parte}]` de `docs/manual-de-uso.md` | `backend/app/servicios/plataforma_contrato.py`, `backend/app/servicios/manual_de_uso.py` |
+| Qillqasqa, Minka y Punku (oyentes; 2026-11-12) | el evento **«directorio.unidas»** {`clase`: `persona` \| `institucion`, `viejos`: [ids], `nuevo`: id}, que el Directorio deja en su bandeja de salida al unir fichas repetidas y sale tras el commit (`backend/app/servicios/unidas.py`); cada uno pasa sus números de los viejos al nuevo sin repetir (las reglas de copia y los envíos; los participantes y los vínculos «persona:N»/«inst:N»; el remitente, los recibidos y los casos). Va junto a un «referencias.reapuntar» con las claves («persona:5» → «persona:3»), que reapuntan la campana y el chat. Idempotente; lo unido antes se avisa con `POST /api/directorio/repetidos/reavisar` | `../qillqasqa/qillqasqa/servicios/unidas.py`, `../minka/minka/unidas.py`, `../punku/punku/unidas.py` |
+| Qillqasqa (cliente; 2026-11-12) | `directorio.v1.reconocer(nombre, institucion, persona_id=None, institucion_id=None)` → {persona, institucion, motivo: {persona, institucion}} («elegida», «nombre», «persona» o None): el reconocedor único del destinatario con el criterio del Directorio; los números los da quien llama, ya comprobados contra el texto (`destinatario_vinculo.py`) | `../qillqasqa/qillqasqa/servicios/verificacion.py` (por `puertos.reconocer`) |
+| el Mapa de relaciones (2026-11-12) | `proyectos.v1.mapa` con `numero_oficial` en cada proyecto y `normas.v1.proyecto(numero)` para el que falte; la arista «presentado como» entre `pl:N` y `congreso:<número>` | `backend/app/servicios/grafo.py::unir_con_el_congreso` |
+| quien pida `directorio.v1.fichas` o `personas.v1.nombres` (2026-11-12) | una persona unida a otra se responde, bajo su número, con la ficha (o el nombre) de la que quedó, siguiendo `unido_a` | Punku, Qillqasqa, Rimay; Minka (`nombres`) |
+| Biblioteca Studio, LaTeX Studio y Datafw Studio (clientes; 2026-11-17) | el **token de los studios**: `Authorization: Bearer qst_…` sobre `/api/inteligencia/*` (en otro módulo, 403; en la API de Qillqa, 401), a nombre de quien lo emitió en Mi perfil, con su rol y su privacidad de hoy; vence al año, se revoca ahí y cae si cambia la clave (`docs/decisiones.md` §Tokens de los studios). Lo que leen y escriben con él es el contrato de Yachay: `GET /api/inteligencia/cambios?desde=` y la escritura con `version_base` (`../yachay/docs/studios-por-la-api.md`), por `../yachay/cliente/yachay_cliente.py` | `backend/app/seguridad.py` (`usuario_o_studio`), `backend/app/api/tokens_studios.py` |
 
 Lo que Qillqa consume de otros, con su contrato en el proveedor, está en `README.md` §Contratos con
 otros repos.
@@ -1030,10 +1053,13 @@ que una persona trabajó, se juntan vínculos, participantes con su respuesta de
 tarjetas del chat, retira los propuestos huérfanos y pone la etiqueta vigente. El caso que lo
 originó: un oficio se eliminó y se rehízo, y su visita del viernes salía dos veces.
 
-**Pendiente** (en `docs/decisiones.md` cuando se decida): el destinatario del documento no guarda
-la clave de la persona elegida (`FormularioCampos.elegir` la tiene en memoria y no la envía), así
-que la oferta del directorio cruza por nombre; el título de las tareas automáticas de un recibido y
-el nombre de los canales de proyecto aún se copian al crearse.
+**Desde el 2026-11-12** («Todo vinculado, lo que falta», `docs/decisiones.md`): el destinatario guarda su
+persona (`destinatario_persona_id`); el título automático de la tarea de un recibido («<atención>: <asunto>»)
+se recompone en cada sincronización de Tareas y Agenda mientras siga siendo el último que escribió el sistema
+(`tareas.titulo_auto`); el canal de un proyecto se lista con su código y
+título vigentes mientras conserve el nombre con que se creó; el editor de la Semana ve los créditos con el
+cargo vigente; y lo que el chat difunde en vivo lleva su `entidad_etiqueta`. `adjuntos.etiqueta` (el nombre
+del destinatario en un cargo de recepción) es texto del documento firmado y no se vincula.
 
 ## 28. Mesa de partes virtual
 
@@ -1057,8 +1083,10 @@ la observación vigente y su plazo; la IP), `mesa_archivos` (principal, anexo, s
 ruta relativa a la raíz documental, nombre original saneado solo para mostrar, tipo por firma de
 bytes, páginas, SHA-256), `mesa_movimientos` (la historia; `publico` dice si la ve el remitente) y
 `mesa_auditoria` (cada envío, consulta, descarga y rechazo de la página pública, con IP y navegador).
-Los archivos viven en `<raíz documental>/recibidos/entradas/mesa-virtual/AAAA-MM/<expediente>/`; la
-`Entrada` apunta al principal. Si ese PDF ya estaba registrado, la entrada se crea igual (se recibe
+Los archivos viven en `<raíz documental>/recibidos/AAAA/<expediente>/` con los nombres de la convención de lo
+recibido (2026-10-31, `../punku/punku/archivo.py`: `MPV-…_Remitente_Asunto.pdf`, `ADJ-`, `SUB-`, `RESP-`; antes,
+`recibidos/entradas/mesa-virtual/AAAA-MM/<expediente>/`); la `Entrada` apunta al principal y, si se le hizo OCR, la fila
+de la mesa apunta a su original intacto en `.original/` (lo que se entrega al remitente, con su huella). Si ese PDF ya estaba registrado, la entrada se crea igual (se recibe
 todo) con una huella derivada, porque `entradas.sha256` es única. La configuración vive en `ajustes`
 (clave `mesa_virtual`): nombre en el cargo, presentación, horario y
 días de atención, días no hábiles propios, plazo de subsanación, límites de tamaño, anexos y envíos,
@@ -1116,7 +1144,7 @@ seguimiento lo dicen.
   (subsanado, vale desde el inicial; no observar dos veces), 133-134 (plazos en días hábiles desde el
   siguiente; último día inhábil se prorroga), 137 (días inhábiles) y 138 (horario de atención). En el
   TUO anterior (D.S. 004-2019-JUS, calibre_id 10043) esos artículos llevaban otra numeración.
-- Directiva N.° 07-2022-DGP/CR, Mesa de partes digital del Congreso (calibre_id 10099, leída por OCR):
+- Directiva N.º 07-2022-DGP/CR, Mesa de partes digital del Congreso (calibre_id 10099, leída por OCR):
   datos de persona natural (DNI o CE) y de persona jurídica o entidad (RUC, representante, cargo)
   (5.1.b), datos del trámite: tipo, número opcional, folios, asunto, comentario y PDF (5.2.b),
   código único por registro (5.2.a), estados REGISTRADO / OBSERVADO / ENVIADO (5.2.f, 5.3.d),
@@ -1177,6 +1205,146 @@ contacto» del módulo y el acceso del Inicio). Avatares sin foto: inicial sobre
 propia, la foto de perfil. El formulario muestra nombre, celular, correo, institución y cargo, y «Ver más»
 para el resto (abierto si la ficha ya tiene algo ahí); el de institución, igual. La ficha de quien tiene
 cuenta deja fijos nombre, cargo, correo y celular y dice dónde se cambian (§27).
+
+**El lugar por ubigeo (2026-10-27).** El 2026-10-27 la lista de contactos agrupaba tres veces el mismo distrito
+(«Andrés Avelino Cáceres, Huamanga», «Andrés Avelino Cáceres Dorregaray, Huamanga», «Ayacucho, Huamanga, Andrés
+Avelino Cáceres»): `lugar` era texto libre. Edison pidió un formulario exacto: departamento, provincia, distrito,
+centro poblado si aplica y dirección exacta si aplica. Modelo: `personas` gana `departamento`, `provincia`,
+`distrito`, `centro_poblado`, `direccion` y `ubigeo` (el código INEI del nivel conocido: `050000` solo el
+departamento, `050100` hasta la provincia, `050101` el distrito); `instituciones`, los mismos salvo `direccion`, que
+ya tenía, y `region` queda como el departamento (lo leen el buscador y los organigramas). `lugar` se conserva como
+texto DERIVADO «Departamento, Provincia, Distrito[, Centro poblado][, dirección]», recalculado al guardar: la
+búsqueda, las exportaciones y cualquier consumidor que lo leía siguen igual. Catálogo: `backend/app/datos/ubigeo.csv`
+(1892 distritos, regenerable con `scripts/ubigeo_catalogo.py` desde `achalmed/ubigeo-peru`, MIT; los nombres de
+Ayacucho con tildes vienen del catálogo de Qillqasqa) y `GET /api/directorio/ubigeos` (el árbol para los selectores,
+con `defecto` = `UBIGEO_DEFECTO`, de fábrica `050101`, Ayacucho / Huamanga / Ayacucho; `Cache-Control` de un día).
+Servicio puro `backend/app/servicios/ubigeo.py` (pruebas en `tests/test_ubigeo.py`): `resolver` (nombres canónicos y
+código desde los selectores), `parsear` (un lugar escrito, con la regla con que el despacho normalizó sus textos:
+manda el token más específico, la capital de un distrito lo nombra y queda como centro poblado, una provincia o un
+departamento solos resuelven a su capital, lo que no se reconoce es centro poblado o dirección según parezca una
+vía, y ante un nombre repetido gana el departamento por defecto) y `aplicar` (lo que hace el endpoint: con los
+campos nuevos resuelve, con solo `lugar` parsea, un texto que no reconoce se conserva tal cual sin lugar estructurado).
+`PersonaEntrada` e `InstitucionEntrada` aceptan los campos nuevos como opcionales (None = no se tocan): un cliente
+viejo que manda solo `lugar` sigue funcionando. Web: `CamposLugar.tsx` (tres selectores encadenados, nativos en el
+celular y apilados a 375 px; al elegir un departamento o una provincia se propone su capital) en el formulario de
+contacto y en el de institución, `src/ubigeo.ts` (el catálogo una vez por sesión) y la lógica pura en
+`componentes/directorio/lugar.ts` (`pruebas/lugar.test.ts`): la lista agrupa y filtra por el distrito
+(`tituloLugar`, sin centro poblado ni dirección) y la línea de cada contacto lleva «centro poblado, distrito».
+Datos existentes: `scripts/migrar_lugar_ubigeo.py` (simula; `--aplicar` escribe y deja el registro para `--deshacer`
+fuera del repo) parsea el `lugar` de cada persona y lleva la `region` de cada institución al departamento; lo que no
+reconoce lo lista y no lo toca.
+
+**El filtro de lugar como árbol, el cargo sin lugar y las siglas de la institución (2026-10-27, noche).** Edison
+pidió ver «todo Ayacucho» o «una provincia con sus distritos»: `lugaresEnUso` (`contactos.ts`) devuelve el árbol
+aplanado de departamentos, provincias y distritos en uso (`LugarEnUso`: clave, nombre del nivel, título completo,
+nivel y cuántos abarca) y `filtrar` acepta la clave de cualquier nivel (`dentroDeLugar`: la clave del grupo o un
+prefijo suyo seguido de «, »); `SelectorLugar` (`VistaContactos.tsx`) lo dibuja sangrado por nivel, y un nombre
+repetido en dos niveles («Ayacucho» departamento y distrito) sale con su nivel. Un lugar escrito a mano sigue siendo
+una entrada suelta. El cargo es solo el cargo (el lugar tiene su sitio): `contactos.cargo_sin_lugar` quita, al crear
+y al editar por la API, el nexo y el lugar que ya está en los campos de la ficha (departamento, provincia, distrito o
+centro poblado, con o sin «región», «provincia de», «distrito de»); un lugar que no es el de la ficha se queda. En el
+formulario de contacto la institución va en dos campos: el nombre (el selector del directorio, o uno nuevo que se
+crea al guardar con sus siglas) y las siglas (de solo lectura cuando la institución es del directorio: se corrigen en
+su ficha; escritas, eligen la institución que las tiene). El catálogo de ubigeos carga las capitales con espacio en
+vez del guion del INEI («Pampa Cangallo»), que es como la gente las escribe y como `parsear` las reconoce.
+
+**El directorio completo de las entidades (2026-10-28).** `Institucion.horario` y `Institucion.email_mesa_partes` (texto)
+y `Institucion.procedencia` y `Institucion.pendientes` (JSONB). En la API (`PUT`/`POST /api/directorio/instituciones`):
+`horario: str | None` (hasta 200), `email_mesa_partes: str | None` (hasta 200, se guarda en minúsculas),
+`procedencia: list[ProcedenciaDato] | None` (hasta 80; cada uno `{campo: str ≤ 40, url: str = "", fecha: str = "" (AAAA-MM-DD),
+confirmar: bool = false}`; reemplaza la lista entera) y `pendientes: PendientesInstitucion | None` (`{falta: [campos],
+confirmar: [campos], nota: str ≤ 1000}`; reemplaza el objeto entero; `{}` lo limpia; las claves vacías no se guardan).
+`None` (o no enviarlos) no toca nada (`_aplicar_completos`, `_COMPLETOS_INST` fuera del `model_dump`). `resumen_inst`
+los devuelve siempre (`procedencia: []` y `pendientes: {}` si no hay). `fuente`, `url_fuente` y `fecha_consulta` siguen
+siendo la procedencia general. En la web: `rotuloCampo`, `pendientesDe`, `tienePendientes` y `fechaLegible`
+(`directorio.ts`), la ficha (`DetalleInstitucion.tsx`) y el filtro «Con pendientes» (`Directorio.tsx`).
+
+**Dos cargos (2026-10-27, noche).** `personas.cargo` es el cargo en la institución y `personas.organizacion_cargo`, el
+cargo en la organización (`PersonaEntrada.organizacion_cargo`, `resumen_persona`; se une en `repetidos.COMPLETAR`). A
+ninguno de los dos se le deja el lugar (`cargo_sin_lugar`). Quien consume un solo cargo para dirigir un documento usa el
+de la institución y, sin él, el de la organización, SOLO el cargo (`cargoParaDocumento` en `AutocompletadoDirectorio.tsx`;
+hasta el 2026-10-31 se le pegaba «del Sindicato…», y Edison: «no debería ser así, solo debería ser el cargo»); el
+detalle de `relaciones.py` en Qillqasqa sigue diciendo la organización. Al elegir a una persona en el destinatario o en
+una copia, el formulario (`viasDestinatario.ts` de Qillqasqa) toma la vía de partida (la institución si tiene cargo en
+ella; si no, la organización): su cargo en «Cargo» y su entidad en «Institución o entidad del destinatario» (en la
+copia, en el renglón de abajo, « / »); con institución Y organización pregunta en la misma fila «Se dirige por» con dos
+pastillas, y cambiar de vía cambia el cargo y la entidad. «Actualizar en el directorio» guarda el cargo de la vía en su
+campo (`organizacion_cargo` por la organización). El
+reparto de los datos viejos (`scripts/repartir_cargos.py`) mira la institución: sin ella o si es la misma organización,
+el cargo pasa entero; con otra institución, solo si es un cargo propio de una organización (`ROL_DE_ORGANIZACION`).
+
+**La fila de la lista (2026-10-27, noche).** `FilaContacto` (`VistaContactos.tsx`) es un contenedor con el botón que
+abre la ficha y, aparte (para no anidar botones), las acciones rápidas en posición absoluta, visibles con `:hover` o
+`:focus-within` solo donde hay cursor (`@media (hover: hover)`): WhatsApp, copiar el número, destacar y favorito. La
+línea gris es `lineaSecundaria(c, inst, cubiertos)` con los modos de los encabezados que ya están arriba
+(`[modo, segundo]`; vacío en el grupo «Favoritos»), y la columna de la derecha, `numeroDeLista` (o la fecha de la última
+visita), de ancho automático y alineada a la derecha. Pruebas en `pruebas/contactos.test.ts`.
+
+**Selección múltiple y edición en masa (2026-10-28).** En `VistaContactos`, `seleccionando` y `seleccion` (ids); las filas
+reciben `marca` (la foto se vuelve un círculo; la fila marca en vez de abrir la ficha) y los encabezados `seleccion`
+(«ninguno», «parcial», «todos») con los ids enteros del grupo (`idsDeGrupo`, también de lo cerrado o no pintado). La
+barra de abajo abre `DescargarContactos` con `soloIds` o `EditarEnMasa`, que manda `POST /api/directorio/personas/masivo`
+(`CambioMasivo`: ids, institución, cargo, cargo en la organización, lugar, etiquetas a agregar y quitar, destacar;
+`simular` de fábrica). La lógica de qué cambia en cada ficha es pura (`contactos.cambios_en_masa`); el endpoint no toca
+el cargo de quien tiene cuenta (lo lista en `con_cuenta`), deriva el texto del lugar y deja el cargo sin lugar, y anota
+la bitácora al aplicar. La sangría sale de `SANGRIA` (primer nivel en el margen; segundo, un paso de flecha más) y el
+margen derecho de encabezados y filas es el mismo (`MARGEN`).
+
+**El Markdown en lista o en tabla (2026-10-28).** `DescargaEntrada.estilo` («lista» o «tabla»). `_campos_md` arma lo que se
+dice de cada contacto (nombre, cargos, entidad, lugar, teléfonos, correos, notas) y lo usan `_ficha_md` (un ítem por
+contacto) y `_tabla_md` (una tabla por grupo, con las columnas que tengan algún dato; `COLUMNAS_MD`, `SIEMPRE_MD`).
+
+**Las tablas a medida (2026-10-28).** `DescargaEntrada.columnas` ([{clave, rotulo, siglas}], claves de `ELEGIBLES_MD`)
+fija las columnas, su orden y sus títulos; vacío, rige la regla automática de arriba. `_tabla_elegida` deja fuera la
+columna que nadie llena (salvo N.º y Nombre) y numera desde donde quedó la tabla anterior; `_celdas_elegidas` pone las
+siglas en la institución u organización que las pidan y las junta para la línea «Abreviaturas:» del final. La columna
+de institución sigue la regla de `_entidad_md` (`_institucion_tabla`): no sale bajo un título que ya la dice ni si es la
+misma organización. `seguido` junta los ids de todos los grupos, en su orden, en una tabla o una lista sin títulos: lo
+que los títulos cubrían vuelve a las columnas. En lista, las mismas `columnas` dan fichas (`_ficha_elegida`: «1. **Nombre**»
+o «- **Nombre**» sin N.º, y debajo «- Rótulo: valor» con sangría de cuatro espacios, que mantiene los datos dentro del
+ítem aunque el número tenga dos cifras). `conteo_titulos` quita el «(n)» de los títulos, `abreviaturas` la leyenda y
+`nota` cierra el archivo tal como se escribió. El título de cada grupo por institución u organización lo arma la web
+(`tituloDeGrupo`: como en la lista, siglas, nombre o «Nombre (siglas)», con las siglas de la ficha). `lugar_comun` (el nivel del lugar filtrado) entra en los `cubiertos`, así la
+columna Lugar muestra solo lo que queda debajo. Elegir la columna Notas basta para traer las notas. En la web, el
+catálogo, los modelos y lo que se guarda en el navegador (`qillqa_descarga_columnas`) viven en `columnasTabla.ts`.
+
+**Abiertos o cerrados según el tamaño; la institución como grupo (2026-10-28).** `cerradosDeFabrica(grupos)` da los
+grupos que empiezan cerrados: los de primer nivel si hay más de uno y la lista pasa de `UMBRAL_ABIERTO` (30), y los
+subgrupos de un grupo que pasa del umbral y tiene más de uno; «Favoritos», nunca. `VistaContactos` guarda solo lo que se
+abre o cierra a mano (`qillqa_contactos_grupos:<modo>|<segundo>|<lugar>|<etiqueta>|…`, clave → abierto), que manda sobre
+lo de fábrica; «Cerrar todos» y «Abrir todos» lo fijan para todas las claves de la vista. `valoresDe` en modo
+organización cae a la institución si no hay organización, y `lineaSecundaria` y `_entidad_md` no repiten la institución
+cuando ya es el título.
+
+**Grupos plegables y la columna de marcas (2026-10-27, noche).** `Encabezado` es un botón con `aria-expanded`, la
+flecha y la cuenta; `VistaContactos` guarda los cerrados por forma de agrupar en `localStorage`
+(`qillqa_contactos_cerrados:<modo>:<segundo>`, claves de `claveCierre`: el grupo o «grupo›subgrupo») y se los pasa a
+`recortar`, que pinta el encabezado de lo cerrado con su cuenta (`n`, `cerrado`) sin gastar filas de la página. Al
+buscar se ignora lo cerrado; al cambiar el contacto abierto se abren sus grupos. En `FilaContacto`, la estrella y el
+marcador van en una columna fija (`fila-marcas`) antes del número (`fila-numero`, ancho mínimo); al pasar el cursor
+ambas quedan invisibles sin moverse y las acciones ocupan ese sitio.
+
+**El destacado y la descarga con alcance (2026-10-27, noche).** Edison quiso señalar contactos «más importantes que
+otros» dentro de su grupo sin subirlos a Favoritos ni sacarlos del orden A–Z: `contactos_destacados` (`ContactoDestacado`,
+por cuenta, como los favoritos), `PUT /api/directorio/personas/{id}/destacado`, y `destacado` en cada fila de la lista
+(`_con_cuenta_y_favorito`). En la web, la marca va en la barra de la ficha (junto a la estrella), la fila lleva una
+anillo fino de tinta alrededor de la foto y la marca junto al nombre, sin barras ni fondos (`FilaContacto`), la pastilla «Destacados» filtra
+(`Filtro.soloDestacados`) y `agrupar` no la trata distinto: el destacado se queda donde está. La descarga pregunta
+antes (`DescargarContactos.tsx`): formato (Excel, Markdown, vCard), alcance (el árbol de lugares, una institución, una
+organización, una etiqueta, solo favoritos, solo destacados, con o sin notas) y la agrupación en uno o dos niveles;
+filtra y agrupa con `filtrar` y `agrupar` (la misma lógica de la lista) y manda `POST /api/directorio/contactos/descargar`
+con los grupos y los ids en su orden (`DescargaEntrada`, con `agrupar`, los modos de los títulos, y `solo_destacados`); el servidor arma el archivo con `contactos.a_markdown` (desde el 2026-10-27 por la noche, sin etiquetas y sin lo que dicen los títulos: `_entidad_md`, `_lugar_md`; «(destacado)» solo si no se pidió solo destacados)
+(título, fecha y conteo; `##` por grupo, `###` por subgrupo; un ítem por contacto con nombre en negrita, cargo,
+entidad con siglas, teléfonos, correo, lugar, etiquetas y, si se pide, notas; sin emojis) o `contactos.a_excel` (una
+fila por contacto con grupo y subgrupo, encabezado fijo, filtros) o `a_vcard`. Los ids inactivos o inexistentes se
+omiten; el nombre del archivo sale del título («contactos-ayacucho.md»). `api.descargarConCuerpo` hace el POST y guarda
+donde la persona eligió, como `descargarArchivo`.
+
+**Teléfonos válidos y siglas de la organización (2026-10-27).** `PersonaEntrada` pasa celular, otro celular y
+teléfono por `contactos.validar_telefono` (de 6 a 15 dígitos; más son varios números pegados y la respuesta 422 dice
+cuáles) y la web no deja guardar uno así (`problemaTelefono`); `scripts/reparar_celulares.py` reparte los que ya
+estaban. `personas.organizacion_siglas` guarda las siglas de la organización aparte de su nombre; la ficha muestra el
+nombre de la institución y sus siglas por separado.
 
 ## 30. Mesa de Partes: el nombre, las 24 horas y el remitente al directorio
 
@@ -1246,9 +1414,12 @@ corrigieron.
 
 **Publicar sin dejar a nadie en blanco** (`frontend/vite.publicacion.ts`):
 
-- El build no vacía `dist/` (`emptyOutDir: false`): lo de los builds anteriores se conserva (los
-  tres últimos, y nada se borra antes de tres días, registro en `dist/.publicaciones.json`); una
-  pestaña abierta antes de publicar sigue encontrando sus trozos.
+- El build no vacía `dist/` (`emptyOutDir: false`): una pestaña abierta antes de publicar sigue
+  encontrando sus trozos. Se conserva lo que nombran `index.html` y `sw.js`, lo de los cinco
+  últimos builds (registro en `dist/.publicaciones.json`) y todo lo de las últimas 24 horas; lo
+  demás se retira al publicar (`frontend/retiro-de-assets.ts`, regla pura con prueba; la orden
+  `npm run retirar-assets` simula por omisión). Desde 2026-11-10; antes, tres builds y tres días,
+  que con veinticinco publicaciones diarias guardaban 482 MB (`decisiones.md`).
 - `index.html`, `sw.js` y `version.json` se escriben **al final y de golpe** (archivo temporal +
   `rename`), cuando todo lo que nombran ya está en disco. La carpeta `public/` la copia el mismo
   plugin (`copyPublicDir: false`), para que el `sw.js` crudo no aparezca antes de tiempo.
@@ -1261,9 +1432,15 @@ corrigieron.
 
 **El service worker** (`frontend/public/sw.js`, sección 1; la 2 es la del chat):
 
-- Al instalarse guarda la aplicación COMPLETA de su versión (`qillqa-app-<versión>`) con el
-  `index.html` de esa versión, comprobado (debe nombrar la entrada de la versión). Si algo falla, no
-  se activa y sigue la anterior. Lo que no cambió de una versión a otra se copia, no se baja.
+- Al instalarse guarda el NÚCLEO de su versión (`qillqa-app-<versión>`: la entrada, lo que ella
+  importa sin esperar, su CSS y los íconos; `nucleoDe` de `vite.publicacion.ts`) con el `index.html`
+  de esa versión, comprobado (debe nombrar la entrada de la versión). Si algo del núcleo falla, no se
+  activa y sigue la anterior. Lo que no cambió de una versión a otra se copia, no se baja.
+- El resto (las páginas) se guarda al usarse y, además, se **completa** de fondo cuando la
+  aplicación lo pide (`registrarServiceWorker` de `src/sinconexion.ts`, un minuto después de abrir,
+  de una versión nueva o de volver, con la pantalla a la vista): de a dos peticiones y solo con red
+  holgada (`redHolgada`: sin «ahorro de datos» ni 2G/3G; la misma regla en la página y en el worker).
+  Ver «Red lenta», abajo.
 - `/assets/`: lo guardado (en cualquiera de las dos versiones conservadas) y, si no, la red; solo
   se guarda lo que es lo que dice ser (nunca HTML en lugar de JS).
 - Navegación: la red con plazo de 4 s; si no contesta, contesta mal o tarda, el `index.html`
@@ -1383,6 +1560,60 @@ se retira; con algo más nuevo, toma la `version` que devolvió el servidor para
 al abrir (antes se descartaba por «hay una versión más reciente» aunque su contenido fuera el que subió;
 regla pura `respaldoTrasSubir`, prueba en `pruebas/sinconexion.test.ts`).
 
+**Red lenta** (2026-11-20; la secretaria, en Lima, «no puede ni descargar» con señal débil). Medido ese
+día: la laptop servidor sube a unos 650 KB/s, que comparten todos los usuarios, y el enlace público
+(Funnel) añade unos 0,9 s a cada petición. Sobre eso, cada publicación hacía bajar a cada equipo casi
+toda la aplicación: el worker guardaba los 226 archivos al instalarse, todos a la vez, y entre dos
+publicaciones seguidas cambiaban de nombre 182 (4,7 MB sin comprimir). Dos causas, dos remedios:
+
+- **La fecha y el commit de la construcción iban dentro del JS** (`define` en `acercaDe.ts`, que vive
+  en el trozo de entrada): cambiaban el hash de la entrada en cada build y, en cascada, el de cada
+  trozo que la importa. Dos builds del MISMO código renombraban 181 de 213 archivos. Ahora van en el
+  `index.html` (`construccionEnElIndex` de `vite.config.ts`, `window.__QILLQA_CONSTRUCCION__`), que no
+  lleva hash ni lo importa nadie: dos builds del mismo código dan los mismos nombres, y una
+  publicación sin cambios en la web no hace bajar nada.
+- **Un cambio de la web todavía renombra casi todo**: `App.tsx` nombra cada página perezosa y vive en
+  la entrada junto con el código compartido, que las páginas importan. Separar lo compartido en un
+  trozo propio se probó (`manualChunks` por alcance estático desde `main.tsx`) y se descartó: produce
+  trozos circulares con React y MUI, y entonces cambian también los de las bibliotecas. Lo que se
+  hizo es que eso cueste poco: al instalarse solo se baja lo nuevo del núcleo (unos 80 KB comprimidos
+  de la entrada; las bibliotecas se copian), y lo demás espera a que se use o a que haya red holgada.
+
+Con señal débil, una página que nunca se abrió en ese equipo no abre sin conexión: es el precio de
+no ahogar la red de quien está trabajando. El techo de 650 KB/s compartidos es de la conexión del
+servidor y no lo resuelve el código.
+
+**Descargas que se retoman** (2026-11-21, la segunda parte de «Red lenta»). Un archivo se bajaba de
+una vez (`respuesta.blob()`): sin avance a la vista, y un corte al 80 % lo perdía todo. Ahora todo
+archivo autenticado (las descargas, el visor de PDF y la sincronización a la carpeta local; los tres
+pasan por `leerArchivo` de `frontend/src/api.ts`) se lee por partes con `leerConReanudacion`
+(`frontend/src/descargaReanudable.ts`, con prueba):
+
+- cada parte dice cuánto va, y el marco lo muestra en un flotante abajo
+  (`frontend/src/componentes/AvanceDescarga.tsx`) solo si la descarga tarda más de 0,8 s;
+- si la red se corta, o se queda callada 20 s (un túnel colgado no da error), se espera (1, 2, 4, 8
+  y 15 s; seis intentos) y se pide el resto con `Range: bytes=<recibido>-` e `If-Range: <ETag>`;
+- el servidor no cambió: `FileResponse` de Starlette (desde `tiqsi.web.enviar_archivo`) ya contesta
+  206 con lo que falta si el ETag es el mismo, o 200 con el archivo entero si cambió; en ese caso se
+  empieza de cero y nunca se pegan dos versiones. El proxy de `vite preview` y el Funnel dejan pasar
+  los tramos. Una respuesta sin `Accept-Ranges` ni validador (armada al vuelo) no se puede retomar:
+  un corte es un error, como antes.
+
+Se probó contra un servidor real con el mismo `enviar_archivo`, cortando a 1 MB de 3 MB: retomó desde
+lo recibido y el archivo quedó idéntico al del disco; con el archivo cambiado a mitad, bajó el nuevo
+entero.
+
+**Consultas de fondo al ritmo de la red** (2026-11-21, la tercera parte). Cada pestaña pregunta sola
+cada 30 s por la presencia, los avisos de la campana, el anuncio central y el registro de uso; la
+presencia, también oculta. Ahora el intervalo se recalcula en cada vuelta (`cadaTanto` de
+`frontend/src/ritmo.ts`, con prueba): con red lenta, los avisos cada 90 s y la presencia cada 50 s;
+oculta, la presencia cada 120 s, y al volver a la pestaña late en el acto y vuelve a contar desde ahí.
+Cabe en los umbrales del servidor (`backend/app/servicios/presencia.py`: «en línea» 75 s, «ausente»
+10 min), y la prueba los lee de ahí para avisar si cambian. Se pensó juntar las cuatro en una sola
+consulta y se dejó: pide un endpoint nuevo y reiniciar la API, y por el enlace público ya viajan en la
+misma conexión. El latido de la página de un proyecto (`usePresencia` de Qillqasqa) sigue a 30 s: es
+de su repositorio.
+
 ## 32. Rendición de cuentas de viáticos
 
 Edison, 2026-10-18: «hay dos archivos de rendición de cuenta que hicimos de la Semana de representación;
@@ -1396,17 +1627,17 @@ solo la estructura, las fórmulas y la forma.
 
 | obra | calibre_id | lo que funda aquí |
 |---|---|---|
-| Directiva N.° 08-2022-DGA/CR, apoyo logístico a la Semana de representación (escaneada: se leyó por OCR) | 10092 | la semana son cinco días laborables continuos (4.1.a); el apoyo logístico del CONGRESISTA se abona tres días hábiles antes, está afecto a quinta categoría y **no está sujeto a rendición de cuenta** (4.2, 4.3); se devuelve si la semana se interrumpe o se renuncia (4.1.b, 5.4) y cómo (5.6). No fija topes de viático, porcentaje de declaración jurada, plazo ni formatos para el personal comisionado |
-| Decreto Legislativo N.° 1441, Sistema Nacional de Tesorería | 10073 | art. 20.4: la documentación sustentatoria comprende boletas, tickets, facturas, comprobantes de pago y **declaración jurada**, y se conserva; art. 20.2: las rendiciones y devoluciones por menores gastos van en los plazos y condiciones de las directivas del ente rector |
+| Directiva N.º 08-2022-DGA/CR, apoyo logístico a la Semana de representación (escaneada: se leyó por OCR) | 10092 | la semana son cinco días laborables continuos (4.1.a); el apoyo logístico del CONGRESISTA se abona tres días hábiles antes, está afecto a quinta categoría y **no está sujeto a rendición de cuenta** (4.2, 4.3); se devuelve si la semana se interrumpe o se renuncia (4.1.b, 5.4) y cómo (5.6). No fija topes de viático, porcentaje de declaración jurada, plazo ni formatos para el personal comisionado |
+| Decreto Legislativo N.º 1441, Sistema Nacional de Tesorería | 10073 | art. 20.4: la documentación sustentatoria comprende boletas, tickets, facturas, comprobantes de pago y **declaración jurada**, y se conserva; art. 20.2: las rendiciones y devoluciones por menores gastos van en los plazos y condiciones de las directivas del ente rector |
 | Guía de gestión de la representación política del Congreso | 10094 | solo la transparencia: recomienda publicar la rendición de cuentas de los gastos de viaje (§ transparencia, p. 82); nada operativo |
 
 **En la biblioteca desde el 2026-10-18** (ingresadas en Calibre ese día; antes se habían leído en línea):
 
 | norma | calibre_id | lo que funda aquí |
 |---|---|---|
-| D.S. N.° 007-2013-EF (MEF, El Peruano, 23-01-2013) | 10517 | art. 1: **S/ 320 por día** (escala general); una comisión de más de 4 h y hasta 24 h cuenta como un día y si dura menos se paga en proporción; art. 3: comprobantes por al menos el **70 %** y declaración jurada por no más del **30 %**; 10 días hábiles para rendir |
+| D.S. N.º 007-2013-EF (MEF, El Peruano, 23-01-2013) | 10517 | art. 1: **S/ 320 por día** (escala general); una comisión de más de 4 h y hasta 24 h cuenta como un día y si dura menos se paga en proporción; art. 3: comprobantes por al menos el **70 %** y declaración jurada por no más del **30 %**; 10 días hábiles para rendir |
 | Directiva DI 37-2025-DF-DGA-CR, «Otorgamiento de pasajes, viáticos y otros recursos en el territorio nacional y la rendición de cuenta» (Congreso, Departamento de Finanzas, primera versión, enero de 2025) | 10518 | 6.1.2: dos servidores por congresista reciben viáticos en la semana; 6.6.2.2 y 7.9.6.4.2 b): **10 días hábiles** desde el término de la comisión para funcionarios y servidores (15 para congresistas, 6.6.2.1; si vence en inhábil, el hábil siguiente, 7.9.6.4.3; 2 días más por excepción, 7.9.6.4.4); 6.6.4: quien tiene una rendición pendiente **no recibe nuevos viáticos**; 7.9.1.1.1-2: comprobantes **a nombre del Congreso** por no menos del 70 % y declaración jurada **solo para la movilidad** hasta el 30 % del monto otorgado (hospedaje y alimentación siempre con comprobante; pasajes terrestres y otros recursos al 100 % con comprobante); 7.9.1.1.5: el **boleto aéreo** no se rinde pero se adjunta; 7.9.1.1.6: factura de más de S/ 700 → retener el 3 %; 7.9.2.1.10: la movilidad local, en el Formato 02-VN; 7.9.3.2.2: **72 horas** para subsanar observaciones; 7.9.4.2: el **sobrante se devuelve en efectivo en la Caja de Tesorería** y la copia del recibo forma parte de la rendición; 7.8.2.3.2: vencido el plazo, descuento en la remuneración |
-| Acuerdo N.° 226-2012-2013/MESA-CR (Mesa Directiva del Congreso) | 10519 | la escala del Congreso: S/ 320 por día; **S/ 380 solo para el Oficial Mayor** |
+| Acuerdo N.º 226-2012-2013/MESA-CR (Mesa Directiva del Congreso) | 10519 | la escala del Congreso: S/ 320 por día; **S/ 380 solo para el Oficial Mayor** |
 
 Los **parámetros** siguen editables y cada uno dice, en lenguaje simple, qué es, cuánto rige y su norma
 (`servicios/rendicion.py::FABRICA`: `etiqueta`, `norma` —la cita corta que se muestra al lado del valor—,
@@ -1534,7 +1765,7 @@ aparte, contra su propio importe recibido.
   que la web muestra como pestañas por persona y «+ Nombre». La movilidad es compartida en los dos modos.
 
 **El documento.** Tipo nuevo del marco, `rendicion-viaticos` (clase delgada + estructura + plantilla de
-test; `../qillqasqa/marco_documental/docs/decisiones.md`): Anexo N.° 3, Formato 02-VN, y Anexo N.° 4, Formato 03-VN,
+test; `../qillqasqa/marco_documental/docs/decisiones.md`): Anexo N.º 3, Formato 02-VN, y Anexo N.º 4, Formato 03-VN,
 en el orden y con el texto del formato de referencia, sin membrete ni marca de agua ni sello (son
 formatos de la institución, como el Word), con la directiva en la cabecera y su procedencia y el folio en
 el pie. La unidad sale del perfil (`despacho del \meta{cargo} \meta{autor}`) salvo que la rendición diga
@@ -1957,3 +2188,404 @@ lee `GET /api/uso/resumen?dias=` y `GET /api/uso/cuentas`. La presencia (`backen
 respeta `usuarios.mostrar_presencia`: apagada, los demás ven la cuenta desconectada; el administrador
 ve el estado real. Pruebas: `backend/tests/test_uso.py`, `frontend/pruebas/uso.test.ts`.
 
+## 38. Inteligencia Legislativa (Yachay): el acervo con el alcance en la consulta
+
+Desde el 2026-10-27 (propuesta aprobada por Edison esa noche: `docs/plataforma/propuesta-inteligencia-legislativa.md`),
+«Inteligencia Legislativa» es un módulo de Tiqsi con repositorio propio (`../yachay`, paquete `yachay`, id
+`inteligencia`, `/api/inteligencia`, base `qillqa_yachay` que nace y se migra al arrancar) que **corre solo dentro de
+Qillqa**. No es un chat de IA ni hay inteligencia artificial en el sistema: es el centro de conocimiento editable del
+despacho. En Y1, el acervo:
+
+- **Qillqa le da** su base y su caché (`app/config.py`: `url_yachay`, `raiz_yachay`, como a Raphi; `YACHAY_DATABASE_URL`
+  y `YACHAY_DIR` del `.env` las reemplazan), la identidad, «archivos.v1» (todo PDF sale por `enviar_archivo`, con su
+  caché y ETag) y «biblioteca.v1». De los demás módulos toma, por el contrato, `citables()` de «documentos.v1» y
+  «proyectos.v1» (Qillqasqa: campos y cuerpo del modelo, nunca el `.tex`; lo oculto no sale) y
+  `citables(limite, con_texto=True)` de «recibidos.v1» (Punku: el texto que ya extrajo de cada PDF). Sin un contrato,
+  esa fuente no produce nada.
+- **Conectores con simulación por defecto** (`yachay/conectores/`): Calibre en dos alcances (la colección, con una
+  unidad por página leída por `core/py-common/biblioteca.py`; el resto, metadatos y el texto que Zotero ya extrajo,
+  interno), Qillqasqa, Punku, los paquetes publicados de datafw (`datafw:<estudio>@vN#<indicador>`), los informes de
+  `escritura/reports` y las novedades del día de El Peruano (solo título, tipo, número, entidad, fecha y enlace; si la
+  página cambia de forma, el conector avisa y no escribe). La sincronía automática (`yachay/sincronia.py`) vuelve a
+  leer las fuentes baratas al arrancar y cada 6 horas; la biblioteca, desde la gestión de la colección o con
+  `python -m yachay.ingesta`. Nada se escribe en Calibre ni en Zotero; ningún PDF se copia.
+- **La búsqueda** es la de PostgreSQL (`spanish` + `unaccent` como configuración `yachay`, GIN, `ts_rank_cd`,
+  `ts_headline` sobre el texto original): los filtros y el **alcance del rol van en el `WHERE`** (`yachay/alcance.py`:
+  diputado, secretaria y prensa ven lo público y lo del equipo; asesor y administrador, todo, incluida la búsqueda
+  interna en la biblioteca entera; invitado, solo lo público). Cada búsqueda queda en `busquedas` (quién, cuándo, qué,
+  cuántos; nunca cuáles); cada ingesta, en `ingestas` (fuente, sha256, qué cambió; lo que la fuente ya no tiene se marca
+  no vigente, nunca se borra).
+- **«Abrir en la página»**: el visor completo de Qillqa (pieza `visor.Avanzado`, pdf.js, `paginaInicial`) abre el PDF
+  de Calibre o del informe en la página de la unidad; una novedad, en su enlace oficial; un documento del despacho o
+  una cifra, en su pantalla.
+- **Encaje**: `backend/app/plataforma.py` (manifiesto y `PROYECTO`), `servicios/modulos.py` (`CATALOGO`: se apaga desde
+  Administración), `frontend/package.json` (`@qillqa/yachay`), `navegacion.ts` y `App.tsx`; línea base y fronteras
+  (`test_fronteras.py`, `test_yachay_en_qillqa.py`); la instancia de prueba le da `qillqa_prueba_yachay` y su caché.
+- **Y2 y Y3 (2026-10-28)**: Yachay ofrece «normas.v1» (`ficha`, `vigencia`, `mapa`); el Mapa de relaciones
+  (`servicios/grafo.py`) dibuja sus normas con los ids de las citas que ya existían (`norma:ley-27444`) y los proyectos del
+  Congreso como nodos `congreso`; lo propuesto por reglas va punteado. La campana abre `inteligencia:norma:…`,
+  `inteligencia:pl:…` e `inteligencia:nota:…` (`CampanaNotificaciones.tsx`). Los formatos de pegado `ayuda-memoria` y
+  `analisis-proyecto-de-ley` (`esquemas/pegado/`) los lee Yachay por «pegado.v1» y los reconoce el chat
+  (`servicios/registro_chat.py`).
+- **El laboratorio (2026-10-31)**: `docs/plataforma/propuesta-inteligencia-legislativa.md` §9. De Qillqa depende solo lo
+  ya conocido: el formato de pegado `estudio-normativo` (con sus treinta y una variantes) y el servicio web
+  `pegado.prompt`. El informe de una nota lo compila `escritura` (`WRITING_DIR`), no Qillqa; el PDF se sirve por
+  `GET /api/inteligencia/notas/{id}/informe/pdf` con `archivos.v1`.
+- **Cuidado al operar**: Yachay está instalado en modo editable; cada `iniciar.sh` carga lo que haya en `../yachay`,
+  comiteado o no. Su trabajo en curso va en un árbol de trabajo aparte.
+
+
+## 39. La ficha de un documento: anterior y siguiente, y el directorio del destinatario encima
+
+Pedido de Edison del 2026-10-28: pasar de un documento a otro sin volver a la bandeja y ver el organigrama y la ficha
+del destinatario «sin salir de la ventana del documento», en una ventana encima como el «glance» de Zen Browser.
+
+- **Anterior y siguiente**: `CambiarDocumento.tsx` de Gestión documental (en `../qillqasqa/web/src/componentes/`) va
+  junto al número, por la propiedad `trasTitulo` de `PropsMarco` (Tiqsi web) que el `Marco` de Qillqa pinta tras el
+  título y, en el teléfono, en la franja de acciones junto a «⋮» (arriba le quitaba el sitio al número). La bandeja
+  ordena con `ordenar()` de `ordenBandeja.ts` (en `../qillqasqa/web/src/`; el mismo criterio de siempre: borradores
+  primero, ocultos y archivados al final) y deja en la sesión del navegador los ids de lo que se ve
+  (`qillqa_bandeja_lista`); abre cada documento con el estado de navegación `{desde: 'bandeja'}`. Con ese estado, la
+  ficha recorre esa lista (filtros, búsqueda y orden incluidos); sin él (un enlace directo), la bandeja por omisión:
+  `/api/documentos` sin filtros y con el orden de largo plazo (`qillqa_orden2`, `qillqa_orden_dir2`), guardada un
+  minuto. Pasar de documento reemplaza la entrada del historial (atrás vuelve a la bandeja), guarda antes lo escrito
+  (como al pasar al Formato Word) y responde a Alt+↑ y Alt+↓, salvo con una ventana o un menú abiertos.
+- **Accesos al directorio**: la pieza `directorio.Accesos` (`frontend/src/componentes/directorio/Vistazo.tsx`,
+  registrada en `frontend/src/anfitrionWeb.ts`) va bajo «Institución o entidad del destinatario» (o bajo el
+  destinatario en los tipos sin ese campo). Reconoce la institución por su nombre (`institucionPorNombre` de
+  `frontend/src/directorio.ts`: nombre o siglas exactos sin tildes, o el nombre más largo que el texto contiene) o por
+  la de la persona, y la persona por su nombre exacto. Pinta pastillas tenues: ficha de la institución, organigrama (el
+  de su entidad, `entidadDe`), ficha del destinatario y lo que el módulo añada (`extras`); Gestión documental añade
+  «Otros documentos» (`DocumentosInstitucion.tsx`, dirigidos a esa institución según la «Institución destino» de la
+  bandeja, abiertos en el visor rápido encima). Van marcadas `data-zona-libre`, que `ZonaBloqueada` deja pasar: en un
+  firmado se consulta igual.
+- **La ventana** (`Vistazo`): un `Dialog` grande (hasta 1180 px y 90 % del alto), con el fondo atenuado y un leve
+  desenfoque; Esc o un clic fuera la cierran y en el teléfono ocupa la pantalla. Dentro van las piezas de la página del
+  Directorio, no copias: `FichaInstitucion`, `PanelOrganigrama` (el contenido de `DialogoOrganigrama`, separado para
+  montarlo dentro de otra ventana), `FichaContacto`, `FormularioContacto`, `DialogoVisita` y `FormularioInstitucion`
+  (`frontend/src/componentes/directorio/FormularioInstitucion.tsx`, salido de `frontend/src/paginas/Directorio.tsx`).
+  Navegar a la entidad o a una dependencia apila fichas con su «atrás»; «Abrir en el Directorio» sale a su página a
+  propósito. El directorio entero se lee una vez y se guarda cinco minutos para toda la página; tras guardar algo dentro
+  se vuelve a leer. El documento nunca se desmonta: al cerrar, sigue como estaba.
+- **Contactos relacionados** (2026-10-31, `frontend/src/componentes/directorio/Relacionados.tsx`): bajo la ficha de la
+  persona, las demás activas de su organización (por el nombre sin tildes) o, sin ella, de su institución, por nombre,
+  cada una con su cargo, su celular y su correo con «Copiar», «Editar» (el `FormularioContacto` de la misma ventana) y
+  «Usar»: un menú breve «Como destinatario / Con copia» por su institución o por su organización. La ventana no cambia
+  el documento por sí misma: devuelve `alUsar(persona, por, como)` a quien la monta (`directorio.Accesos` lo recibe y lo
+  pasa), y Gestión documental aplica `cambiosAlUsar` de `FormularioCampos.tsx` (reemplaza al único destinatario o suma
+  uno más; la copia, al final). En un firmado (`ZonaBloqueadaActiva`) no se ofrece «Usar».
+
+## 40. La Mesa de Partes como laboratorio documental (2026-11-07)
+
+Edison, con dos audios del equipo: que la Mesa de Partes deje de ser un repositorio de PDF y transforme lo que llega por
+cualquier canal en información estructurada, relacionada y analizable; el cuadro de los CUI que pide el asesor, los
+pedidos de modificar o archivar leyes, los falsos duplicados, los Excel que no subían y el seguimiento de lo enviado. La
+propuesta completa, con el análisis de los audios, está en `docs/plataforma/propuesta-laboratorio-documental.md`; aquí,
+cómo funciona por dentro. Todo vive en Punku (`../punku`) salvo la ruta de lo enviado (Qillqasqa) y el puente de Telegram
+(Rimay); los contratos son los de siempre (`recibidos.v1`, `documentos.v1`, `pegado.v1`, `relaciones.v1`).
+
+| capa | qué hace | dónde |
+|---|---|---|
+| A. Recepción | cualquier formato por su firma de bytes; el ORIGINAL se conserva (`.original/`) y el PDF es su copia de lectura; las hojas de cálculo y el CSV se leen como tabla | `punku/formatos.py`; `Entrada.formato/original`, `EntradaArchivo.formato/original` |
+| B. Procesamiento | `pdftotext`, OCR en el fondo (`ocrmypdf`) y, tras el OCR, los códigos, la huella y el tipo de los escaneos | `punku/archivo.py::ocr_de_entrada`, `laboratorio_tras_ocr` |
+| C. Parentesco | solo el MISMO archivo es duplicado; mismo contenido u otra versión se avisan; el mismo registro STD es el mismo envío; compartir un CUI es estar relacionados | `punku/duplicados.py` |
+| D. Identificadores | CUI, SNIP, proyecto de ley, expediente, pedido, resolución, norma, RUC, hoja de ruta: rotulados, nunca un número suelto | `punku/identificadores.py`; tabla `entrada_identificadores` |
+| E. Tipología abierta | los tipos documentales (contenido, no forma: la forma es la clase), los perfiles de análisis y los tipos de caso con sus campos, en YAML | `punku/tipologia.yml`, `tipologia.py` |
+| F. Casos | la ficha que reúne los documentos de un asunto por su clave (el CUI, el número del proyecto de ley…); acciones, historial, oficio del caso, exportación | `punku/casos.py`, `api_casos.py`; tablas `casos`, `caso_vinculos`, `caso_acciones`, `caso_historial` |
+| G. Dos niveles de IA | 1) el prompt 13 (esquema `documento-recibido` 9) registra y sistematiza; 2) el prompt 26 (`analisis-documental` 1) analiza el documento dentro de su caso con el contexto que arma Qillqa | `punku/analisis.py`, `api_analisis.py`; tabla `analisis` |
+| H. Analítica | indicadores, cuadro por dimensión, tabla dinámica de dos dimensiones, registros filtrados y su exportación (Excel, CSV); el seguimiento de lo enviado | `punku/api_analitica.py`, `exportar.py` |
+| I. Ruta de lo enviado | recepción, registro, derivación, atención con oficina, funcionario, código y enlace; el flujograma con los días por etapa | `../qillqasqa/qillqasqa/servicios/actuaciones.py::ruta`, `GET /api/actuaciones/ruta` |
+| J. Canales | la vía `telegram`/`whatsapp`; el puente con remitentes autorizados (`TELEGRAM_CUENTAS`) y consultas de solo lectura | `../rimay/rimay/telegram.py`; `recibidos.v1.resumen`, `caso_por_clave` |
+| K. La colección de prompts especializados | veintiséis perfiles de análisis, uno por materia (`prompts/06 legislativo/analisis/`), con el `prompt_26` como motor que elige; cada perfil dice qué establece, qué necesita del contexto y qué ficha alimenta; un documento admite varios análisis | `punku/tipologia.yml` (`perfiles`), `analisis-documental.yml` (`variantes`) |
+| L. El catálogo de prompts (el generador) | una sola lista de todos los prompts del despacho, por categoría: lo del anfitrión sale de los esquemas de pegado y lo de cada módulo lo aporta su capacidad con `prompts()` (la Mesa de Partes sus perfiles; Inteligencia Legislativa sus 44 miradas); versión y disponibilidad del archivo; recomendados por tipo documental y por código; la página «Generador de prompts», con el panel común de filtros de Tiqsi, los favoritos de cada cuenta (`prompts_favoritos`) y los prompts del equipo guardados en la base (`prompts_propios`, «Del equipo», con aviso de parecidos), 2026-11-10 | `backend/app/esquemas/catalogo.yml`, `servicios/pegado/catalogo.py`, `GET /api/pegar/catalogo`; `frontend/src/paginas/Prompts.tsx` |
+| M. Mesa de Partes ⇄ Inteligencia Legislativa | «normas.v1» ofrece `acervo(clave)` (el recibido en el acervo, su clase, las normas que cita con su vigencia), `proyecto(valor)` (la ficha del Congreso de un número de proyecto) y `prompts()`; la Mesa lo muestra en «Casos», lo pone en el contexto del análisis y, para los estudios de fondo, lleva al laboratorio de Inteligencia Legislativa con el documento (`?estudiar=1&mirada=`); un caso de proyecto de ley enlaza la ficha del Congreso en vez de duplicarla | `../yachay/yachay/contrato.py`; `punku/api_analisis.py::inteligencia_de`, `GET /api/entradas/{id}/inteligencia`; `../yachay/web/src/paginas/Documento.tsx` |
+| N. Pedidos y respuestas | cada respuesta vinculada a un documento propio lleva el número de ese pedido como código `pedido` y entra por la regla al caso «Pedido de información» de ese oficio (las respuestas a un oficio múltiple se juntan en una ficha); la clave empieza en la primera cifra | `punku/api_entradas.py::codigo_del_pedido`, `identificadores.normalizar` |
+| O. Exportación | toda tabla de la plataforma se copia con columnas (HTML + TSV: Excel, Calc, Word), en Markdown, o se descarga en CSV, Markdown o Excel (`POST /api/exportar/tabla`, openpyxl, con hoja «Acerca de»); el análisis se copia entero o por secciones | `../tiqsi/web/src/tabla.tsx` (`MenuTabla`), `backend/app/api/exportar.py`, `punku/web/.../exportarAnalisis.tsx` |
+| P. Telegram, una extensión del chat | cada mensaje del grupo entra al canal `telegram:<chat>` de Rimay a nombre de la cuenta autorizada (con sus archivos guardados como los del chat); se reconoce un bloque pegado y se registra como en el chat; cada archivo entra por su puerta; lo que el equipo escribe en ese canal sale al grupo; `/pendientes`, `/cui`, `/buscar` | `../rimay/rimay/telegram.py`, `api.enviar` |
+
+**Invariantes.**
+
+- **Qillqa no llama a ningún modelo** (decisión del 2026-10-11, confirmada): los dos niveles son prompts que la persona usa
+  con la IA que prefiera; Qillqa arma el contexto, lee lo pegado por su esquema y lo guarda íntegro (`analisis.texto`).
+- **Nada de la IA cambia una ficha sin una persona**: el análisis se guarda; lo que va al caso se acepta fila por fila
+  (`POST /api/entradas/analisis/{id}/aplicar`) y cada cambio queda en `caso_historial` con la fuente `analisis:N`. Lo que
+  la IA deduce (`certeza: inferido`) llega sin marcar.
+- **La situación OFICIAL de un caso** la pone una persona con su fuente (`situacion_fuente` obligatoria); ningún análisis
+  la propone (`analisis.propuesta` la aparta). Pedir que se archive, modifique o continúe es una ACCIÓN del caso
+  (`solicitud_archivo`…), no un cambio de estado; `naturaleza: decide` se marca para verificar la competencia.
+- **La regla solo vincula por un identificador verificable** y a un caso que ya existe (`vinculos_por_regla`); crear la
+  ficha de una clave la decide una persona (`casos_de_recibido.por_crear`, `GET /casos/clave/{tipo}/{valor}`). Hay a lo
+  sumo un caso por (tipo, clave).
+- **El original no se toca**: la copia de lectura, el OCR y las versiones van aparte; la huella del duplicado es la del
+  original (dos subidas del mismo Excel son el mismo archivo aunque sus PDF difieran).
+- En `Entrada.texto`, el texto de cada anexo va tras `entradas.SEPARADOR_ANEXO` (`\n\n\x1e`): `\f` es el salto de página
+  de `pdftotext` y no sirve de separador.
+- **La IA es externa y lo seguirá siendo** (Edison, la noche del 2026-11-07: «no quiero que se implemente una API de
+  inteligencia artificial, que se soliciten claves de pago ni que se introduzcan dependencias de modelos externos»): Qillqa
+  prepara la información, arma el prompt con su contexto y sistematiza lo que vuelve; los duplicados, la clasificación y
+  las relaciones son reglas del sistema, no de un modelo.
+- **No hay un prompt universal**: el perfil es la unidad de análisis; el motor (`prompt_26`) solo elige cuando no se sabe
+  cuál cabe. Una capa de texto ILEGIBLE (una fuente que no mapea a letras) cuenta como escaneo: `archivo.texto_ilegible`
+  manda `--force-ocr`.
+
+**La ficha por archivo.** El archivo que se ve lo comparten el visor (también el de la tercera columna) y la ficha por
+`?archivo=<id>`; con un anexo elegido, «Ficha» muestra y edita su ficha propia (`EntradaArchivo.ficha`,
+`PUT /api/entradas/{id}/archivos/{aid}/ficha`), que llega del prompt (`fichas_anexos`) o de una persona. La lista de
+archivos vive en «Recepción» (`GestionArchivos`) y no se repite en la ficha.
+
+**Vistas.** `/recibidos` (recibidos), `?vista=casos` (casos y CUI, `paginas/Casos.tsx`), `?vista=analitica` y
+`?vista=seguimiento` (`paginas/Analitica.tsx`), como opciones de la página (`paginas/opciones.ts`) y del menú del módulo.
+
+**Lo ya registrado** se pone al día con `python -m punku.laboratorio rellenar` (simula; `--aplicar` llena solo lo vacío y
+deja el registro para deshacer en `$RESPALDOS_DIR/punku/`; idempotente). Aplicado en producción el 2026-11-07 a las 09:59.
+
+## 41. El motor de consolidados (2026-11-08)
+
+Edison, en dos mensajes del 2026-11-08 («generación automática de consolidados» y «motor universal de consolidación»): que
+Qillqa recupere, filtre, agrupe, cruce y presente la información YA sistematizada (recibidos, fichas de caso, análisis,
+documentos propios, la Semana de representación, proyectos de ley, normas) como tablas, gráficos, indicadores e informes,
+copiables y exportables, sin duplicar módulos ni mecanismos de exportación; con un generador flexible que guarde
+configuraciones con nombre, consolidados predefinidos para lo recurrente y el expediente consolidado de un asunto.
+
+**Diagnóstico de lo que había.** Las piezas existían por separado y en un solo módulo: la analítica de la Mesa de Partes
+(`punku/api_analitica.py`: filtros combinados, cuadro por dimensión, cruce de dos dimensiones, registros filtrados y su
+Excel/CSV), su gráfico de barras en SVG con PNG/SVG, el seguimiento de enviados, `MenuTabla` de Tiqsi (copiar con columnas,
+Markdown, CSV, Excel del anfitrión) y el catálogo de prompts, donde cada módulo APORTA por su capacidad y el anfitrión reúne.
+Faltaba lo transversal: una sola capacidad común, fuentes de todos los módulos, configuraciones guardadas, el informe y el
+PDF, el expediente de un asunto. No había motor de consulta genérico ni tabla de configuraciones.
+
+**Dónde reside y por qué.**
+
+| capa | qué hace | dónde |
+|---|---|---|
+| El contrato y el motor puro | `Campo`, `Fuente` (clave, campos con tipo y procedencia, `enlaces` por identificador, ruta web, columnas predeterminadas) y la lógica de filtrar (diez operadores), ordenar, agrupar (conteo, suma, promedio y faltantes; fechas por día, mes, trimestre o año), cruzar, indicadores, `ejecutar` y `sugerir`. Sin base ni dependencias: cualquier módulo lo usa solo | `../tiqsi/tiqsi/consolidados.py`; pruebas `tiqsi/tests/test_consolidados.py` |
+| Lo que cada módulo aporta | su capacidad ofrece `fuentes()` (las fuentes con sus campos) y `consolidado(clave, filtros)` (las filas, con `_id`, `_procedencia`, `_enlace`; None en lo que falta). La Mesa de Partes («recibidos.v1»): recibidos, casos (con los campos de toda la tipología como `datos_<campo>`), acciones de caso, análisis, enviados con sus respuestas. Gestión documental («documentos.v1»): documentos propios visibles (`publico()`: ni ocultos ni privados), con plazo, respuestas y CUI del grafo. Proyectos de ley («proyectos.v1»). La Semana («semanas.v1»): actividades y pedidos. Inteligencia Legislativa («normas.v1»): normas y proyectos del Congreso | `../punku/punku/consolidados.py`, `../qillqasqa/qillqasqa/servicios/consolidados.py`, `../yachay/yachay/consolidados.py` |
+| Las tablas de los documentos (2026-11-12) | `consolidados_documento`: uno por tabla de un documento, copiado de su plantilla; la configuración manda y la tabla (nodo `table` con `consolidado` y `consolidado_version`) es su salida. Consolidados cambia la configuración con `version_base`; el documento, por operaciones sobre la última versión. Llega al documento por el editor abierto (compara versiones) o, sin nadie editando, por `documentos.v1.tabla_vinculada`; se congela al firmarse | `backend/app/servicios/consolidados_documento.py`, `backend/app/api/consolidados.py`, `../qillqasqa/qillqasqa/servicios/tablas_vinculadas.py`, `../qillqasqa/web/src/componentes/TablaVinculada.tsx` |
+| El anfitrión | recorre las capacidades montadas y toma `fuentes()` de las que lo ofrecen (una rota no tumba el motor); ejecuta una configuración con datos frescos; resuelve los campos de tipo `usuario` (solo Qillqa conoce las cuentas); arma el **expediente** de un asunto (todas las fuentes cuyo `enlaces` nombra ese identificador: `cui`, `pl`, `entidad`, `distrito`, `provincia`, `oficio`, `norma`, filtradas por igualdad exacta); sirve los **predefinidos** (`esquemas/consolidados.yml`: dieciocho, uno o más por cada caso de uso del encargo) y las **configuraciones guardadas** (tabla `consolidados`); calcula las **sugerencias** (determinista) y el contexto para una IA externa; el **informe** en Markdown y el **PDF** (PyMuPDF `Story`, ya en el entorno; apaisado para tablas anchas) | `backend/app/servicios/consolidados.py`, `api/consolidados.py`, `esquemas/consolidados.yml`, `modelos.Consolidado`; `POST /api/exportar/libro` (varias hojas) |
+| La web | la página «Consolidados» del menú Inicio: Predefinidos y guardados · Generador (fuente, columnas, filtros, orden, agrupar con suma, cruce; se guarda con nombre y se comparte por la URL `?c=`) · Expediente de un asunto · Sugerencias. Toda tabla lleva `MenuTabla`; los gráficos (`GraficoBarras`, `GraficoTemporal`, ahora en Tiqsi web, compartidos con la analítica de la Mesa) se copian o descargan como imagen; el PDF sale de lo que la pantalla muestra | `frontend/src/paginas/Consolidados.tsx`, `componentes/consolidados/`, `consolidados.ts` (puro; `pruebas/consolidados.test.ts`); `../tiqsi/web/src/grafico.tsx` |
+
+**Invariantes.**
+
+- **Nada se inventa.** Un consolidado solo trae lo registrado; un campo sin valor viaja como `None`, se muestra como «—» y se
+  cuenta en `faltantes`; las sumas y promedios dicen cuántas filas tenían dato. Cada fila lleva su procedencia (la ficha, el
+  documento, el análisis, la consulta del MEF) y cada campo la suya por definición (`Campo.procedencia`). La situación
+  oficial de un caso no la toca nadie: el motor solo la lee.
+- **Determinista y sin IA.** La recuperación, los filtros y las agrupaciones son consultas y lógica del sistema. Las
+  sugerencias (`tiqsi.consolidados.sugerir`) salen de los datos: dimensiones con entre dos y treinta valores, montos que se
+  pueden sumar, cruces entre fuentes que comparten un enlace. Para más ideas, la persona copia el contexto (solo estructura y
+  conteos, ningún dato) y lo pega en la IA que prefiera; nada vuelve al sistema por ese camino.
+- **Ningún módulo importa a otro.** Igual que el catálogo de prompts: el anfitrión descubre las fuentes por la capacidad
+  (`getattr(cap, "fuentes")` sobre una `Superficie`) y pide las filas por `consolidado()`. Un módulo que no aporta nada no
+  declara nada.
+- **Permisos.** Cada módulo entrega solo lo que su contrato ya muestra a todos (Gestión documental aplica `publico()`); el
+  motor no añade datos que un módulo reserve. La cuenta de invitado consulta y no guarda; una configuración la cambia o quita
+  quien la guardó o un administrador.
+- **Un mecanismo de exportación.** Lo que se exporta es lo que la tabla muestra, con los filtros, las columnas y el orden
+  elegidos: `MenuTabla` (copiar con columnas, Markdown, CSV, Excel), el PDF del anfitrión y el Excel de varias hojas para
+  el expediente. Los módulos no repiten nada de esto.
+
+**Los siete casos de uso del encargo**, como predefinidos (`esquemas/consolidados.yml`, `caso: N`): 1 proyectos de inversión
+propuestos para el Presupuesto 2027 (y el cuadro de todos los CUI); 2 oficios enviados por entidad, responsable, con o sin
+respuesta (y por mes); 3 pedidos de información y sus respuestas (y sus fichas); 4 actividades y pedidos de la Semana; 5
+proyectos de ley del despacho, los recibidos legislativos y las solicitudes de modificación, archivo o continuidad; 6
+recibidos por entidad (y por mes); 7 enviados pendientes de respuesta, recibidos abiertos y vencidos, tiempo de atención
+por entidad, casos por estado, acciones pendientes.
+
+**La relación de proyectos del Presupuesto 2027** entró por una función del sistema (`punku/importar_casos.py`:
+`POST /api/entradas/casos/importar` y `python -m punku.importar_casos`, simulación → aplicación → verificación en el MEF):
+una ficha por CUI (la que existía se reutilizó), el monto de la relación en su propio campo (`monto_despacho`, procedencia
+«la relación del despacho»), lo propuesto en `presupuesto_propuesto`, la condición («desactivado») y las discrepancias con
+el MEF (nombre, estado, monto) en `observaciones`, nunca en la situación oficial; la provincia y el departamento de cada
+distrito los dio `directorio.v1.ubigeo` (nuevo). El archivo vive en la carpeta de operaciones del despacho
+(`cargas/`), no en el repo.
+
+**La educación pública: series del Observatorio, totales y gráficos del cruce** (2026-11-18, caso 8). Edison pidió tablas en
+PDF y gráficos de los locales educativos, el presupuesto en educación, la inversión en infraestructura y la conectividad, y
+después «que Qillqa lo genere solo». Las cifras no viven en Qillqa: datafw las publica (`locales-educativos-serie`,
+`educacion-publica-serie`), el Observatorio las sirve y su fuente `observatorio_series` (`../qhawana/qhawana/consolidados.py`)
+entrega cada cifra (una variable en un territorio en un periodo; sin filtro de variable o territorio, solo el Perú). Ocho
+predefinidos (`educacion_*`) las cruzan por año. Dos opciones nuevas del cruce, que el motor de Tiqsi conserva tal cual y
+leen la web (`consolidados.ts`: `totalesDelCruce`, `graficosDeCruce`) y el servidor (`totales_del_cruce`,
+`graficos_del_cruce`) con el mismo criterio: `totales` («ambos», «filas», «columnas», «ninguno»: sumar años o variables
+distintas no dice nada) y `graficar` (los valores de fila o columna que se dibujan en barras, en la pestaña Cruce y en el PDF).
+El PDF de un consolidado (`informe_pdf.py`) dibuja el bloque `grafico` en vectores y lleva la firma de Qillqa: el sello de la
+marca y «Qillqa» en granate en el encabezado de cada página, con la fecha y quien lo pidió en gris.
+
+**La presentación: un solo motor de gráficos y el PDF con la calidad de un informe** (2026-11-18, tarde). Edison, al ver que el
+informe de la educación pública se había armado con un guion fuera de Qillqa (matplotlib) y que Consolidados daba algo muy
+inferior (el ensayo de bancadas: 61 páginas, 58 de registros): «que el consolidado tenga esas capacidades… y mejor todavía; lo
+que tú generes yo también lo puedo hacer, y sencillo». Desde entonces:
+
+| pieza | qué hace | dónde |
+|---|---|---|
+| El motor de gráficos | barras, barras apiladas, líneas, barras y líneas (con eje derecho) y barras horizontales de mayor a menor, con líneas de referencia y la cifra en cada barra o punto; dibuja en vectores con PyMuPDF (sin dependencia nueva) y da el MISMO dibujo en el PDF y en la pantalla (SVG) | `backend/app/servicios/graficos.py`; `POST /api/consolidados/grafico` |
+| La configuración | `grafico` (tipo, `eje`: las series son columnas o filas del cruce, `series`, `excluir`, `segundo_eje`, `referencias`, `titulo`; `mas`: otros gráficos) y `anexo` (los registros como anexo del PDF), que Tiqsi conserva; en el cruce, `titulo`, `nombres` (nombres cortos que además ordenan las columnas), `totales` y `limite` | `consolidados.py` (`especificaciones`, `grafico_de`, `nombres_cortos`), `consolidados.ts` |
+| El PDF | figuras y tablas numeradas (APA) con su nota y sus fuentes APA completas (las de las filas, `fuentes_apa`; lo registrado en Qillqa, `referencia_qillqa`), cifras a la peruana con los decimales de cada columna, la fila del total resaltada, los registros solo como tabla única o anexo, la descripción del consolidado bajo el título y la firma en encabezado, pie y cierre | `informe_pdf.py`, `bloques_de_resultado` |
+| La pantalla | el paso 6 «Presentación» del Generador (todo lo anterior, con los valores reales del cruce) y la pestaña Gráfico con el dibujo del servidor; el botón PDF usa el mismo motor | `componentes/consolidados/Presentacion.tsx`, `Resultado.tsx` |
+
+Los diez predefinidos de la educación pública se arman SOLO con esas piezas: lo que se hace a mano en el Generador da el mismo
+PDF.
+
+**Elegir sin escribir y el cuadro profesional** (2026-11-19; `docs/decisiones.md` §Pendientes, partes 1 y 2). Los cuadros del
+criterio de incorporación de un proyecto de ley hubo que armarlos fuera de la pantalla: la variable del Observatorio solo se
+podía escribir a mano, el cruce no se ordenaba por una cifra y un año fijo nunca avanzaba. Desde entonces:
+
+| pieza | qué hace | dónde |
+|---|---|---|
+| El catálogo de un campo | `Campo.catalogo` (y `catalogo_valor`, `catalogo_etiqueta`, `catalogo_grupo`): de qué fuente se eligen sus valores. La clave de una serie del Observatorio se elige entre las variables (`observatorio_variables`), con buscador y por categoría; el filtro va por la clave (no cambia si datafw renombra) con los nombres en `etiquetas`, que describen la selección | `../tiqsi/tiqsi/consolidados.py`, `../qhawana/qhawana/consolidados.py`, `frontend/src/componentes/consolidados/ElegirDeCatalogo.tsx` |
+| El último disponible | el operador `ultimo` (de conjunto: `cumple` lo deja pasar y `filtrar` lo aplica al final) deja el periodo más reciente de cada serie que la fuente declara (`Fuente.series`, `Fuente.periodo`): la anemia de 2025 y la pobreza de 2024 en un mismo cuadro, que avanza solo al llegar el año siguiente | `../tiqsi/tiqsi/consolidados.py` (`ultimos`); el interruptor, en el paso 3 del Generador |
+| La presentación del cruce | `presentar_cruce`: `calculadas` (resta, suma, cociente, variación %), `ordenar_por` y `descendente` (una columna, también calculada, o `_total`), `referencia` y `referencia_lugar` (el Perú fijo y destacado), recorte después de ordenar. Una cifra que no se suma (`cifras`) da un cuadro sin totales y hasta 60 filas por omisión | `../tiqsi/tiqsi/consolidados.py` |
+| El título, la unidad, los decimales y la nota | `titulo_del_cruce` (lo que el cuadro muestra, nunca «Suma de cifra: Territorio × Variable»), `cruce.unidad`, `cruce.decimales`, `cruce.nota`; el título y los totales se calculan una vez (`titulo_cuadro`, `totales_cuadro` en el resultado) y la pantalla, el PDF y el Markdown los usan igual | `backend/app/servicios/consolidados.py`, `informe_pdf.py` (`decimales`, `destacar`), `graficos.py` |
+
+**El puente con Data Studio** (2026-11-18, noche; datafw `docs/decisiones.md` §8.20). Data Studio (datafw) manda en los datos, el
+análisis y el idioma de figuras y tablas; Qillqa dibuja para su equipo con esas mismas clases y todo va y vuelve. Cada
+consolidado sale en el formato de datafw por `GET /api/consolidados/datafw?c=…&n=…&d=…` (`a_datafw`, `figura_datafw`: sus
+figuras pasan `esquema.validar_figura` de datafw) y la lista de lo que se puede traer, por `GET /api/consolidados/datafw/lista`;
+las dos aceptan la sesión o el token de los studios (`ALCANCES_STUDIO`, solo lectura). En la pantalla, el administrador tiene
+el botón «Data Studio», que abre `datafw://qillqa?c=…`: Data Studio lo trae con `connectors/qillqa` y lo abre como base y
+gráfico editable.
+
+## 42. Tablas como hoja de cálculo (2026-11-12)
+
+Edison pidió que las tablas del cuerpo y de los anexos «funcionen como un Excel real» (el caso que dolió: el cuadro de
+proyectos de un oficio con varios CUI). La tabla sigue siendo **el mismo nodo de TipTap** (§3): se le suman atributos
+opcionales y una tabla sin ellos sale exactamente como antes. Vive en Tiqsi web desde el 2026-11-12, para que la usen
+todos los editores (Gestión documental, Proyectos de ley, la Semana, los cuadernos de Inteligencia Legislativa):
+`@qillqa/tiqsi/hoja` trae la lógica pura (hoja.ts y formulas.ts), lo que escribe en el editor (TablaHoja.ts, TablaRotulada.ts,
+TablaAlineada.ts) y las órdenes (comandosTabla.ts); `@qillqa/tiqsi/hoja/editor`, la barra, el menú del clic derecho, las
+manijas y el estilo (`estiloTabla`). El espejo en Python que imprime el PDF de Gestión documental está en Qillqasqa
+(`../qillqasqa/qillqasqa/latex/hoja.py`) y pasa los mismos casos (casos-hoja.json, en las pruebas de Tiqsi web). En una nota
+de Yachay la tabla es un bloque: una sola afirmación para el verificador y un cuadro `tablaed` en el informe de escritura.
+
+**El formato** (lo que guarda el JSON; todo opcional):
+
+| dónde | atributo | valores | qué hace |
+|---|---|---|---|
+| `table` | `numerar` | `true` | la primera columna es «N.°» y se numera sola (1, 2, 3… solo las filas de datos) |
+| `table` | `lineas` | `''` · `filas` · `cuadricula` | las líneas del PDF: las de siempre (arriba, bajo el encabezado, abajo), una fina entre filas, o todas |
+| `table` | `titulo`, `fuente`, `anchos` | como antes | «CUADRO — N° n», su fuente y el reparto por contenido (`anchos: "contenido"`) |
+| `tableRow` | `tipo` | `''` · `subtotal` · `total` | el subtotal suma las filas de datos desde el subtotal anterior; el total, todas |
+| celda de la **primera fila** | `formato` | `''` · `texto` · `numero` · `moneda` · `porcentaje` · `fecha` | rige la columna: `1,250.50`, `S/ 1,250.50`, `12.5 %`, `03/01/2026` |
+| celda de la primera fila | `sumar` | `''` · `si` · `no` | `''` = automático: solo columnas de cifras que no son códigos |
+| toda celda | `colwidth` | `[px]` | el ancho pedido de la columna, en px sobre 700 = todo el ancho (el atributo de siempre de las tablas) |
+| toda celda | `align` | `left` · `center` · `right` | como antes; la hoja pone a la derecha las cifras y al centro el número de orden |
+| toda celda | `formula` · `calculado` | `=SUMA(E2:E9)` · el último resultado escrito | la celda es una fórmula; su texto es el resultado. Si el texto ya no es `calculado`, alguien escribió encima: la fórmula se quita (o se reemplaza, si escribió otra «=…») |
+| toda celda | `fondo` | `''` · `gris` · `amarillo` · `verde` · `rojo` · `azul` | fondo tenue de la celda (lista blanca en el PDF) |
+| `table` | `estilo` | `''` · `cebra` · `realce` · `completo` | filas alternas con fondo, encabezado con fondo, o los dos |
+| `table` | `vertical` · `horizontal` | `centro` · `true` | texto centrado de arriba abajo; el cuadro en una página apaisada |
+
+**Las reglas**: se suma una columna si todos sus valores son cifras (un guion o una raya es «sin dato») y su encabezado no
+nombra un código (CUI, SNIP, RUC, DNI, código, ubigeo, año, N.°, ítem, expediente…), salvo que sean años (1900 a 2100) o
+enteros sin separadores de seis cifras o más o con cero inicial (códigos sin encabezado). Los números se leen como los
+escribe el despacho: `S/ 1,250,000.50`, `1 250 000,50`, `1.234.567`, `(300)`; se escriben con miles «,» y decimales
+«.». **Lo calculado se escribe en las celdas** (número de orden, subtotales, total, el formato al salir de la celda): así lo
+ven el Word, el Markdown, el lector y quien abra el JSON; el PDF lo recalcula igual (`hoja.completar_tabla`), por si la
+tabla llegó por la API o de una pestaña vieja.
+
+**Para quien genera tablas** (los consolidados vinculados al oficio, una carga por la API): basta escribir las celdas de
+datos y declarar lo que se quiere (`numerar: true`, una última fila con `tipo: "total"` y su rótulo, el `formato` en la
+primera fila); el número de orden y las sumas los pone el sistema. Una celda calculada que llegue vacía o con otro valor se
+corrige al compilar.
+
+**Fórmulas** (formulas.ts de Tiqsi y su espejo `../qillqasqa/qillqasqa/latex/formulas.py`): columnas con letras y filas con números, contando
+TODAS las filas (la 1 suele ser el encabezado); rangos `B2:D9`, columnas enteras `E:E` (solo sus filas de datos), `$` fijo
+al rellenar; SUMA, PROMEDIO, CONTAR, CONTARA, MAX, MIN, REDONDEAR, ABS y SI (o sus nombres en inglés); errores `#REF!`,
+`#DIV/0!`, `#VALOR!`, `#NOMBRE?`, `#CICLO!`. El orden del cálculo: número de orden, formato, fórmulas, subtotales y total,
+otra vez fórmulas (una fórmula puede usar el total). Al insertar o eliminar filas o columnas con las órdenes de la tabla, las
+referencias se corren (un rango se recorta, como en Excel); al ordenar o mover filas, no.
+
+**Manipulación directa y barra** (ManijasTabla y BarraTabla de `@qillqa/tiqsi/hoja/editor`): letras y números alrededor de
+la tabla activa (seleccionar, arrastrar para mover, el borde para el ancho, el cuadrito para rellenar), y la barra de la
+tabla con la barra de fórmulas y seis menús, la misma en todos los editores (Gestión documental y anexos, Proyectos de ley,
+el informe de la Semana, las notas de los cuadernos). Filtrar y resaltar repetidos son solo de pantalla (`VistaHoja`): no tocan el JSON ni el PDF. El
+informe de la Semana guarda sus textos en Markdown: sus tablas van como `| a | b |` con sus valores (una fórmula queda como
+su resultado) y `md_a_tex` las imprime.
+
+**Edición simultánea** (§14): la hoja solo recalcula los cambios propios; lo que llega por Yjs (`y-sync$`) ya viene
+calculado. Recalcularlo en dos pantallas a la vez escribiría dos veces la misma celda y Yjs duplicaría el texto. Como el
+esquema tiene atributos nuevos, publicar exige reiniciar el servidor de colab y recargar las pestañas.
+
+## 43. El corrector y el diccionario compartido (2026-11-28)
+
+Hasta hoy la ortografía del editor era la del navegador (el atributo `spellcheck`). Esa caja es cerrada por diseño: no
+se le puede preguntar qué marcó, no da sugerencias propias y lo que se le enseña queda en el perfil de Chrome de cada
+persona. El reemplazo tiene cuatro piezas.
+
+**El motor.** `servicios/palabras.py` habla con `enchant-2` por su modo ispell (`-a`), que es el mismo Hunspell y el
+mismo `es_ES` de /usr/share/hunspell que ya usan KDE, LibreOffice y TeXstudio: ningún programa opina distinto sobre la
+misma palabra. Las palabras van por la entrada estándar y con `^` delante (ni una orden del modo ispell ni una del
+shell); nunca se arma una orden con lo que escribió una persona. Sin el binario instalado, `hay_corrector()` es falso
+y el sistema no marca nada: callar es mejor que inventar faltas.
+
+**El diccionario.** La tabla `palabras` vive en la base de Qillqa, como el Directorio, y la consume cualquier módulo
+por `/api/palabras`. `clave` es la forma comparable (minúsculas sin tilde aguda, con eñe) y es única. Quitar una
+palabra no borra la fila: la marca `retirada_en`, para que la vuelta desde los programas de escritorio no la reviva.
+
+**Lo que viaja.** El cliente (`@qillqa/tiqsi/editor/diccionario.ts`) saca las palabras del texto, descarta las que ya
+sabe —las guarda en el equipo, con la versión del diccionario— y manda a `/api/palabras/revisar` solo las nuevas,
+sueltas y sin contexto. El documento no sale del editor y una palabra viaja una vez por equipo.
+
+**Lo que se marca.** `@qillqa/tiqsi/editor/Ortografia.ts` pinta decoraciones: no tocan el documento, no viajan a Yjs y
+no cambian el esquema, por eso la extensión NO va en `esquema.ts` sino en la lista del editor (montarla no obliga a
+reiniciar el servidor de edición simultánea ni a recargar las pestañas). Se enciende y se apaga en caliente con
+`ponerOrtografia`, que es lo que hace el interruptor de la barra. Junto a la ortografía van las reglas de
+`docs/redaccion-administrativa.md` (`editor/revision.ts`), separadas en lo seguro y lo probable.
+
+**La sincronización.** `servicios/palabras_escritorio.py` mantiene NUEVE archivos como copia de esta base: el
+canónico del ecosistema (`$XDG_DATA_HOME/qillqa/diccionario/<idioma>.txt`, que leen LaTeX Studio, Quarto Studio y
+Ñawinchay), la configuración del corrector de KDE (Sonnet), el de enchant (aplicaciones GTK), la libreta de
+LibreOffice, el de TeXstudio, el `persdict.dat` de Zen y el de Zotero, el `Custom Dictionary.txt` de Obsidian (con su
+`checksum_v1`, que Chromium valida) y las libretas de Calibre. Cada uno conserva lo suyo: en KDE se cambia solo esa
+clave, y en Calibre solo la libreta «Qillqa». Zen, Zotero y Obsidian declaran `cerrado_primero`: reescriben su
+diccionario entero al salir, así que escribirles con la ventana abierta no serviría de nada.
+
+**La lengua.** Cada palabra lleva `idioma`, vacío cuando vale en cualquiera (siglas, nombres, lugares) y «es» o «en»
+cuando es de una lengua. `/revisar` y `/aceptadas` reciben la lengua del documento, y el servidor usa el Hunspell que
+le corresponde (`svc.IDIOMAS`). Así «Agroforestry» no se da por buena en un oficio en español.
+
+**Los vocabularios publicados.** `servicios/palabras_fuentes.py` declara fuentes con su institución, su licencia y su
+URL, y las trae de dos maneras: descargando el tesauro (`skos-ttl`) o preguntándole por SPARQL solo sus términos
+preferidos en una lengua, que es lo que hace viable un vocabulario grande (AGROVOC entero son 74 MB comprimidos; por
+SPARQL, 4 MB). De lo que llega se guardan solo las palabras que a Hunspell le faltan, con el `origen` de la fuente
+para poder quitarla entera. Cuatro filtros, cada uno por una razón aprendida probando: solo `prefLabel` (las
+variantes traen erratas), fuera lo que es la misma palabra sin su tilde, fuera lo que acaba en «-cion» sin tilde, y
+—en las fuentes que lo declaran— fuera lo que falta en TODAS las lenguas a la vez, que es como se reconoce un nombre
+científico en latín. Para saber qué falta se usa `svc.desconocidas` (`enchant-2 -l`), nunca las sugerencias: 0,08 s
+por 2 000 palabras frente a 35 s. **Importa antes de exportar**, siempre: así lo que se enseñó desde
+LibreOffice entra y lo retirado en Qillqa no vuelve desde un archivo viejo. Simula, respalda y aplica (N 5.10).
+
+**Qué entra de un vocabulario ajeno, y qué no** (2026-11-29). A los cuatro filtros se sumaron dos, y los dos salieron
+de mirar lo que de verdad llegaba. **Ninguna sigla**: un tesauro trae cientos de siglas de organismos (la OIT, 336)
+que el despacho no escribe y que harían al corrector aceptar cualquier mayúscula; las siglas entran por el Directorio
+o a mano, con su significado. **Ninguna cabecera de categoría** (`13.11.8 Trabajadores en minas…`,
+`V.07.02  Foreign economic policy`): ahí es donde los tesauros escriben sin tildes y con erratas de verdad
+(«Trafajadores», «Nacións»), y dejarlas fuera quitó siete de las once palabras malas que traía la OIT; las cuatro
+restantes van por su nombre en `ERRATAS_CONOCIDAS`, con el motivo, porque el guardián de las tildes no las ve.
+Cada fuente declara además `prioridad` (la pantalla las ofrece en el orden de lo que el despacho escribe) y
+`opcional` (un tema que casi no se usa: se ofrece al final). Hay una fuente que no se descarga, `formato="propio"`:
+el **vocabulario de la casa** (`palabras_vocabulario.py`), los términos de economía, salud, estadística y derecho en
+español que no existen en ningún tesauro libre; pasa por los mismos filtros, y cada término lleva su propio ámbito.
+
+**La declaración de siglas en LaTeX** (2026-11-29). Una sigla con significado es un dato que el marco documental puede
+imprimir, y el Directorio ya lo tiene: por eso la siembra guarda el nombre de la institución como significado de su
+sigla. `palabras_escritorio.py` añade un destino de **solo escritura**, `siglas-diccionario.tex`, en la misma carpeta
+del diccionario compartido: una línea `\DeclararSigla{SIGLA}{significado}` por sigla, con el significado escapado para
+LaTeX y abriendo con un `\providecommand` que lo hace inofensivo fuera del marco. Qillqa no imprime nada: el marco
+(`core/config/siglas.tex`) define `\sigla`, `\usasigla`, `\siglasdeldocumento` y `\declaraciondesiglas`, y esta
+última **no saca nada** mientras el documento no diga `\mostrar{siglas=true}`. El significado se escribe por
+`PUT /api/palabras/{id}` (la pantalla del diccionario, el lápiz de cada fila), porque `agregar` solo lo guarda al
+crear la fila.
+
+**Cada documento marca sus propias siglas** (2026-11-30). `qillqasqa/latex/siglas.py` cierra el circuito en el único
+sitio por donde salen todos los maestros, el `return` de `generar_maestro`, al lado de `con_paquetes`: lee del
+archivo `siglas-diccionario.tex` qué siglas existen (un archivo, no una consulta: Qillqasqa no entra a la base de
+Qillqa, y la variable `SIGLAS_TEX` la leen los dos), busca cada una en el CUERPO del maestro con sus propios
+límites de palabra (así «SUNAT» no aparece dentro de «SUNATX» ni de `\sunat`) y añade al preámbulo
+`\siglasdeldocumento{…}` en orden alfabético, que es estable porque el `.tex` se regenera en cada guardado. Eso
+solo ANOTA. Quien decide imprimir es el documento, con el campo de formato **`fmt_siglas=si`**: el generador emite
+entonces `\mostrar{siglas=true}` en el preámbulo y `\declaraciondesiglas` al cerrar el texto, después de lo que se
+dice y antes de la despedida y la firma (`_cuerpo_formateado`, que es por donde pasa el cuerpo de los ocho tipos; los
+considerandos de una moción lo piden con `declaracion=False`, porque les sigue la parte resolutiva). `lector.py`
+lee el campo de vuelta de un `.tex` heredado, y el panel Formato lo ofrece como «Declaración de siglas». Medido con
+el perfil real del despacho: el PDF con el interruptor encendido añade cuatro líneas, el título y las tres siglas
+usadas con su significado, y no cambia ninguna otra.

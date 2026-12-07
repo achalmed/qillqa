@@ -12,7 +12,6 @@ os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://x:y@127.0.0.1/z")
 os.environ.setdefault("JWT_SECRET", "prueba")
 
 from punku import entradas as e  # noqa: E402
-from punku.entradas import nombre_archivo as nombre_entrada  # noqa: E402
 
 OFICIO = """MUNICIPALIDAD DISTRITAL DE VILLA EJEMPLO
 "Año de la Prueba Unitaria"
@@ -79,9 +78,10 @@ def test_ficha_completa_y_campana():
     # La referencia cita un documento de la entidad (sus siglas): es una respuesta.
     f = e.construir_ficha("x.pdf", OFICIO, hoy="2026-10-06", siglas_propias="XYZ-CD/CRP")
     assert any("respuesta" in a for a in f.avisos)
-    # Un escaneo sin texto: la ficha avisa y toma el asunto del nombre.
+    # Un escaneo sin texto: la ficha avisa y el asunto queda por completar, «por revisar» (2026-11-10, Punku: el nombre
+    # del archivo nunca es el asunto; antes tomaba «Pedido de reunion»).
     f = e.construir_ficha("2437653-Pedido de reunion.pdf", "", hoy="2026-10-06")
-    assert f.sin_texto and f.std_numero == "2437653" and f.asunto == "Pedido de reunion"
+    assert f.sin_texto and f.std_numero == "2437653" and f.asunto == "" and f.requiere_revision
 
 
 # --- el resumen del grupo (prompt de recepción) ---------------------------------------------

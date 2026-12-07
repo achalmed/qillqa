@@ -79,3 +79,33 @@ def test_copias_con_cargo_vigente_y_homonimos():
     assert r[0]["cargo_directorio"] == "Oficial Mayor"
     assert "cargo_directorio" not in r[1]  # dos homónimos con cargos distintos: no se adivina
     assert "cargo_directorio" not in r[2]
+
+
+# --- las claves que circulaban sin nombre (2026-11-12, auditoría de integraciones, pendiente 9) ---------------------
+
+def test_la_foto_con_el_nombre_de_la_mediateca_es_la_misma():
+    assert partir("fototeca:foto:3") == ("foto", 3) == partir("foto:3")
+    assert partir("norma:ley_27444") is None   # sin número: tiene su propio camino en etiquetas_de
+
+
+def test_la_pieza_y_la_norma_tienen_nombre(monkeypatch):
+    import asyncio
+    import os
+
+    os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://x:y@127.0.0.1/z")
+    os.environ.setdefault("JWT_SECRET", "prueba")
+    import tiqsi.modulo
+
+    from app.servicios import etiquetas
+
+    async def resolver(ref):
+        return {"titulo": "Nota de prensa de prueba"} if ref == "piezas:pieza:4" else None
+
+    async def ficha(clave):
+        return {"legible": "Ley 27444", "titulo": "Ley del Procedimiento Administrativo General"} if clave == "ley_27444" else None
+
+    monkeypatch.setattr(tiqsi.modulo, "resolver", resolver)
+    monkeypatch.setattr(etiquetas, "opcional", lambda nombre: SimpleNamespace(ficha=ficha) if nombre == "normas.v1" else None)
+    salida = asyncio.run(etiquetas.etiquetas_de(None, {"pieza:4", "pieza:5", "norma:ley_27444", "norma:no_existe"}))
+    assert salida == {"pieza:4": "Pieza: Nota de prensa de prueba",
+                      "norma:ley_27444": "Ley 27444 — Ley del Procedimiento Administrativo General"}

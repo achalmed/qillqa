@@ -1,0 +1,12 @@
+# sistema/vigilante-qillqa.service.ejemplo — una pasada del vigilante (scripts/vigilante.sh): si Qillqa no responde dos
+# minutos seguidos, lo reinicia y avisa por push. La lanza vigilante-qillqa.timer cada minuto. Instalación: sistema/README.md.
+[Unit]
+Description=Vigilante de Qillqa (reinicia si no responde y avisa al celular)
+
+[Service]
+Type=oneshot
+Environment="PATH=/usr/local/bin:/usr/bin:/bin"
+WorkingDirectory=%h/Documents/qillqa
+ExecStart="%h/Documents/qillqa/scripts/vigilante.sh"
+TimeoutStartSec=420
+Nice=5

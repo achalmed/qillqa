@@ -10,6 +10,8 @@
  * ni búsquedas (`anonimizarRuta` quita los ids y la query). Qué se recoge y qué no:
  * docs/decisiones.md. Lo puro (anonimizar, aparato, recortar) se prueba en pruebas/uso.test.ts.
  */
+import { enEspacioPersonal } from './contextoEmisor.ts'
+import { cadaTanto, intervaloAvisos, redHolgadaAhora } from './ritmo.ts'
 
 export interface HechoUso {
   accion: 'vista' | 'error' | 'arranque'
@@ -25,7 +27,6 @@ export interface HechoUso {
 }
 
 const MAX_LOTE = 50
-const CADA_MS = 30_000
 export const MAX_DETALLE = 700
 
 /** «/documentos/132?x=1#y» → «/documentos/:id». Pura. */
@@ -78,6 +79,12 @@ export function enviar(cerrando = false): void {
 /** Cierra la vista en curso (anota su duración) y abre la de `ruta`. */
 export function registrarVista(ruta: string): void {
   const ahora = Date.now()
+  if (enEspacioPersonal()) {
+    // Lo que se hace desde el emisor personal no se cuenta en las estadísticas de uso (2026-11-18, contextoEmisor.ts).
+    cerrarVista()
+    vistaActual = null
+    return
+  }
   const r = anonimizarRuta(ruta)
   if (vistaActual) {
     if (vistaActual.ruta === r) return
@@ -92,7 +99,11 @@ function cerrarVista(): void {
   vistaActual = { ...vistaActual, desde: Date.now() }
 }
 
+/** Avisos del navegador que no son fallos de Qillqa (2026-11-14: «ResizeObserver loop…» llenaba el centro de control). */
+const BENIGNOS = [/ResizeObserver loop/]
+
 export function registrarError(mensaje: unknown, pila?: unknown): void {
+  if (BENIGNOS.some((r) => r.test(String(mensaje ?? ''))) || enEspacioPersonal()) return
   anotar({ accion: 'error', modulo: vistaActual?.modulo ?? moduloDeRuta(location.pathname), ruta: anonimizarRuta(location.pathname), detalle: detalleDeError(mensaje, pila) })
 }
 
@@ -105,7 +116,7 @@ export function iniciarUso(): void {
   window.addEventListener('error', (e) => registrarError(e.message, e.error instanceof Error ? e.error.stack : ''))
   window.addEventListener('unhandledrejection', (e) => { const r = e.reason; registrarError(r instanceof Error ? r.message : String(r ?? 'promesa rechazada'), r instanceof Error ? r.stack : '') })
   anotar({ accion: 'arranque', modulo: moduloDeRuta(location.pathname), ruta: anonimizarRuta(location.pathname) })
-  window.setInterval(() => enviar(), CADA_MS)
+  cadaTanto(() => enviar(), () => intervaloAvisos(redHolgadaAhora()))  // con red lenta, cada 90 s (ritmo.ts)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { cerrarVista(); enviar(true) } })
   window.addEventListener('pagehide', () => { cerrarVista(); enviar(true) })
 }

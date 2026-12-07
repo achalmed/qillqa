@@ -1,0 +1,316 @@
+# backend/app/esquemas/pegado/estudio-de-obra.yml — contrato de pegado: el estudio de una obra por partes
+# Contrato de pegado: lo que devuelve el chat cuando una persona estudia una parte de una obra (un capítulo de un libro de
+# texto, unas láminas de clase, un capítulo de una tesis, una sección de un artículo, el tomo de un expediente técnico) con
+# el paquete de fuentes de Yachay (2026-11-16; Edison: «los prompts para analizar parte por parte, capítulo por capítulo,
+# identificando conceptos, teoremas, propiedades, relaciones, palabras desconocidas, técnicas… y sacar las fichas
+# textuales, simples y complejas»). Veinticinco miradas (el plan, once operaciones, seis disciplinas y siete géneros) con
+# un solo formato. Lo producen los prompts de prompts/14 estudio (el 00 es el plan; cada mirada es una variante). Lo lee
+# `POST /api/inteligencia/notas/pegar` como los otros estudios: cada afirmación queda en la parte que dice su `seccion`, y
+# el verificador (sin IA) comprueba cada texto citado en su unidad, también las citas con elipsis («. . .» o «[…]») de las fichas
+# compuestas. Las fichas vuelven como PROPUESTAS de la IA: entran a un escrito cuando la persona las da por revisadas.
+tipo: estudio-de-obra
+version: 1
+titulo: Estudio de una obra por partes
+modulo: inteligencia
+prompt: "prompts/14 estudio/prompt_00_plan_de_estudio.md"
+variantes:
+  obra_estructura: "prompts/14 estudio/prompt_01_estructura_y_argumento.md"
+  obra_conceptos: "prompts/14 estudio/prompt_02_conceptos_y_definiciones.md"
+  obra_proposiciones: "prompts/14 estudio/prompt_03_proposiciones_teoremas_y_tesis.md"
+  obra_metodos: "prompts/14 estudio/prompt_04_metodos_y_tecnicas.md"
+  obra_ejemplos: "prompts/14 estudio/prompt_05_ejemplos_y_ejercicios.md"
+  obra_relaciones: "prompts/14 estudio/prompt_06_relaciones_y_mapa_conceptual.md"
+  obra_glosario: "prompts/14 estudio/prompt_07_glosario_y_lexico.md"
+  obra_preguntas: "prompts/14 estudio/prompt_08_preguntas_y_autoevaluacion.md"
+  obra_fichas: "prompts/14 estudio/prompt_09_fichas_textuales.md"
+  obra_sintesis: "prompts/14 estudio/prompt_10_sintesis_de_la_unidad.md"
+  obra_aportes: "prompts/14 estudio/prompt_11_aportes_y_conocimiento_nuevo.md"
+  obra_matematicas: "prompts/14 estudio/prompt_20_perfil_matematicas.md"
+  obra_estadistica: "prompts/14 estudio/prompt_21_perfil_estadistica_y_econometria.md"
+  obra_economia: "prompts/14 estudio/prompt_22_perfil_teoria_economica.md"
+  obra_derecho: "prompts/14 estudio/prompt_23_perfil_derecho.md"
+  obra_filosofia: "prompts/14 estudio/prompt_24_perfil_filosofia_y_ciencia_politica.md"
+  obra_informatica: "prompts/14 estudio/prompt_25_perfil_informatica_y_programacion.md"
+  obra_diapositivas: "prompts/14 estudio/prompt_30_perfil_diapositivas_de_clase.md"
+  obra_apuntes: "prompts/14 estudio/prompt_31_perfil_apuntes_y_sesion_de_clase.md"
+  obra_ponencia: "prompts/14 estudio/prompt_32_perfil_ponencia_y_conferencia.md"
+  obra_tesis: "prompts/14 estudio/prompt_33_perfil_tesis.md"
+  obra_articulo: "prompts/14 estudio/prompt_34_perfil_articulo_por_secciones.md"
+  obra_ensayo: "prompts/14 estudio/prompt_35_perfil_ensayo.md"
+  obra_expediente: "prompts/14 estudio/prompt_36_perfil_expediente_tecnico.md"
+campos:
+  dimension:
+    etiqueta: Mirada
+    tipo: opcion
+    valores: [obra_plan, obra_estructura, obra_conceptos, obra_proposiciones, obra_metodos, obra_ejemplos, obra_relaciones, obra_glosario, obra_preguntas, obra_fichas, obra_sintesis, obra_aportes, obra_matematicas, obra_estadistica, obra_economia, obra_derecho, obra_filosofia, obra_informatica, obra_diapositivas, obra_apuntes, obra_ponencia, obra_tesis, obra_articulo, obra_ensayo, obra_expediente]
+    sinonimos: {obra_plan: [plan, plan de estudio], obra_estructura: [estructura, argumento, estructura y argumento], obra_conceptos: [conceptos, definiciones, conceptos y definiciones], obra_proposiciones: [proposiciones, teoremas, tesis], obra_metodos: [metodos, métodos, tecnicas, técnicas], obra_ejemplos: [ejemplos, ejercicios], obra_relaciones: [relaciones, mapa conceptual], obra_glosario: [glosario, lexico, léxico], obra_preguntas: [preguntas, autoevaluacion, autoevaluación], obra_fichas: [fichas, fichas textuales], obra_sintesis: [sintesis, síntesis], obra_aportes: [aportes, conocimiento nuevo], obra_matematicas: [matematicas, matemáticas], obra_estadistica: [estadistica, estadística, econometria, econometría], obra_economia: [economia, economía, teoria economica, teoría económica], obra_derecho: [derecho], obra_filosofia: [filosofia, filosofía, ciencia politica, ciencia política], obra_informatica: [informatica, informática, programacion, programación], obra_diapositivas: [diapositivas, laminas, láminas], obra_apuntes: [apuntes, sesion, sesión], obra_ponencia: [ponencia, conferencia], obra_tesis: [tesis], obra_articulo: [articulo, artículo], obra_ensayo: [ensayo], obra_expediente: [expediente, expediente tecnico, expediente técnico]}
+    obligatorio: true
+    destino: dimension
+  titulo:
+    etiqueta: Título del estudio
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  obra:
+    etiqueta: Obra (título literal)
+    tipo: texto
+    obligatorio: true
+    destino: obra
+  autores:
+    etiqueta: Autores
+    tipo: texto
+    destino: autores
+  anio:
+    etiqueta: Año
+    tipo: texto
+    destino: anio
+  edicion:
+    etiqueta: Edición
+    tipo: texto
+    destino: edicion
+  genero:
+    etiqueta: Género de la obra
+    tipo: opcion
+    valores: [libro_de_texto, tratado, monografia, tesis, articulo, ensayo, diapositivas, apuntes, ponencia, expediente_tecnico, manual, norma_tecnica, otro]
+    sinonimos: {libro_de_texto: [libro de texto, manual universitario, texto], tratado: [tratado, obra doctrinal], diapositivas: [laminas, láminas, presentacion, presentación], apuntes: [sesion, sesión, notas de clase], expediente_tecnico: [expediente técnico, expediente]}
+    destino: genero
+  disciplina:
+    etiqueta: Disciplina
+    tipo: texto
+    destino: disciplina
+    ayuda: matemáticas, estadística, econometría, economía, derecho, filosofía, ciencia política, informática, ingeniería…
+  unidad:
+    etiqueta: Parte estudiada
+    tipo: texto
+    obligatorio: true
+    destino: unidad
+    ayuda: el capítulo, la sección o las láminas, con sus páginas («cap. 3, Elasticidades, pp. 45-78»)
+  proposito:
+    etiqueta: Para qué se estudia
+    tipo: opcion
+    valores: [comprender, ensenar, investigar, fichar, sustentar, evaluar]
+    sinonimos: {ensenar: [enseñar, docencia, clase], investigar: [investigacion, investigación, tesis], sustentar: [informe, sustento, despacho], evaluar: [examen, evaluacion, evaluación]}
+    destino: proposito
+  pregunta:
+    etiqueta: Pregunta de la lectura
+    tipo: texto_largo
+    destino: pregunta
+  resumen:
+    etiqueta: Qué aporta esta parte
+    tipo: texto_largo
+    destino: resumen
+  metodologia:
+    etiqueta: Cómo se leyó
+    tipo: texto_largo
+    destino: metodologia
+  afirmaciones:
+    etiqueta: Afirmaciones
+    tipo: lista_bloques
+    esquema: afirmacion
+    obligatorio: true
+  fichas:
+    etiqueta: Fichas propuestas
+    tipo: lista_bloques
+    esquema: ficha
+  relaciones:
+    etiqueta: Relaciones entre conceptos
+    tipo: lista_bloques
+    esquema: relacion
+  glosario:
+    etiqueta: Glosario
+    tipo: lista_bloques
+    esquema: termino
+  preguntas:
+    etiqueta: Preguntas de estudio
+    tipo: lista_bloques
+    esquema: pregunta_estudio
+  plan:
+    etiqueta: Plan de estudio
+    tipo: lista_bloques
+    esquema: paso_plan
+  limitaciones:
+    etiqueta: Lo que esta parte no trata
+    tipo: lista
+    destino: limitaciones
+  recomendaciones:
+    etiqueta: Siguientes pasos
+    tipo: lista
+    destino: recomendaciones
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+incompletos: omitir
+bloques:
+  afirmacion:
+    seccion:
+      etiqueta: Parte del estudio
+      tipo: opcion
+      valores: [identificacion, estructura, conceptos, proposiciones, metodos, ejemplos, relaciones, glosario, preguntas, fichas, sintesis, aportes, anexos]
+      sinonimos: {identificacion: [identificación], estructura: [argumento, estructura y argumento], conceptos: [concepto, definiciones, definición], proposiciones: [teoremas, teorema, propiedades, tesis, leyes, principios], metodos: [métodos, técnicas, tecnicas, procedimientos, algoritmos], ejemplos: [ejemplo, ejercicios, casos], relaciones: [relación, mapa], glosario: [términos, terminos, vocabulario], preguntas: [pregunta, autoevaluación], fichas: [ficha], sintesis: [síntesis, síntesis acumulada], aportes: [aporte, conocimiento nuevo, implicaciones]}
+      destino: seccion
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+      destino: asunto
+      ayuda: «concepto · elasticidad precio», «teorema · Gauss-Markov», «técnica · diferencias en diferencias», «marco · Novak y Cañas, 2008 · mapa conceptual»
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [H, D, I, E, Hi, P]
+      sinonimos: {H: [hecho, lo que dice el texto], D: [dato], I: [interpretacion, interpretación], E: [estimacion, estimación, cálculo, calculo], Hi: [hipotesis, hipótesis, HI], P: [propuesta]}
+      obligatorio: true
+      destino: clase
+    texto:
+      etiqueta: Afirmación
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+    cita:
+      etiqueta: Cita
+      tipo: texto
+      destino: cita
+      ayuda: el código de la unidad del paquete («u123»); null si no se apoya en una fuente del paquete
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+      ayuda: el pasaje LITERAL de la unidad (el verificador lo busca en ella)
+    confianza:
+      etiqueta: Confianza
+      tipo: opcion
+      valores: [alta, media, baja]
+      destino: confianza
+  ficha:
+    tipo:
+      etiqueta: Tipo de ficha
+      tipo: opcion
+      valores: [textual_simple, textual_compuesta, textual_con_interpolacion, parafrasis, comentario, mixta, resumen]
+      sinonimos: {textual_simple: [textual, cita textual], textual_compuesta: [compuesta, con elipsis], textual_con_interpolacion: [con interpolación, interpolacion, interpolación], parafrasis: [paráfrasis], mixta: [textual y comentario]}
+      obligatorio: true
+      destino: tipo
+    tema:
+      etiqueta: Tema
+      tipo: texto
+      obligatorio: true
+      destino: tema
+    categoria:
+      etiqueta: Categoría
+      tipo: texto
+      destino: categoria
+      ayuda: uno de los once rótulos de prompts/00 metodo/fichas_formato_y_voz.md §3
+    cita:
+      etiqueta: Unidad
+      tipo: texto
+      obligatorio: true
+      destino: cita
+    localizador:
+      etiqueta: Página o lugar
+      tipo: texto
+      destino: localizador
+    texto_citado:
+      etiqueta: Cita literal
+      tipo: texto_largo
+      destino: texto_citado
+      ayuda: literal; en la compuesta, los cortes con «. . .» (APA 7) o «[…]»; en la interpolación, lo añadido entre corchetes
+    parafrasis:
+      etiqueta: Paráfrasis o resumen
+      tipo: texto_largo
+      destino: parafrasis
+    comentario:
+      etiqueta: Comentario de quien lee
+      tipo: texto_largo
+      destino: comentario
+  relacion:
+    origen:
+      etiqueta: Concepto de origen
+      tipo: texto
+      obligatorio: true
+      destino: origen
+    vinculo:
+      etiqueta: Relación
+      tipo: texto
+      obligatorio: true
+      destino: vinculo
+      ayuda: la frase de enlace, en verbo («es un caso de», «causa», «requiere», «se opone a», «se mide con»)
+    destino:
+      etiqueta: Concepto de destino
+      tipo: texto
+      obligatorio: true
+      destino: destino
+    cita:
+      etiqueta: Unidad
+      tipo: texto
+      destino: cita
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+  termino:
+    termino:
+      etiqueta: Término
+      tipo: texto
+      obligatorio: true
+      destino: termino
+    definicion:
+      etiqueta: Definición
+      tipo: texto_largo
+      obligatorio: true
+      destino: definicion
+    fuente_definicion:
+      etiqueta: De dónde sale la definición
+      tipo: opcion
+      valores: [la_obra, otra_obra_del_paquete, propia]
+      sinonimos: {la_obra: [obra, texto, el texto], otra_obra_del_paquete: [paquete, otra obra], propia: [modelo, explicación propia]}
+      destino: fuente_definicion
+    cita:
+      etiqueta: Unidad
+      tipo: texto
+      destino: cita
+    texto_citado:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      destino: texto_citado
+    frecuencia:
+      etiqueta: Veces en la parte
+      tipo: entero
+      destino: frecuencia
+  pregunta_estudio:
+    pregunta:
+      etiqueta: Pregunta
+      tipo: texto_largo
+      obligatorio: true
+      destino: pregunta
+    nivel:
+      etiqueta: Nivel cognitivo
+      tipo: opcion
+      valores: [recordar, comprender, aplicar, analizar, evaluar, crear]
+      destino: nivel
+    respuesta_en:
+      etiqueta: Dónde se responde
+      tipo: texto
+      destino: respuesta_en
+      ayuda: el código de la unidad («u123») donde está la respuesta; vacío si es de transferencia
+  paso_plan:
+    orden:
+      etiqueta: Orden
+      tipo: entero
+      obligatorio: true
+      destino: orden
+    unidad:
+      etiqueta: Parte
+      tipo: texto
+      obligatorio: true
+      destino: unidad
+    paginas:
+      etiqueta: Páginas
+      tipo: texto
+      destino: paginas
+    miradas:
+      etiqueta: Miradas que tocan
+      tipo: lista
+      destino: miradas
+    motivo:
+      etiqueta: Por qué
+      tipo: texto_largo
+      destino: motivo

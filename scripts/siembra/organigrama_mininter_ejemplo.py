@@ -4,7 +4,10 @@ Fundamento: PDF publicado en la página institucional del MININTER en gob.pe.
 """
 import json, os, urllib.request
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — MININTER: Organigrama oficial (Anexo 1, Sección Segunda del ROF)"
 URL_FUENTE = "https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NjI5OTE0LCJwdXIiOiJibG9iX2lkIn19--d2bbe1009024af61acdd04480c86419fdc1af99d/ORGANIGRAMA%20MININTER%20%202026%20%208-05-2026.pdf"
 FECHA = "2026-08-24"
@@ -119,7 +122,7 @@ def req(method, path, tok=None, body=None):
 
 
 def main():
-    tok = req("POST", "/api/auth/login", body={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     mi = next(i for i in todas if i["siglas"] == "MININTER")
     print(f"MININTER: id={mi['id']}")

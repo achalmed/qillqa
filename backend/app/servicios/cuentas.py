@@ -128,8 +128,9 @@ def rol_de(cargo: str, administrador: bool) -> str:
 # Administración cambio el rol o el cargo y debe cambiar en el directorio y en la semana».
 async def sincronizar_persona(sesion, u) -> None:
     """Pone al día (o crea) la persona del directorio de esta cuenta: nombre, cargo y correo.
-    No hace commit. Busca por `persona_id`; si no hay, por nombre exacto (sin tildes) entre
-    las personas sin institución, para no duplicar a quien ya estaba."""
+    No hace commit. Busca por `persona_id`; si no hay, la ficha que ya estaba: la de su mismo nombre (sin tildes ni
+    orden), correo o celular, tenga o no institución y sin otra cuenta (2026-10-23: antes solo miraba las fichas sin
+    institución y la de la entidad quedaba repetida; servicios/repetidos.py)."""
     from sqlalchemy import select
 
     from app.modelos import Persona
@@ -138,11 +139,16 @@ async def sincronizar_persona(sesion, u) -> None:
         return
     persona = await sesion.get(Persona, u.persona_id) if u.persona_id else None
     if persona is None:
-        candidatas = (await sesion.execute(
-            select(Persona).where(Persona.institucion_id.is_(None), Persona.activo.is_(True))
-        )).scalars().all()
-        clave = sin_tildes(u.nombre_completo).lower().split()
-        persona = next((p for p in candidatas if sin_tildes(p.nombre or "").lower().split() == clave), None)
+        from app.modelos import Usuario
+        from app.servicios.repetidos import claves
+
+        ocupadas = set((await sesion.execute(
+            select(Usuario.persona_id).where(Usuario.persona_id.is_not(None), Usuario.id != u.id))).scalars())
+        candidatas = [p for p in (await sesion.execute(select(Persona).where(Persona.activo.is_(True)))).scalars()
+                      if p.id not in ocupadas]
+        mias = claves({"nombre": u.nombre_completo, "email": u.email or "", "celular": getattr(u, "telefono", "") or ""})
+        persona = next((p for p in candidatas if mias & claves({"nombre": p.nombre, "email": p.email, "email_alterno": p.email_alterno,
+                                                                  "celular": p.celular, "celular2": p.celular2})), None)
     cargo = u.cargo or CARGO_POR_ROL.get(u.rol, "")
     if persona is None:
         persona = Persona(nombre=u.nombre_completo, cargo=cargo, email=u.email or "", celular=getattr(u, "telefono", "") or "",

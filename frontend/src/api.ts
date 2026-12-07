@@ -2,9 +2,11 @@
 
 import * as cache from './cachelecturas'
 import { abrirDeCarpeta, enLaCarpeta, versionDeRespuesta } from './sync/carpetaLocal'
-import { guardarEn, type Destino } from './descargas'
+import { guardarEn, prepararCarpeta, type Destino } from './descargas'
 import { marcarApagado, moduloApagadoDe } from './modulos'
 import { ErrorApi } from '@qillqa/tiqsi'
+import { erroresEnPalabras } from './erroresEnPalabras'
+import { leerConReanudacion, seguirDescarga } from './descargaReanudable.ts'
 
 /**
  * Error de la API que CONSERVA el detalle estructurado del servidor.
@@ -19,10 +21,13 @@ export { ErrorApi }
 
 const token = () => localStorage.getItem('qillqa_token')
 
-// «Lo último visto» (cachelecturas.ts): las copias de antes vivían en localStorage y se retiran; y
-// si se abre sin sesión, no debe quedar nada de nadie (el cierre de sesión pudo cortarse a medias).
+// La sesión guardada se lee en `sesion.ts` (la única puerta al token); se reexporta porque media aplicación
+// la pide como `from './api'`.
+export { sesionVigente } from './sesion.ts'
+
+// «Lo último visto» (cachelecturas.ts): las copias de antes vivían en localStorage y se retiran. Lo guardado
+// en este equipo se conserva aunque se abra sin sesión (2026-11-13): solo «Borrar los datos de este equipo» lo borra.
 cache.retirarCopiasViejas()
-if (!token()) void cache.limpiar()
 
 // Clave TEMPORAL con la que se acaba de entrar, guardada SOLO en memoria (nunca
 // en localStorage): la pantalla de cambio la trae ya escrita y la persona solo
@@ -54,24 +59,43 @@ export function cerrarSesion(): void {
   localStorage.removeItem('qillqa_usuario')
   localStorage.removeItem('qillqa_nombre')
   localStorage.removeItem('qillqa_rol')
+  localStorage.removeItem('qillqa_generador_prompts')
+  localStorage.removeItem('qillqa_fondo_vigente')
+  localStorage.removeItem('qillqa_espacio_personal')
+  // El emisor activo (contextoEmisor.ts) también: si no, la cuenta siguiente en este equipo abriría con el emisor de la
+  // anterior. El servidor ignora la cabecera que no le corresponde (`personal.entrar` exige el dueño), pero el
+  // indicador de la barra alcanzaría a decir «Personal» en la pantalla de otro, y eso insinúa que el espacio existe.
+  localStorage.removeItem('qillqa_emisor')
   localStorage.removeItem('qillqa_clave_temporal')
   localStorage.removeItem('qillqa_datos_pendientes')
   localStorage.removeItem('qillqa_preferencias')
   localStorage.removeItem('qillqa_pasos_ingreso')
-  // El modo sin conexión guarda las respuestas de /api para poder mostrarlas
-  // sin servidor. Son datos de ESTE usuario y el equipo puede ser compartido:
-  // al cerrar sesión se borran (ver public/sw.js).
-  navigator.serviceWorker?.controller?.postMessage('qillqa:limpiar-api')
-  navigator.serviceWorker?.controller?.postMessage('sgdp:limpiar-api')   // un worker de antes del 2026-10-22 aún activo
-  void cache.limpiar()
-  // La bandeja guarda sus filas en sessionStorage para volver rápido: son de
-  // ESTE usuario y no deben asomarse a quien entre después en la pestaña.
+  // Lo guardado en este equipo (cachelecturas.ts) NO se borra al cerrar sesión (Edison 2026-11-13: «que los datos
+  // siempre se guarden en el equipo, justamente para que sea liviano»): al volver a entrar, todo abre al instante.
+  // Cada cuenta lee solo lo suyo. Para un equipo prestado está `borrarDatosDeEsteEquipo` (Mi perfil).
+  // La bandeja guarda sus filas en sessionStorage (solo esta pestaña, sin cuenta en la clave): eso sí se
+  // limpia, para que no se asomen a quien entre después en la misma pestaña.
   try {
     sessionStorage.clear()
   } catch {
     /* sin sessionStorage */
   }
-  window.location.href = '/login'
+  // Ya en el ingreso no se recarga (2026-11-25): una ficha vencida y una consulta de fondo lo refrescaban sin parar.
+  if (window.location.pathname !== '/login') window.location.href = '/login'
+}
+
+/** «Borrar los datos de este equipo» (Mi perfil): la copia local de todas las cuentas, la del service worker y la
+ *  de esta pestaña. Para un equipo prestado o compartido; no cierra la sesión. */
+export async function borrarDatosDeEsteEquipo(): Promise<void> {
+  navigator.serviceWorker?.controller?.postMessage('qillqa:limpiar-api')
+  navigator.serviceWorker?.controller?.postMessage('sgdp:limpiar-api')   // un worker de antes del 2026-10-22 aún activo
+  recientes.clear()
+  await cache.limpiar()
+  try {
+    sessionStorage.clear()
+  } catch {
+    /* sin sessionStorage */
+  }
 }
 
 /**
@@ -169,32 +193,104 @@ function servidorCaido(estado: number, respuesta?: Response): boolean {
 export { esSinServidor } from '@qillqa/tiqsi'
 
 /**
- * Lo que se espera al servidor en una LECTURA antes de mostrar la copia guardada (si la hay). Con
- * el enlace público colgado (pasa: el túnel corta el TLS y la conexión queda abierta sin datos)
- * una pantalla se quedaba cargando para siempre; ahora, pasado el plazo, se ve lo último guardado
- * con la franja de «sin conexión», y la respuesta, si llega, deja la copia al día.
+ * PRIMERO LO GUARDADO (2026-11-13; antes esperaba 6 s). Lo que se espera al servidor en una LECTURA antes de
+ * mostrar la copia de este equipo, si la hay. Con wifi o el servidor cerca la respuesta llega antes y se ve lo
+ * fresco; con la señal de la calle (Edison: «trabajar desde el celular fue horrible») se ve lo guardado casi al
+ * instante y la respuesta, al llegar, deja la copia al día y avisa con `EVENTO_LECTURA` si trajo algo distinto,
+ * para que la pantalla se vuelva a pintar sola. Mostrar lo guardado por lentitud NO enciende la franja de «sin
+ * conexión»: eso solo lo hace un fallo real (`pedir`).
  */
-const ESPERA_LECTURA_MS = 6000
+const ESPERA_LECTURA_MS = 900
+/** Una lectura recién traída del servidor se reusa sin volver a pedirla (la pantalla que se repinta tras
+ *  `EVENTO_LECTURA`, dos componentes que piden lo mismo al abrir). */
+const RECIENTE_MS = 5000
+/** Volver a una pantalla vista hace poco (2026-11-13, fase 4): hasta 30 s, la lectura se pinta AL INSTANTE con lo de
+ *  esta sesión y se pregunta al servidor por detrás; si trae algo distinto, `EVENTO_LECTURA` avisa a la pantalla. Una
+ *  escritura propia borra todo (`recientes.clear()`), así que nunca se ve lo de antes de un cambio hecho aquí. */
+const VIGENTE_MS = 30_000
+const recientes = new Map<string, { en: number; datos: unknown }>()
+const revalidando = new Set<string>()
+
+/** Una lectura mostrada desde lo guardado acaba de llegar del servidor y es distinta: `detail.ruta`. */
+export const EVENTO_LECTURA = 'qillqa:lectura-nueva'
+
+/** Volver a cargar cuando llega del servidor algo nuevo de una lectura que se mostró desde lo guardado. `prefijo`:
+ *  la ruta o su comienzo (`/api/documentos`). Devuelve la baja (para el `return` de un efecto). */
+export function alLlegarLecturaNueva(prefijo: string | string[], f: () => void): () => void {
+  const prefijos = Array.isArray(prefijo) ? prefijo : [prefijo]
+  const oir = (e: Event) => {
+    const ruta = (e as CustomEvent<{ ruta: string }>).detail?.ruta ?? ''
+    if (prefijos.some((p) => ruta.startsWith(p))) f()
+  }
+  window.addEventListener(EVENTO_LECTURA, oir)
+  return () => window.removeEventListener(EVENTO_LECTURA, oir)
+}
 /** Sin copia, una lectura no espera más que esto: «sin conexión» en vez de cargar sin fin. */
 const ESPERA_MAXIMA_MS = 45_000
 
 export async function api<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
   const esLectura = (opciones.method ?? 'GET').toUpperCase() === 'GET'
   if (!esLectura || !cache.cacheable(ruta) || opciones.signal) return pedir<T>(ruta, opciones, esLectura)
+  const clave = cache.rutaEstable(ruta)
+  const reciente = recientes.get(clave)
+  if (reciente && Date.now() - reciente.en < RECIENTE_MS) return reciente.datos as T
+  if (reciente && Date.now() - reciente.en < VIGENTE_MS) {
+    if (!revalidando.has(clave)) {
+      revalidando.add(clave)
+      let mostrado = ''
+      try {
+        mostrado = JSON.stringify(reciente.datos)
+      } catch {
+        /* sin comparar: se avisa */
+      }
+      void pedir<T>(ruta, opciones, true)
+        .then((fresco) => {
+          let nuevo = ''
+          try {
+            nuevo = JSON.stringify(fresco)
+          } catch {
+            /* idem */
+          }
+          if (nuevo !== mostrado) window.dispatchEvent(new CustomEvent(EVENTO_LECTURA, { detail: { ruta } }))
+        })
+        .catch(() => undefined)
+        .finally(() => revalidando.delete(clave))
+    }
+    return reciente.datos as T
+  }
   const corte = new AbortController()
   const tope = window.setTimeout(() => corte.abort(), ESPERA_MAXIMA_MS)
   const peticion = pedir<T>(ruta, { ...opciones, signal: corte.signal }, true).finally(() => window.clearTimeout(tope))
   let plazo = 0
+  let mostrada: string | null = null
   const respaldo = new Promise<T>((resolver) => {
     plazo = window.setTimeout(() => {
       void cache.recuperar<T>(ruta).then((guardado) => {
         if (!guardado) return
-        marcarCache(true, guardado.guardado_en)
+        try {
+          mostrada = JSON.stringify(guardado.datos)
+        } catch {
+          mostrada = ''
+        }
         resolver(guardado.datos)
       })
     }, ESPERA_LECTURA_MS)
   })
-  peticion.catch(() => undefined) // si ya ganó la copia, el fallo de la red no queda suelto
+  // Si ganó lo guardado, la respuesta del servidor deja la copia al día (en `pedir`) y, si trae algo distinto,
+  // avisa para que la pantalla se vuelva a pintar con lo fresco (que `recientes` sirve sin pedirlo de nuevo).
+  peticion.then(
+    (fresco) => {
+      if (mostrada === null) return
+      let nuevo = ''
+      try {
+        nuevo = JSON.stringify(fresco)
+      } catch {
+        /* sin comparar: se avisa */
+      }
+      if (nuevo !== mostrada) window.dispatchEvent(new CustomEvent(EVENTO_LECTURA, { detail: { ruta } }))
+    },
+    () => undefined, // si ya ganó la copia, el fallo de la red no queda suelto
+  )
   try {
     return await Promise.race([peticion, respaldo])
   } finally {
@@ -286,6 +382,7 @@ async function pedir<T>(ruta: string, opciones: RequestInit, esLectura: boolean)
       typeof detalle === 'string'
         ? detalle
         : ((detalle as { mensaje?: string } | undefined)?.mensaje ??
+            erroresEnPalabras(detalle) ??
             // Un 500 sin explicación es un fallo del servidor, no algo que la persona hizo mal.
             (respuesta.status >= 500
               ? `El servidor tuvo un error inesperado (${respuesta.status}). Lo escrito no se perdió en esta pantalla; si se repite, avise al administrador.`
@@ -296,7 +393,13 @@ async function pedir<T>(ruta: string, opciones: RequestInit, esLectura: boolean)
   }
   const texto = await respuesta.text()
   const datos = JSON.parse(texto) as T
-  if (esLectura) void cache.guardar(ruta, datos, texto.length)
+  if (esLectura) {
+    void cache.guardar(ruta, datos, texto.length)
+    if (cache.cacheable(ruta)) recientes.set(cache.rutaEstable(ruta), { en: Date.now(), datos })
+  } else {
+    // Una escritura deja viejas las lecturas recientes: la próxima vuelve a preguntar al servidor.
+    recientes.clear()
+  }
   return datos
 }
 
@@ -307,6 +410,7 @@ export async function subirArchivo<T>(
   datos: FormData,
   metodo: 'POST' | 'PUT' = 'POST',
 ): Promise<T> {
+  recientes.clear() // lo que se sube cambia lo que se lea después
   let respuesta: Response
   try {
     respuesta = await fetch(ruta, {
@@ -336,7 +440,7 @@ export async function subirArchivo<T>(
     throw new ErrorApi(
       typeof detalle === 'string'
         ? detalle
-        : ((detalle as { mensaje?: string } | undefined)?.mensaje ?? `Error ${respuesta.status}`),
+        : ((detalle as { mensaje?: string } | undefined)?.mensaje ?? erroresEnPalabras(detalle) ?? `Error ${respuesta.status}`),
       detalle,
       respuesta.status,
     )
@@ -356,6 +460,25 @@ const SIN_CACHE: RequestInit = { cache: 'no-cache' }
 const ESPERA_ARCHIVO_MS = 12_000
 
 /**
+ * El cuerpo de un archivo, por partes: dice cuánto va y, si la señal se corta, retoma desde lo recibido en vez de
+ * empezar de cero (descargaReanudable.ts; red lenta, 2026-11-20). Con `etiqueta`, el marco muestra el avance
+ * (componentes/AvanceDescarga.tsx); sin ella (la sincronización de fondo), solo retoma.
+ */
+function leerArchivo(ruta: string, respuesta: Response, etiqueta: string | null): Promise<Blob> {
+  const seguidor = etiqueta ? seguirDescarga(etiqueta) : null
+  return leerConReanudacion(respuesta, {
+    // `no-store`: el tramo va directo al servidor, sin mezclarse con lo que el navegador tenga guardado.
+    reanudar: (desde, validador, senal) =>
+      fetch(ruta, {
+        cache: 'no-store',
+        signal: senal,
+        headers: { ...(token() ? { Authorization: `Bearer ${token()}` } : {}), Range: `bytes=${desde}-`, 'If-Range': validador },
+      }),
+    alAvanzar: seguidor?.avance,
+  }).finally(() => seguidor?.fin())
+}
+
+/**
  * Un archivo autenticado, con «lo último visto»: si sale bien se guarda (cachelecturas.ts, con
  * límite); si no hay servidor, contesta 5xx o tarda, se devuelve la copia de la última vez.
  *
@@ -363,7 +486,7 @@ const ESPERA_ARCHIVO_MS = 12_000
  * sin servidor se abre de ahí (sync/carpetaLocal.ts) y no se guarda otra vez en el navegador; solo
  * si el servidor tiene una versión más nueva que la de la carpeta, esa se guarda.
  */
-async function archivoConRespaldo(ruta: string, guardar: boolean): Promise<{ blob: Blob; respuesta: Response | null }> {
+async function archivoConRespaldo(ruta: string, guardar: boolean, etiqueta: string | null): Promise<{ blob: Blob; respuesta: Response | null }> {
   const desdeCopia = async (): Promise<{ blob: Blob; respuesta: null } | null> => {
     // Lo guardado en el navegador (solo lo que se guarda: una descarga no) y, si no, la carpeta.
     const g = guardar ? await cache.recuperarArchivo(ruta) : null
@@ -390,7 +513,7 @@ async function archivoConRespaldo(ruta: string, guardar: boolean): Promise<{ blo
       throw new Error('Sesión vencida')
     }
     if (!respuesta.ok) throw new ErrorApi(`No se pudo obtener el archivo (${respuesta.status}).`, null, respuesta.status)
-    const blob = await respuesta.blob()
+    const blob = await leerArchivo(ruta, respuesta, etiqueta)
     if (guardar) {
       const version = versionDeRespuesta(blob.size, respuesta.headers.get('last-modified'))
       void enLaCarpeta(ruta, version).then((ya) => (ya ? undefined : cache.guardarArchivo(ruta, blob)))
@@ -414,7 +537,7 @@ async function archivoConRespaldo(ruta: string, guardar: boolean): Promise<{ blo
 // sin red (2026-10-13).
 export async function apiPdf(ruta: string): Promise<string> {
   try {
-    const { blob } = await archivoConRespaldo(ruta, true)
+    const { blob } = await archivoConRespaldo(ruta, true, 'Abriendo el PDF')
     return URL.createObjectURL(blob)
   } catch (e) {
     if (e instanceof ErrorApi && e.estado === 503) throw e
@@ -448,7 +571,7 @@ export async function traerArchivo(
   // Las imágenes y archivos del chat se guardan para verlos sin red (2026-10-13); las descargas
   // de documentos, no: van a la carpeta de la persona y deben ser las del servidor.
   const guardar = ruta.startsWith('/api/chat/archivos/')
-  const { blob, respuesta } = await archivoConRespaldo(ruta, guardar)
+  const { blob, respuesta } = await archivoConRespaldo(ruta, guardar, 'Descargando')
   return {
     blob,
     nombre:
@@ -470,9 +593,32 @@ export async function descargarArchivo(
   ruta: string,
   nombre = '',
 ): Promise<Destino | 'cancelado'> {
+  // El permiso de la carpeta, mientras dura el clic: con señal débil la descarga tarda más que él (2026-11-23).
+  await prepararCarpeta()
   const archivo = await traerArchivo(ruta, nombre)
   try {
     return await guardarEn(archivo.blob, archivo.nombre)
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return 'cancelado'
+    throw e
+  }
+}
+
+/** Descarga un archivo que el servidor arma a partir de un cuerpo JSON (POST, como la descarga de contactos con
+ *  alcance; 2026-10-27) y lo guarda donde la persona eligió, igual que `descargarArchivo`. */
+export async function descargarConCuerpo(ruta: string, cuerpo: unknown, nombre: string): Promise<Destino | 'cancelado'> {
+  const respuesta = await fetch(ruta, {
+    method: 'POST', body: JSON.stringify(cuerpo),
+    headers: { 'Content-Type': 'application/json', ...(token() ? { Authorization: `Bearer ${token()}` } : {}) },
+  })
+  if (!respuesta.ok) {
+    let mensaje = `Error ${respuesta.status}`
+    try { const d = await respuesta.json(); mensaje = typeof d.detail === 'string' ? d.detail : d.detail?.mensaje ?? mensaje } catch { /* sin cuerpo */ }
+    throw new Error(mensaje)
+  }
+  const blob = await respuesta.blob()
+  try {
+    return await guardarEn(blob, nombre)
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return 'cancelado'
     throw e
@@ -502,7 +648,7 @@ export async function descargarBlob(ruta: string): Promise<Blob> {
     throw new Error('Sesión vencida')
   }
   if (!respuesta.ok) throw new Error(`No se pudo descargar (${respuesta.status}).`)
-  return respuesta.blob()
+  return leerArchivo(ruta, respuesta, null)
 }
 
 /** Descarga un archivo que NO es de la entidad (un .md generado, el .zip de la extensión) directo
@@ -524,3 +670,4 @@ export async function descargarDirecto(ruta: string, nombreSugerido = ''): Promi
 
 /** Nombre histórico de `descargarDirecto` (los .md de la Semana). */
 export const descargarTexto = descargarDirecto
+

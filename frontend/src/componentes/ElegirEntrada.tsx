@@ -97,7 +97,7 @@ export default function ElegirEntrada({
       </Box>
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-          <Typography sx={{ fontWeight: 650, fontSize: celular ? 16 : 15, lineHeight: 1.3 }}>{titulo}</Typography>
+          <Typography sx={{ fontWeight: 600, fontSize: celular ? 16 : 16, lineHeight: 1.3 }}>{titulo}</Typography>
           {destacada && (
             <Box component="span" sx={{ fontSize: 11, fontWeight: 600, px: 0.75, py: 0.1, borderRadius: 1, color: PALETA.dorado, border: '1px solid', borderColor: PALETA.doradoLinea, lineHeight: 1.5 }}>
               más rápido
@@ -125,7 +125,7 @@ export default function ElegirEntrada({
   const elegirComo = (
     <>
       <Box sx={{ mb: 0.25 }}>
-        <Typography sx={{ fontWeight: 700, fontSize: 17, lineHeight: 1.3 }}>¿Cómo quiere empezar?</Typography>
+        <Typography sx={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>¿Cómo quiere empezar?</Typography>
         <Typography variant="body2" color="text.secondary">Elija una; después puede corregir todo.</Typography>
       </Box>
       {tarjeta(etiquetaPrompt, ayudaPrompt, <AutoAwesomeOutlinedIcon />, () => setPaso('ia'), true)}
@@ -141,7 +141,7 @@ export default function ElegirEntrada({
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.25, ml: -0.75 }}>
         <IconButton size="small" aria-label="Volver" onClick={() => setPaso('elegir')}><ArrowBackIcon fontSize="small" /></IconButton>
         <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontWeight: 700, fontSize: 17, lineHeight: 1.3 }}>{etiquetaPrompt}</Typography>
+          <Typography sx={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>{etiquetaPrompt}</Typography>
           <Typography variant="body2" color="text.secondary">{ayudaPrompt}</Typography>
         </Box>
       </Box>

@@ -29,6 +29,36 @@ PUERTO=8010
 PUERTO_COLAB=8011
 PUERTO_ESTUDIO=8098
 
+# El panel y la terminal comparten el candado. Los servidores hijos no lo heredan.
+if [[ "${QILLQA_PRUEBA_CANDADO:-}" != "$ESTADO" ]]; then
+  mkdir -p -m 700 "$ESTADO"
+  exec flock --close --timeout 150 "$ESTADO/arranque.lock" env QILLQA_PRUEBA_CANDADO="$ESTADO" "$0" "$@"
+fi
+
+salud() {
+  curl -fsS --max-time 2 "http://127.0.0.1:$1/api/health" 2>/dev/null |
+    python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(d.get("api")!="ok" or d.get("base_de_datos")!="ok")' 2>/dev/null
+}
+colab_activo() { ss -Hltn "sport = :$PUERTO_COLAB" | grep -q .; }
+
+web_prueba() {
+  if ! curl -fsS --max-time 2 http://127.0.0.1:5198/@vite/client >/dev/null 2>&1; then
+    (cd "$RAIZ/frontend" && VITE_API_PROXY=http://127.0.0.1:8010 VITE_COLAB_PROXY=ws://127.0.0.1:8011 \
+      setsid nohup npm run dev -- --host 127.0.0.1 --port 5198 --strictPort > "$ESTADO/web.log" 2>&1 < /dev/null &)
+  fi
+  for intento in {1..45}; do
+    if salud 5198; then return 0; fi
+    sleep 1
+  done
+  echo "La web de prueba no respondió." >&2
+  return 1
+}
+
+if [[ "${1:-}" == "--asegurar" ]] && salud "$PUERTO" && colab_activo; then
+  web_prueba
+  exit 0
+fi
+
 detener() {
   # [u]vicorn: el patrón no se encuentra a sí mismo; --port 8010: nunca la API de producción.
   local pids
@@ -46,27 +76,92 @@ if [[ "${1:-}" == "--detener" ]]; then
   exit 0
 fi
 
-set -a
+# El .env de producción, donde esté (ADR-15: la carpeta de operaciones), solo para leer la conexión y las rutas.
 # shellcheck disable=SC1091
-. "$RAIZ/.env"
-set +a
+source "$RAIZ/entorno.sh"; qillqa_cargar_env || exit 1
 psql_admin() { (cd "$RAIZ" && docker compose exec -T db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -q "$@"); }
 
 mkdir -p "$ESTADO"
 chmod 700 "$ESTADO"
-if [[ "${1:-}" == "--limpia" || ! -s "$ESTADO/clave_admin" ]]; then
+if [[ "${1:-}" == "--limpia" ]]; then
   detener
   psql_admin -c "DROP DATABASE IF EXISTS qillqa_prueba" -c "CREATE DATABASE qillqa_prueba"
   rm -rf "$ESTADO/docs"
+fi
+if [[ ! -s "$ESTADO/clave_admin" || "${1:-}" == "--limpia" ]]; then
+  if [[ "${1:-}" != "--limpia" ]]; then
+    if [[ -n "$(psql_admin -tAc "SELECT 1 FROM pg_database WHERE datname='qillqa_prueba'")" ]]; then
+      echo "Falta la clave de una base de prueba existente." >&2; exit 1
+    fi
+    psql_admin -c "CREATE DATABASE qillqa_prueba"
+  fi
   (umask 077
    head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$ESTADO/clave_admin"
    head -c 48 /dev/urandom | base64 | tr -d '\n' > "$ESTADO/jwt")
   echo "Base qillqa_prueba creada de cero."
 fi
-mkdir -p "$ESTADO/docs"
+mkdir -p "$ESTADO/docs" "$ESTADO/representacion"   # los expedientes de la Semana de prueba (raíz de los ISR)
 
-detener
+if [[ "${1:-}" != "--asegurar" ]]; then detener; fi
+# Qué Qillqa es este: la web lo pregunta en /api/health y pinta su banda (2026-11-28, servicios/acerca.py).
+export QILLQA_ENTORNO=prueba
 export DATABASE_URL="postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:5432/qillqa_prueba"
+# Las bases de los MÓDULOS, también de prueba (2026-10-22). Tras el corte, el .env de producción trae una variable
+# por módulo (QILLQASQA_DATABASE_URL, MINKA_…, RIMAY_…, PUNKU_…, RENDICION_…, AWANA_…) que, cargada arriba, apuntaba
+# la prueba a las bases REALES: un oficio numerado en la prueba tomó números de producción y avisó en su chat. Cada
+# una pasa a qillqa_prueba_<módulo> (se crea si falta; --limpia la recrea) y, si alguna sigue fuera de «qillqa_prueba»,
+# la prueba no arranca.
+# Raphi (R6, 2026-10-27): Qillqa deriva su base de la documental (qillqa_prueba → qillqa_prueba_raphi); se declara aquí
+# también para que el bucle la vigile como a las demás, aunque algún día el .env de producción la fije.
+export RAPHI_DATABASE_URL="${RAPHI_DATABASE_URL:-postgresql+asyncpg://-/raphi}"
+# Inteligencia Legislativa (Yachay Y1, 2026-10-27): igual que Raphi, qillqa_prueba_yachay.
+export YACHAY_DATABASE_URL="${YACHAY_DATABASE_URL:-postgresql+asyncpg://-/yachay}"
+for var in $(compgen -v | grep -E '^[A-Z_]+_DATABASE_URL$'); do
+  modulo="$(printf %s "${var%_DATABASE_URL}" | tr '[:upper:]' '[:lower:]')"
+  base="qillqa_prueba_$modulo"
+  if [[ "${1:-}" == "--limpia" ]]; then
+    psql_admin -c "DROP DATABASE IF EXISTS $base"
+  fi
+  if [[ -z "$(psql_admin -tAc "SELECT 1 FROM pg_database WHERE datname='$base'")" ]]; then
+    psql_admin -c "CREATE DATABASE $base"
+  fi
+  export "$var=postgresql+asyncpg://$POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:5432/$base"
+done
+# Nada hacia afuera (2026-10-22): con la dirección y el token de OpenProject del .env, la sincronía de la prueba
+# (cada 30 s, sin los enlaces de producción) creó paquetes duplicados en el OpenProject real y quitó responsables.
+unset OPENPROJECT_URL OPENPROJECT_URL_PUBLICA OPENPROJECT_TOKEN
+# Ni enlaces a producción (2026-11-12): los «Abrir en Qillqa» del asistente salen de QILLQA_URL_PUBLICA; con la del .env,
+# un botón de la prueba abría la web real. Aquí apuntan a la web de prueba (5198), o a QILLQA_PRUEBA_URL_PUBLICA.
+export QILLQA_URL_PUBLICA="${QILLQA_PRUEBA_URL_PUBLICA:-http://127.0.0.1:5198}"
+# Tampoco a Telegram (2026-11-10): con el token y el grupo del .env, la prueba encendía el puente de Rimay y escribía
+# en el grupo real del despacho (y competía con producción por las novedades del bot). Se quita TODA variable
+# TELEGRAM_* (TELEGRAM_TOKEN, TELEGRAM_CHAT, TELEGRAM_USUARIO, TELEGRAM_CUENTAS y las que vengan): sin token, el
+# puente queda apagado.
+# El grupo de PRUEBA (2026-11-10, Edison: «seguir manteniendo el grupo de prueba sin molestar al grupo principal»):
+# con su PROPIO bot. Si el .env trae TELEGRAM_PRUEBA_TOKEN y TELEGRAM_PRUEBA_CHAT, la prueba los usa como TELEGRAM_TOKEN y
+# TELEGRAM_CHAT (con las mismas cuentas). Nunca el bot ni el grupo de producción: dos procesos con un mismo bot se
+# quitan las novedades uno al otro, y el grupo del despacho no recibe nada de la prueba.
+_tg_token="${TELEGRAM_TOKEN:-}"; _tg_chat="${TELEGRAM_CHAT:-}"
+_tgp_token="${TELEGRAM_PRUEBA_TOKEN:-}"; _tgp_chat="${TELEGRAM_PRUEBA_CHAT:-}"
+_tg_cuentas="${TELEGRAM_CUENTAS:-}"; _tg_usuario="${TELEGRAM_USUARIO:-}"
+for var in $(compgen -v | grep -E '^TELEGRAM_' || true); do
+  unset "$var"
+done
+if [[ -n "$_tgp_token" && -n "$_tgp_chat" ]]; then
+  if [[ "$_tgp_token" == "$_tg_token" || "$_tgp_chat" == "$_tg_chat" ]]; then
+    echo "Aviso: TELEGRAM_PRUEBA_* repite el bot o el grupo de producción; la prueba sigue SIN Telegram." >&2
+  else
+    export TELEGRAM_TOKEN="$_tgp_token" TELEGRAM_CHAT="$_tgp_chat" TELEGRAM_CUENTAS="$_tg_cuentas" TELEGRAM_USUARIO="$_tg_usuario"
+    echo "Telegram de prueba: el bot y el grupo de TELEGRAM_PRUEBA_* (nunca los de producción)."
+  fi
+fi
+unset _tg_token _tg_chat _tgp_token _tgp_chat _tg_cuentas _tg_usuario
+for var in DATABASE_URL $(compgen -v | grep -E '_DATABASE_URL$'); do
+  if [[ "${!var##*/}" != qillqa_prueba* ]]; then
+    echo "Alto: $var no apunta a una base de prueba; la prueba no arranca para no tocar producción." >&2
+    exit 1
+  fi
+done
 export JWT_SECRET; JWT_SECRET="$(cat "$ESTADO/jwt")"
 export ADMIN_USUARIO=prueba
 export ADMIN_CLAVE; ADMIN_CLAVE="$(cat "$ESTADO/clave_admin")"
@@ -92,6 +187,29 @@ for cat in logo retrato; do
 done
 # Caché de páginas rasterizadas del visor rápido: el suyo, nunca el de producción (~/.cache/qillqa/imagenes).
 export IMAGENES_CACHE_DIR="$ESTADO/cache-imagenes"
+# Lo subido a Raphi y las salidas de sus trabajos: su carpeta de prueba, nunca la del escritorio ni la de producción.
+export RAPHI_DIR="$ESTADO/raphi"
+# Las cachés de Inteligencia Legislativa (texto de los informes, El Peruano): las suyas, nunca las de producción.
+export YACHAY_DIR="$ESTADO/yachay"
+# El Observatorio (2026-11-14): su carpeta propia. Antes la prueba usaba la de producción y escribía en ella
+# `coyuntura.json` (con el formato de la rama en ensayo), sus gráficos y `ajustes.json`, el interruptor del envío al
+# chat. Se copian los datos de producción (solo lectura) al arrancar; el interruptor y los avisos no: los de la prueba.
+QHAWANA_PRODUCCION="${QHAWANA_DIR:-}"
+export QHAWANA_DIR="$ESTADO/qhawana"
+mkdir -p "$QHAWANA_DIR"
+if [[ -n "$QHAWANA_PRODUCCION" && -d "$QHAWANA_PRODUCCION/datos" && "$QHAWANA_PRODUCCION" != "$QHAWANA_DIR" ]]; then
+  rm -rf "$QHAWANA_DIR/datos" "$QHAWANA_DIR/coyuntura"
+  cp -r "$QHAWANA_PRODUCCION/datos" "$QHAWANA_DIR/datos"
+  [[ -d "$QHAWANA_PRODUCCION/coyuntura" ]] && cp -r "$QHAWANA_PRODUCCION/coyuntura" "$QHAWANA_DIR/coyuntura"
+  [[ -f "$QHAWANA_PRODUCCION/estado.json" ]] && cp "$QHAWANA_PRODUCCION/estado.json" "$QHAWANA_DIR/estado.json"
+fi
+
+# El espacio personal (2026-11-18; qillqasqa/servicios/personal.py): un archivo personal DE PRUEBA y la cuenta «prueba» como
+# su dueña. Sin esto la prueba heredaba del .env el archivo personal real (PERSONAL_DIR de core/env.sh) y su dueño, y una
+# solicitud de ensayo se habría guardado entre los documentos personales de verdad.
+export QILLQA_PERSONAL_DIR="$ESTADO/personal"
+mkdir -p "$QILLQA_PERSONAL_DIR"
+export QILLQA_DUENO_PERSONAL="${QILLQA_PRUEBA_DUENO_PERSONAL:-prueba}"
 
 # Los editores de Prensa de prueba (en la API, editores E2–E5): perfil propio (banco y salidas en $ESTADO/estudio).
 IV_DIR="${IDENTIDAD_VISUAL_DIR:-}"
@@ -122,16 +240,29 @@ export IDENTIDAD_PERFIL="$ESTADO/estudio/perfil.json"
 export UNANCHA_DIR="${UNANCHA_DIR:-$IV_DIR}"
 export ESTUDIO_OTRAS_PAGINAS="${ESTUDIO_OTRAS_PAGINAS:-foto.html=/api/fotos/,media.html=/api/fotos/,video.html=/api/videos/,editor.html=/api/piezas/editor/}"
 
+# La API mira la salud del colab de prueba (centro de control de Administración), nunca la del 8001.
+export COLAB_PUERTO="$PUERTO_COLAB"
+
 cd "$RAIZ"
-setsid nohup backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "$PUERTO" --app-dir backend \
-  > "$ESTADO/api.log" 2>&1 < /dev/null &
-if curl -s -m 3 --retry 20 --retry-delay 2 --retry-connrefused "http://127.0.0.1:$PUERTO/api/health" > /dev/null; then
+if ! salud "$PUERTO"; then
+  setsid nohup backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "$PUERTO" --app-dir backend \
+    > "$ESTADO/api.log" 2>&1 < /dev/null &
+fi
+if curl -fsS -m 3 --retry 20 --retry-delay 2 --retry-connrefused "http://127.0.0.1:$PUERTO/api/health" > /dev/null; then
   echo "API de prueba en http://127.0.0.1:$PUERTO — usuario «prueba», clave en $ESTADO/clave_admin"
   # Sin subshell: uno se quedaría de padre del servidor reteniendo la salida.
-  QILLQA_API="http://127.0.0.1:$PUERTO" COLAB_PUERTO=$PUERTO_COLAB \
-    setsid nohup node "$QILLQASQA/web/colab/servidor.ts" > "$ESTADO/colab.log" 2>&1 < /dev/null &
+  if ! colab_activo; then
+    QILLQA_API="http://127.0.0.1:$PUERTO" COLAB_PUERTO=$PUERTO_COLAB \
+      setsid nohup node "$QILLQASQA/web/colab/servidor.ts" > "$ESTADO/colab.log" 2>&1 < /dev/null &
+  fi
   echo "Edición simultánea de prueba en 127.0.0.1:$PUERTO_COLAB (registro en $ESTADO/colab.log)"
 else
   echo "La API de prueba no respondió; vea $ESTADO/api.log" >&2
   exit 1
+fi
+
+if [[ "${1:-}" == "--asegurar" ]]; then
+  for intento in {1..20}; do colab_activo && break; sleep 1; done
+  colab_activo || { echo "La edición simultánea no respondió." >&2; exit 1; }
+  web_prueba
 fi

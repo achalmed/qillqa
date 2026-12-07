@@ -1,8 +1,16 @@
 # backend/app/esquemas/pegado/seguimiento-documento.yml — contrato de pegado: seguimiento del trámite de un documento propio
 # Contrato de pegado: seguimiento del trámite de un documento propio. Lo produce prompts/06 legislativo/prompt_15_seguimiento_de_tramite
 # (y prompt_10_fiscalizacion_y_seguimiento comparte las claves de actuaciones y respuestas).
+# version 2 (2026-11-07): la ruta dentro de la entidad: las clases recepcion, registro, atencion y consulta, y en cada actuación
+# la oficina, el funcionario, el código de seguimiento y el enlace de consulta (qillqasqa/servicios/actuaciones.py::ruta). La 1 se lee sin aviso.
+# version 3 (2026-11-12, Edison: «el seguimiento de cada destinatario y de cada con copia es independiente»; «el prompt debe
+# reconocer a qué documento corresponde con los datos del aviso y procesar avisos de varios documentos»): un bloque POR
+# DOCUMENTO (varios bloques en un pegado: cada uno va a su documento; qillqasqa/servicios/seguimiento_pegado.py), el `destino`
+# de cada actuación y respuesta (el destinatario o la copia), la `identificacion` con que se reconoció el documento cuando el
+# aviso no trae nuestro número y los `descartados` (avisos repetidos o ajenos que no entran). La 2 y la 1 se leen sin aviso.
 tipo: seguimiento-documento
-version: 1
+version: 3
+compatibles: [1, 2]
 titulo: Seguimiento de un documento
 modulo: documentos
 prompt: "prompts/06 legislativo/prompt_15_seguimiento_de_tramite.md"
@@ -10,15 +18,20 @@ campos:
   documento:
     etiqueta: Documento
     tipo: texto
-    obligatorio: true
     destino: null
     cruza: documento
-    ayuda: número completo del documento propio (OF-0123-2026-2027 o su número oficial); Qillqa comprueba que es el abierto
+    ayuda: número completo del documento propio (OF-0123-2026-2027 o su número oficial), o null si la fuente no lo trae; Qillqa lo reconoce por el número o, si falta, por la identificación
+  identificacion:
+    etiqueta: Cómo se reconoció el documento
+    tipo: bloque
+    esquema: identificacion
+    destino: null
+    ayuda: las señas del documento propio según la fuente (asunto, entidad, fecha de envío, códigos que dio la entidad); con ellas Qillqa lo encuentra cuando el aviso no trae nuestro número
   expediente_entidad:
     etiqueta: Expediente en la entidad
     tipo: texto
     destino: expediente_entidad
-    ayuda: el número que la entidad dio al recibirlo (cargo, hoja de trámite, STD de la entidad)
+    ayuda: el número que dio al recibirlo la entidad del DESTINATARIO PRINCIPAL (cargo, hoja de trámite, STD de la entidad); el de una copia va solo en el `codigo` de sus actuaciones
   estado_propuesto:
     etiqueta: Situación según la fuente
     tipo: opcion
@@ -67,11 +80,36 @@ campos:
     tipo: fecha
     destino: null
     ayuda: Qillqa propone una tarea con ese plazo
+  descartados:
+    etiqueta: Lo que no entró
+    tipo: lista
+    destino: null
+    ayuda: cada aviso o movimiento de la fuente que no se registra y por qué (repite uno ya registrado o ya dicho, es de otro documento, no es de la entidad)
   observaciones:
     etiqueta: Observaciones del modelo
     tipo: lista
     destino: null
 bloques:
+  identificacion:
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+      ayuda: el asunto del documento tal como lo repite la fuente
+    entidad:
+      etiqueta: Entidad
+      tipo: texto
+      ayuda: la entidad que da el aviso (la que recibió el documento)
+    fecha_envio:
+      etiqueta: Fecha de envío
+      tipo: fecha
+    codigos:
+      etiqueta: Códigos de la entidad
+      tipo: lista
+      ayuda: el expediente, la hoja de trámite o el registro que dio la entidad
+    tipo_documental:
+      etiqueta: Tipo de documento
+      tipo: texto
+      ayuda: oficio, carta, memorando… según la fuente
   plazo:
     norma:
       etiqueta: Norma
@@ -97,8 +135,8 @@ bloques:
     clase:
       etiqueta: Clase
       tipo: opcion
-      valores: [envio, reiteracion, llamada, reunion, respuesta, compromiso, derivacion, nota]
-      sinonimos: {envio: [envío, presentación, presentado, ingreso], reiteracion: [reiteración, reitera, insistencia], llamada: [teléfono, llamada telefónica, whatsapp], reunion: [reunión, visita, cita], respuesta: [contestación, respondió], compromiso: [se comprometió, ofreció], derivacion: [derivación, derivado, trasladado, remitido]}
+      valores: [envio, recepcion, registro, derivacion, atencion, consulta, reiteracion, llamada, reunion, respuesta, compromiso, nota]
+      sinonimos: {envio: [envío, presentación, presentado, ingreso], recepcion: [recepción, recibido, cargo de recepción, recibido por la entidad], registro: [registrado, registro en mesa de partes, expediente asignado], atencion: [en atención, en trámite, en evaluación], consulta: [consulta del estado, consulta en línea, consultado], reiteracion: [reiteración, reitera, insistencia], llamada: [teléfono, llamada telefónica, whatsapp], reunion: [reunión, visita, cita], respuesta: [contestación, respondió], compromiso: [se comprometió, ofreció], derivacion: [derivación, derivado, trasladado, remitido]}
       obligatorio: true
     texto:
       etiqueta: Qué pasó
@@ -108,6 +146,25 @@ bloques:
       etiqueta: Fuente
       tipo: texto
       ayuda: de dónde consta (cargo, correo de la entidad, consulta al STD, llamada del día X)
+    oficina:
+      etiqueta: Oficina o unidad
+      tipo: texto
+      ayuda: dónde está o adónde se derivó, si consta
+    funcionario:
+      etiqueta: Funcionario a cargo
+      tipo: texto
+    codigo:
+      etiqueta: Código de seguimiento
+      tipo: texto
+      ayuda: el n.º de registro, expediente u hoja de ruta que dio la entidad
+    enlace:
+      etiqueta: Enlace de consulta
+      tipo: texto
+      ayuda: la dirección https de la mesa de partes de la entidad donde se consulta
+    destino:
+      etiqueta: Destinatario o copia
+      tipo: texto
+      ayuda: a quién del documento se refiere (el destinatario o la copia, con el nombre que trae el documento); null si es del documento entero
   respuesta:
     fecha:
       etiqueta: Fecha
@@ -123,3 +180,7 @@ bloques:
     completa:
       etiqueta: Responde todo lo pedido
       tipo: booleano
+    destino:
+      etiqueta: Quién responde
+      tipo: texto
+      ayuda: el destinatario o la copia que respondió, con el nombre que trae el documento

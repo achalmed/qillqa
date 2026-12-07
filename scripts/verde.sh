@@ -14,7 +14,8 @@
 #   scripts/verde.sh instalar    pone en su entorno los proyectos de la plataforma (Tiqsi), en modo editable
 #   scripts/verde.sh restaurar   copia producción al verde (base, Mediateca y archivos), cuadra la copia,
 #                                apaga las integraciones salientes y reescribe las rutas hacia la copia
-#   scripts/verde.sh iniciar     levanta el verde (la web, con --web)
+#   scripts/verde.sh iniciar     levanta el verde (la web, con --web; compilada como en producción, con --compilada:
+#                                la del canario)
 #   scripts/verde.sh detener     lo detiene, por PUERTO (nunca por patrón: el de producción es otro)
 #   scripts/verde.sh cuadrar     filas por tabla: producción frente al verde
 #   scripts/verde.sh recorrido   la foto y el recorrido de punta a punta contra el verde
@@ -35,6 +36,10 @@
 # (`docker compose up/stop` desde esta copia recrearía los de producción), mandar avisos push, Telegram u
 # OpenProject a nadie (el verde lleva una copia de las suscripciones reales: se borran al restaurar).
 set -euo pipefail
+# FUERA DE SERVICIO desde el corte de la plataforma (2026-10-22): esta carpeta pasó a ser producción y el verde leía la
+# anterior (sgdp, archivada). Se conserva como base del entorno de pruebas que lo reemplace (docs/decisiones.md
+# §Pendientes); hasta entonces se prueba con scripts/instancia_prueba.sh (API 8010) y cada módulo, solo, por su README.
+echo "verde.sh está fuera de servicio desde el corte (2026-10-22): use scripts/instancia_prueba.sh." >&2; exit 1
 
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 ESTADO="${XDG_STATE_HOME:-$HOME/.local/state}/qillqa-verde"
@@ -393,7 +398,17 @@ PY
   echo "Edición simultánea del verde en 127.0.0.1:$PUERTO_COLAB"
   # Los editores de Prensa (Awana, Tullpu, Kuyuy) corren en la API, con su perfil (IDENTIDAD_PERFIL) y el kit común de
   # Unancha (UNANCHA_DIR): el estudio aparte se retiró en E5 (2026-10-21).
-  if [[ "${1:-}" == "--web" ]]; then
+  if [[ "${1:-}" == "--compilada" ]]; then
+    # La web COMPILADA, como la sirve producción (vite preview, con su service worker): la del canario (fase 10.5).
+    # Se compila en la carpeta del verde, nunca en frontend/dist.
+    echo "Compilando la web del verde (unos minutos)..."
+    ( cd "$RAIZ/frontend" && npx tsc && npx vite build --outDir "$ESTADO/web-dist" --emptyOutDir ) > "$ESTADO/web-build.log" 2>&1 \
+      || { echo "La web no compiló; vea $ESTADO/web-build.log" >&2; exit 1; }
+    VITE_API_PROXY="http://127.0.0.1:$PUERTO" VITE_COLAB_PROXY="ws://127.0.0.1:$PUERTO_COLAB" \
+      setsid nohup npm --prefix "$RAIZ/frontend" run preview -- --outDir "$ESTADO/web-dist" --port "$PUERTO_WEB" \
+      --strictPort --host 127.0.0.1 > "$ESTADO/web.log" 2>&1 < /dev/null &
+    echo "Web COMPILADA del verde en http://127.0.0.1:$PUERTO_WEB (registro en $ESTADO/web.log)"
+  elif [[ "${1:-}" == "--web" ]]; then
     # npm --prefix y no «( cd frontend && … & )»: ahí el «&» toma la lista entera y una subcapa queda
     # esperando con la salida abierta (quien llame con una tubería se queda colgado).
     VITE_API_PROXY="http://127.0.0.1:$PUERTO" VITE_COLAB_PROXY="ws://127.0.0.1:$PUERTO_COLAB" \

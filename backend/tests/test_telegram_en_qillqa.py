@@ -10,4 +10,5 @@ def test_clasificar_adjuntos():
     assert tg.clasificar("foto-oficio.jpg", False) == "recibido"      # una imagen enviada como archivo es un documento
     assert tg.clasificar("telegram-5.jpg", True) == "foto"             # una foto del grupo va a la Fototeca
     assert tg.clasificar("visita.mp4", False) == "foto"
-    assert tg.clasificar("datos.xlsx", False) == ""
+    assert tg.clasificar("datos.xlsx", False) == "recibido"           # un Excel también (2026-11-07)
+    assert tg.clasificar("programa.exe", False) == ""

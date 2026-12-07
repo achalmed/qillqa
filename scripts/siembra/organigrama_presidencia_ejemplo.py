@@ -3,7 +3,10 @@ Fundamento: "Anexo N.° 02 de la Sección Segunda del ROF del Despacho Presidenc
 aprobado por Resolución N.° 000044-2024/DP-SG (PDF de gob.pe). Transcrito íntegro.
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — Despacho Presidencial: Organigrama oficial (Anexo N.° 02, Sección Segunda del ROF)"
 URL_FUENTE = 'https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6MzYyNDUwLCJwdXIiOiJibG9iX2lkIn19--03f5a2821472c2348371a20f2e05865008116a91/organigrama.pdf'
 FECHA = "2026-08-24"
@@ -49,7 +52,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     dp = next(i for i in todas if i["nombre"] == "Despacho Presidencial")
     print(f"Despacho Presidencial: id={dp['id']}")

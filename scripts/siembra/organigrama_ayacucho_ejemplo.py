@@ -4,7 +4,10 @@ institucional del GORE Ayacucho en gob.pe. Transcrito del organigrama oficial.
 """
 import json, os, urllib.request
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — Gobierno Regional de Ayacucho: Estructura orgánica (Anexo 001)"
 URL_FUENTE = "https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NDIzNTQzLCJwdXIiOiJibG9iX2lkIn19--a277b780f57660c53bbad5625d2a45ba20bb155a/ORGANIGRAMA-MODIFICADO-2025.pdf"
 FECHA = "2026-08-24"
@@ -101,7 +104,7 @@ def req(method, path, tok=None, body=None):
 
 
 def main():
-    tok = req("POST", "/api/auth/login", body={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=500", tok)
     gore = next(i for i in todas if i["nombre"] == "Gobierno Regional de Ayacucho")
     print(f"GORE Ayacucho: id={gore['id']}")

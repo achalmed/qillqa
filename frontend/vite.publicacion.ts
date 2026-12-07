@@ -17,9 +17,10 @@
  *   · `publicacionSegura` (build): dist/ no se vacía —una pestaña abierta sigue encontrando sus
  *     trozos viejos— y el index.html y el sw.js se escriben AL FINAL y de golpe (archivo temporal
  *     + rename), cuando todo lo que nombran ya está en disco. El sw.js lleva la lista exacta de
- *     archivos del build y su versión: cada publicación instala un service worker nuevo que
- *     guarda la aplicación completa ANTES de tomar el control. Además precomprime (brotli y gzip)
- *     y retira los archivos de builds viejos pasados unos días.
+ *     archivos del build, su núcleo y su versión: cada publicación instala un service worker nuevo
+ *     que guarda el núcleo (lo justo para abrir) ANTES de tomar el control y completa el resto
+ *     después, solo con buena red (2026-11-20). Además precomprime (brotli y gzip)
+ *     y retira lo de builds viejos que ya no puede pedir nadie (retiro-de-assets.ts).
  *   · `servirAssets` (preview): /assets/ se sirve desde aquí, ya comprimido y con caché
  *     inmutable (los nombres llevan hash), y un archivo que no existe es un 404 de verdad, nunca
  *     el index.html.
@@ -30,13 +31,10 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, ren
 import path from 'node:path'
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib'
 import type { Plugin, ResolvedConfig } from 'vite'
+import { REGISTRO, REGLA_POR_OMISION, delRegistro, inventariar, leerRegistro, planear } from './retiro-de-assets.ts'
 
-/** Builds cuyos archivos se conservan en dist/assets (el actual y los dos anteriores). */
-const BUILDS_CONSERVADOS = 3
-/** Y aun fuera de esos, nada se borra antes de estos días: una pestaña puede llevar abierta un fin de semana. */
-const DIAS_MINIMOS = 3
+// Qué se conserva de los builds viejos en dist/assets, y por qué: la regla y su orden aparte, en retiro-de-assets.ts.
 const COMPRIMIBLES = /\.(js|mjs|css|html|svg|json|webmanifest|txt)$/
-const REGISTRO = '.publicaciones.json'
 
 /** Reparte las bibliotecas en trozos estables (su hash no cambia si no cambia la versión). */
 export function trozos(id: string): string | undefined {
@@ -44,12 +42,43 @@ export function trozos(id: string): string | undefined {
   const m = (re: RegExp) => re.test(id)
   if (m(/[\\/]pdfjs-dist[\\/]/)) return 'pdf'
   if (m(/[\\/](react-force-graph-2d|force-graph|d3-[^\\/]+|kapsule|canvas-color-tracker|bezier-js|accessor-fn|float-tooltip|index-array-by|tinycolor2|lodash-es|preact)[\\/]/)) return 'grafo'
+  // El laboratorio de Inteligencia Legislativa (2026-10-28): los gráficos (ECharts) y el lienzo de nodos (React Flow).
+  if (m(/[\\/](echarts|zrender)[\\/]/)) return 'echarts'
+  if (m(/[\\/](@xyflow|zustand|classcat)[\\/]/)) return 'lienzo'
   if (m(/[\\/](yjs|y-protocols|lib0|@hocuspocus)[\\/]/)) return 'colab'
   if (m(/[\\/](@tiptap|y-prosemirror|prosemirror-[^\\/]+|linkifyjs|orderedmap|rope-sequence|w3c-keyname|crelt|fast-equals)[\\/]/)) return 'editor'
   if (m(/[\\/]@mui[\\/]icons-material[\\/]/)) return 'iconos' // uno solo: decenas de archivos pequeños pesan más por la latencia que por los bytes
   if (m(/[\\/](@mui|@emotion|@popperjs|react-transition-group|stylis|clsx|prop-types|react-is|hoist-non-react-statics|@babel[\\/]runtime)[\\/]/)) return 'mui'
   if (m(/[\\/](react|react-dom|scheduler|react-router|react-router-dom|@remix-run)[\\/]/)) return 'react'
   return undefined
+}
+
+/** Lo que este archivo necesita de una salida de rollup (chunk o asset) para calcular el núcleo. */
+export type SalidaDelBuild = {
+  type: 'chunk' | 'asset'
+  imports?: string[]
+  viteMetadata?: { importedCss?: Set<string> }
+}
+
+/**
+ * El NÚCLEO de la publicación: la entrada, lo que ella importa sin esperar (de forma transitiva: React, MUI, los
+ * íconos…) y el CSS de todos ellos. Es lo que el navegador baja antes de pintar la primera pantalla, y lo único que el
+ * service worker guarda al instalarse (red lenta, 2026-11-20): las páginas (React.lazy) se guardan al usarse o, con
+ * buena red, después y de a poco. Pura, para probarla.
+ */
+export function nucleoDe(bundle: Record<string, SalidaDelBuild>, entrada: string): string[] {
+  const salida = new Set<string>()
+  const pendientes = entrada ? [entrada] : []
+  while (pendientes.length) {
+    const nombre = pendientes.pop() as string
+    if (salida.has(nombre)) continue
+    const trozo = bundle[nombre]
+    if (!trozo) continue
+    salida.add(nombre)
+    for (const css of trozo.viteMetadata?.importedCss ?? []) salida.add(css)
+    if (trozo.type === 'chunk') pendientes.push(...(trozo.imports ?? []))
+  }
+  return [...salida].sort()
 }
 
 /** Escribe un archivo de golpe: nadie lo lee a medias. */
@@ -85,15 +114,12 @@ function precomprimir(archivo: string): void {
   if (!existsSync(gz) || statSync(gz).mtimeMs < mtime) escribirAtomico(gz, gzipSync(crudo, { level: 9 }))
 }
 
-interface Registro {
-  publicaciones: { version: string; fecha: string; archivos: string[] }[]
-}
-
 export function publicacionSegura(): Plugin {
   let config: ResolvedConfig
   let indexHtml = ''
   let archivosBuild: string[] = []
   let entrada = ''
+  let nucleo: string[] = []
   return {
     name: 'qillqa:publicacion-segura',
     apply: 'build',
@@ -114,6 +140,7 @@ export function publicacionSegura(): Plugin {
         archivosBuild.push(nombre)
         if (salida.type === 'chunk' && salida.isEntry) entrada = nombre
       }
+      nucleo = nucleoDe(bundle as unknown as Record<string, SalidaDelBuild>, entrada)
     },
     writeBundle() {
       const dist = path.resolve(config.root, config.build.outDir)
@@ -139,10 +166,12 @@ export function publicacionSegura(): Plugin {
       precomprimir(path.join(dist, 'index.html'))
 
       // 5. El service worker, el último: cuando un navegador lo ve cambiado, todo lo demás ya está.
-      //    Lleva la lista exacta de lo que debe guardar para abrir sin red.
+      //    Lleva la lista exacta de lo que debe guardar para abrir sin red: el NÚCLEO, que se guarda al instalarse (lo
+      //    justo para abrir), y TODOS los archivos, que se completan después, de a poco y solo con buena red (red lenta,
+      //    2026-11-20: ver public/sw.js).
       const iconos = listar(publico).filter((r) => /^(iconos\/|notificaciones\/|favicon|manifest\.webmanifest$)/.test(r))
       const archivos = [...archivosBuild.filter((r) => r.startsWith('assets/')), ...iconos].map((r) => `/${r}`)
-      const publicacion = { version, entrada: `/${entrada}`, archivos }
+      const publicacion = { version, entrada: `/${entrada}`, nucleo: [...nucleo, ...iconos].map((r) => `/${r}`), archivos }
       const sw = readFileSync(path.join(publico, 'sw.js'), 'utf8')
       escribirAtomico(
         path.join(dist, 'sw.js'),
@@ -150,28 +179,16 @@ export function publicacionSegura(): Plugin {
       )
       escribirAtomico(path.join(dist, 'version.json'), JSON.stringify({ version, fecha: ahora.toISOString() }))
 
-      // 6. Retirar lo de builds viejos (con margen de días), y anotar este.
+      // 6. Anotar este build y retirar lo que ya no puede pedir nadie (la regla, en retiro-de-assets.ts).
       const rutaRegistro = path.join(dist, REGISTRO)
-      let registro: Registro = { publicaciones: [] }
-      try {
-        registro = JSON.parse(readFileSync(rutaRegistro, 'utf8')) as Registro
-      } catch {
-        /* primer build con registro */
-      }
-      registro.publicaciones = [{ version, fecha: ahora.toISOString(), archivos: archivosBuild }, ...registro.publicaciones].slice(0, BUILDS_CONSERVADOS)
-      const vigentes = new Set(registro.publicaciones.flatMap((p) => p.archivos))
-      const limite = Date.now() - DIAS_MINIMOS * 86_400_000
-      let retirados = 0
-      for (const rel of listar(path.join(dist, 'assets'), dist)) {
-        const base = rel.replace(/\.(br|gz)$/, '')
-        if (vigentes.has(base)) continue
-        const ruta = path.join(dist, rel)
-        if (statSync(ruta).mtimeMs > limite) continue
-        unlinkSync(ruta)
-        retirados += 1
-      }
+      const registro = leerRegistro(dist)
+      registro.publicaciones = [{ version, fecha: ahora.toISOString(), archivos: archivosBuild }, ...registro.publicaciones].slice(0, REGLA_POR_OMISION.builds)
+      const vigentes = new Set([...archivosBuild, ...delRegistro(registro, REGLA_POR_OMISION.builds)])
+      const plan = planear(inventariar(dist), vigentes, Date.now(), REGLA_POR_OMISION)
+      for (const a of plan.retirar) unlinkSync(path.join(dist, a.rel))
+      const retirados = plan.retirar.length
       escribirAtomico(rutaRegistro, JSON.stringify(registro, null, 1))
-      config.logger.info(`\n  publicación ${version}: ${archivos.length} archivos para el modo sin conexión${retirados ? `, ${retirados} viejos retirados` : ''}`)
+      config.logger.info(`\n  publicación ${version}: ${publicacion.nucleo.length} archivos para abrir y ${archivos.length} para el modo sin conexión${retirados ? `, ${retirados} viejos retirados` : ''}`)
     },
   }
 }

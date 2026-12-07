@@ -1,0 +1,121 @@
+# backend/app/esquemas/pegado/aporte-externo.yml — contrato de pegado: aporte externo (redes, WhatsApp, llamada o visita)
+# Lo produce prompts/06 legislativo/prompt_27_publicacion_externa (2026-11-09, Edison: «un prompt que lea una nota de
+# Facebook, Twitter o un periódico y la transforme en información para el chat o el sistema; no solo noticias, también para
+# los temas que aún no lo tienen»). Lo que llega de afuera sin ser documento ni prensa: una denuncia, un pedido ciudadano o
+# de acceso a la información, una solicitud de reunión, un pedido por un proyecto de inversión o el presupuesto, lo de la
+# bancada o el grupo parlamentario. «Registrar» en el chat lo deja constando (el pegado y su evento «aporte.registrado»)
+# y lo publica en el tema de su `clase`; una solicitud de reunión con fecha entra además a la Agenda por confirmar.
+tipo: aporte-externo
+version: 1
+titulo: Aporte externo
+modulo: chat
+prompt: "prompts/06 legislativo/prompt_27_publicacion_externa.md"
+campos:
+  clase:
+    etiqueta: Clase
+    tipo: opcion
+    valores: [denuncia, pedido_ciudadano, acceso_informacion, solicitud_reunion, pedido_inversion, presupuesto, bancada, grupo_parlamentario]
+    sinonimos: {denuncia: [fiscalizacion, fiscalización], pedido_ciudadano: [pedido, solicitud ciudadana], acceso_informacion: [acceso a la información, transparencia], solicitud_reunion: [reunión, solicitud de reunión, audiencia], pedido_inversion: [inversión, cui, proyecto de inversión], presupuesto: [presupuestal], grupo_parlamentario: [grupo]}
+    obligatorio: true
+    destino: clase
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  resumen:
+    etiqueta: Resumen
+    tipo: texto_largo
+    destino: resumen
+  pedido:
+    etiqueta: Qué pide a la entidad
+    tipo: texto
+    destino: pedido
+  origen:
+    etiqueta: Origen
+    tipo: opcion
+    valores: [facebook, x, tiktok, instagram, youtube, whatsapp, web, llamada, visita, otro]
+    sinonimos: {x: [twitter], web: [página web, periódico], visita: [en persona]}
+    destino: origen
+  autor:
+    etiqueta: Autor
+    tipo: texto
+    destino: autor
+  autor_tipo:
+    etiqueta: Quién es el autor
+    tipo: opcion
+    valores: [ciudadano, organizacion, autoridad, entidad, anonimo]
+    destino: autor_tipo
+  contacto:
+    etiqueta: Contacto
+    tipo: texto
+    destino: contacto
+    ayuda: solo el que el autor dejó para que lo contacten (dato personal)
+  enlace:
+    etiqueta: Enlace
+    tipo: texto
+    destino: enlace
+  fecha:
+    etiqueta: Fecha
+    tipo: fecha
+    destino: fecha
+  departamento:
+    etiqueta: Departamento
+    tipo: texto
+    destino: departamento
+  provincia:
+    etiqueta: Provincia
+    tipo: texto
+    destino: provincia
+  distrito:
+    etiqueta: Distrito
+    tipo: texto
+    destino: distrito
+  entidad:
+    etiqueta: Entidad
+    tipo: texto
+    destino: entidad
+  personas:
+    etiqueta: Personas
+    tipo: lista
+    destino: personas
+  identificadores:
+    etiqueta: Códigos
+    tipo: lista
+    destino: identificadores
+  evidencia:
+    etiqueta: Evidencia
+    tipo: lista
+    destino: evidencia
+  verificacion:
+    etiqueta: Verificación
+    tipo: opcion
+    valores: [por_verificar, verificado, contradicho]
+    destino: verificacion
+  relevancia:
+    etiqueta: Por qué importa
+    tipo: texto_largo
+    destino: relevancia
+  accion_sugerida:
+    etiqueta: Acción sugerida
+    tipo: opcion
+    valores: [pedido_de_informacion, derivar, orientar, visita, agendar, responder, archivar]
+    destino: accion_sugerida
+  prioridad:
+    etiqueta: Prioridad
+    tipo: opcion
+    valores: [alta, media, baja]
+    destino: prioridad
+  fecha_propuesta:
+    etiqueta: Fecha propuesta
+    tipo: texto
+    destino: fecha_propuesta
+    ayuda: "AAAA-MM-DD HH:MM que propone una solicitud de reunión"
+  documento:
+    etiqueta: Documento o caso relacionado
+    tipo: texto
+    destino: documento
+  observaciones:
+    etiqueta: Observaciones
+    tipo: lista
+    destino: observaciones

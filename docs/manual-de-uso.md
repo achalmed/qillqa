@@ -84,16 +84,31 @@ casilla aparte, no un cargo.
   documental, Directorio y Administración no se apagan.
 - **La propia contraseña** se cambia pulsando el nombre en la barra superior. Cambiar la del
   administrador nada más instalar: con el enlace público es lo primero que alguien probaría.
+- **Token para cargas** (Administración → Integraciones): lo que usan los scripts que cargan el
+  Directorio en vez de su usuario y clave, para no escribirla en cada corrida. Escriba para qué es
+  («Directorio de Ayacucho»), elija cuándo vence (1, 8 o 24 horas) y pulse **Generar**: el token se
+  ve **una sola vez**, con «Copiar». Guárdelo en la terminal con
+
+  ```bash
+  python3 scripts/token_carga.py guardar
+  ```
+
+  (lo pega sin que se vea ni quede en el historial; queda en el archivo `token-carga` de la carpeta de
+  operaciones de Qillqa en el despacho, con permiso 600). Desde ahí cada cargador corre sin pedir nada
+  hasta que vence; `python3 scripts/token_carga.py estado` dice cuánto le queda y si la API lo acepta, y
+  `olvidar` lo borra. Al vencer, el script borra el archivo y pide generar otro. El token sirve **solo
+  para el Directorio** y con los permisos de quien lo generó: en cualquier otra parte del sistema no
+  abre nada. La lista de la misma tarjeta muestra cada token con su estado, cuántas veces se usó y
+  cuándo; **Revocar** lo corta en la petición siguiente. Cada petición queda registrada (método y
+  ruta) y lo que cambió, en la bitácora, a nombre de quien lo generó.
 
 ### 6. Mantenimiento
 
-- **Respaldos**: `./respaldar.sh` guarda un volcado de la base en `respaldos/` (enlace a
-  `<despacho>/operaciones/qillqa/respaldos/`). Los PDF y `.tex` viven en el archivo documental
-  (`MDD_DOCUMENTOS`): copiarlo también a un disco externo cada cierto tiempo. La instalación del
-  despacho programa `respaldar.sh` a diario (`cron`, con rotación; lo documenta el README de su
-  carpeta operaciones/qillqa),
-  pero el destino sigue en la misma laptop: el respaldo fuera de la máquina está pendiente
-  (`docs/decisiones.md` §Pendientes).
+- **Respaldos**: `./respaldar.sh` guarda un volcado de cada base en
+  `$RESPALDOS_DIR/cliente/qillqa/`, en el SSD externo (`QILLQA_RESPALDOS`; `--simular` dice dónde y qué, sin escribir); sin el
+  SSD montado no respalda, y nunca en la laptop (2026-11-21). Los PDF y `.tex` viven en el archivo documental
+  (`MDD_DOCUMENTOS`): copiarlo también a un disco externo cada cierto tiempo. `respaldo-qillqa.timer` lo
+  corre a diario a las 03:00 y poda en el SSD los volcados de más de 14 días.
 - **Registros**: `api.log` (en `logs/`) (API), `web.log` (en `logs/`) y `web-build.log` (en `logs/`) (web), `colab.log` (en `logs/`) (edición
   simultánea), `arranque.log` (en `logs/`) (arranque automático); hasta la ola 9 estaban en la raíz del repo.
 - **Actualizar**: detener, traer los cambios (`git pull`), volver a `./iniciar.sh`. No reiniciar
@@ -106,6 +121,8 @@ casilla aparte, no un cargo.
 | «No se pudieron cargar los documentos», chips en rojo | La API o la BD no están corriendo: `./iniciar.sh` de nuevo. |
 | El equipo no puede entrar | `./enlace.sh --ver`; la laptop debe estar encendida (no suspendida) y con internet. Si aún no se instaló el enlace fijo, `./instalar_enlace_fijo.sh`. |
 | «Failed to fetch» al pulsar Ingresar | Es un fallo de red (servidor caído), no de contraseña: la pantalla la sirvió el modo sin conexión. |
+| «Demasiados intentos desde esta conexión» al ingresar | Cinco claves erradas con el mismo usuario en 15 minutos (o treinta con cualquiera) desde esa conexión: esperar 15 minutos, o entrar desde otra. Un reinicio de la API también lo levanta. |
+| Tras cambiar la contraseña, el otro aparato pide ingresar | Es lo esperado: cambiar la clave cierra las demás sesiones. |
 | El PDF tarda ~15 segundos | Normal: LaTeX arma el documento con el membrete real. |
 | «El enlace no es una dirección web válida» | Una dirección tenía caracteres no permitidos; usar una `http(s)` normal. |
 | Se cerró la laptop y todo se apagó | `./iniciar.sh`. Los datos no se pierden (BD y disco). |
@@ -120,8 +137,9 @@ Una actualización en horario de trabajo va en este orden (Edison 2026-10-05):
 1. **Avisar que guarden**: `scripts/aviso.sh "En 3 minutos se actualizará el sistema. Por favor GUARDE AHORA lo que
    está editando y no cierre la pestaña." --accion entendido`.
 2. **Esperar** esos minutos (`tail -f` sobre `api.log` en `logs/` muestra los guardados que siguen llegando).
-3. **Publicar**: la web con `( cd frontend && npm run build )` y la API reiniciándola
-   (`kill $(pgrep -f "[u]vicorn app.main:app") && ./iniciar.sh`); comprobar `/api/health`.
+3. **Publicar**: `./iniciar.sh` reinicia la API (unos 15 segundos sin servidor) y compila la web mientras sigue
+   sirviendo la anterior (sin cortes); comprobar `/api/health`. Una publicación tarda entre medio minuto y minuto y
+   medio.
 4. **Pedir que recarguen**: el aviso con `--accion recargar` (abajo), que reemplaza al del paso 1.
 
 Si alguien no alcanzó a guardar, el editor de documentos conserva una copia en su navegador y las partes del
@@ -129,13 +147,188 @@ proyecto de ley se guardan solas y reintentan al volver el servidor.
 
 Publicar no deja a nadie en blanco: quien tenga el sistema abierto sigue trabajando con la versión anterior y
 quien lo abre recibe la nueva; el celular la guarda entera para abrir sin red. Si se cambió `frontend/vite.config.ts`
-o `frontend/vite.publicacion.ts`, además hay que reiniciar la web (`./iniciar.sh`).
+o `frontend/vite.publicacion.ts`, `./iniciar.sh` reinicia además el servidor de la web (unos segundos).
 
 Después de publicar una versión, las pestañas abiertas siguen con la anterior hasta recargar. Para pedírselo
 a todos: en **Administración → Avisos**, botón «Recargar ahora», o desde la terminal
 `scripts/aviso.sh "Llegó una actualización: recargue la página." --accion recargar`. Sale en el centro de la
 pantalla de cada persona; con `--accion entendido` es un aviso que solo se lee. Uno vigente a la vez (publicar
 otro retira el anterior), vence a las 24 h; `scripts/aviso.sh --retirar` lo quita antes.
+
+El aviso **no se escribe en el chat** (desde el 2026-11-10). Para que vaya además a «General», se añade `--chat` (en
+Administración, el interruptor «Publicarlo también en el chat (General)», apagado de fábrica). Con `--chat` y
+`--accion recargar`, «Qillqa · Novedades» recibe solo lo del CHANGELOG que aún no se anunció; si no queda nada nuevo, no
+sale nada.
+
+### Bot de Telegram (encenderlo y comprobarlo)
+
+El grupo de Telegram del despacho funciona como un canal más del chat (Rimay): lo que se escribe en el grupo queda en
+Qillqa, y lo que el equipo escribe en ese canal desde Qillqa llega al grupo. Los archivos del grupo se quedan en el
+chat: un documento entra a la Mesa de Partes solo con `/registrar`, y una foto o un video a la Mediateca solo con
+`/mediateca`, en su leyenda o respondiendo a él (2026-11-10). Las órdenes (`/pendientes`, `/cui 2345678`, `/buscar <texto>`,
+`/ayuda`…) consultan; las que cambian algo piden «Confirmar» antes (Parte B, §El asistente en cada tema). El bot lee el grupo por sondeo (no necesita el enlace público ni abrir puertos) y la API lo
+lanza sola al arrancar si el `.env` trae su token; sin token, nada cambia.
+
+El token es una credencial: lo pega una persona en el `.env` de la carpeta de operaciones, nunca en un repo ni en un
+chat. En orden:
+
+1. **Crear el bot**: en Telegram, @BotFather → `/newbot` (nombre y usuario terminado en `bot`). Guarda el token que da.
+2. **Dejarlo leer el grupo**: @BotFather → `/setprivacy` → el bot → *Disable*. Sin esto, en un grupo solo ve las
+   órdenes, no los documentos ni los mensajes.
+3. **Añadirlo al grupo** y hacerlo **administrador** (basta con enviar mensajes; no hace falta que borre ni invite).
+4. **Pegar en el `.env`** (`$QILLQA_OPERACIONES/.env`, permiso 600; un valor con espacios, entre comillas simples):
+   `TELEGRAM_TOKEN=` el token y, si ya se sabe, `TELEGRAM_CHAT=` el id del grupo (negativo; el de un supergrupo empieza
+   con `-100`). Opcionales: `TELEGRAM_CUENTAS=` «id_de_telegram:usuario_de_qillqa,…» (el id de cada persona lo da
+   @userinfobot; con la lista, solo ellas registran documentos, a nombre de su cuenta) y `TELEGRAM_USUARIO=` (la cuenta
+   a cuyo nombre registra el puente; vacío, el primer administrador).
+5. **Comprobar**: `scripts/telegram.sh comprobar`. Dice si el token vale, si el bot lee todo el grupo, si hay un
+   webhook que estorbe, el grupo y el papel del bot en él, y cuántos remitentes están autorizados, sin mostrar el
+   token. Sin `TELEGRAM_CHAT`, escriba `/ayuda` en el grupo y vuelva a comprobar: lista los grupos que le escribieron con
+   su id, para copiarlo al `.env`. Sale 0 conectado, 1 con avisos, 2 fallo, 3 apagado.
+6. **Reiniciar la API** fuera de horario (`kill $(pgrep -f "[u]vicorn app.main:app") && ./iniciar.sh`): lee el `.env`
+   al arrancar. A los 15 segundos, `scripts/telegram.sh comprobar` muestra al final «Puente de Telegram activo».
+7. **Probar**: `/pendientes` en el grupo y un PDF enviado como archivo (debe aparecer en la Mesa de Partes y en el
+   canal «Telegram · …» del chat).
+
+**Los temas del chat, en el grupo** (desde el 2026-11-09). Si el grupo de Telegram tiene **Temas** activados, el bot
+crea uno por cada tema abierto del chat de Qillqa (Mesa de Partes, Documentos, Agenda, Programación del día…), la primera
+vez que algo se publica en él. Cada aviso automático del sistema llega a su tema, con el botón **«Abrir en Qillqa»**, que
+abre la ficha en la web (si no hay sesión, pide entrar y luego la abre). Lo que se escribe en un tema de Telegram queda en
+el mismo tema de Qillqa, y al revés. Para esto el bot necesita, como administrador, el permiso **«Gestionar temas»**, y
+`QILLQA_URL_PUBLICA` en el `.env` (el enlace https; sin él, los avisos salen sin botón). Los temas privados, los directos
+y los grupos de Qillqa nunca salen a Telegram. Sin Temas en el grupo, los avisos llegan al hilo principal con el nombre de
+su tema delante.
+
+**Pasar el bot a otro grupo sin perder nada** (2026-11-10). Un grupo nuevo para el bot (el `TELEGRAM_CHAT` cambia)
+empieza **en adopción**: el bot no crea ningún tema, para no duplicar los que el grupo ya tiene, y un aviso de un tema
+aún sin vincular queda solo en Qillqa (no cae en el General). Nada se borra: un tema adoptado conserva toda su historia;
+si un día sale de Qillqa, se cierra, nunca se borra. En orden:
+
+1. El grupo, con **Temas** activados. El bot, **administrador** con «Gestionar temas», «Fijar mensajes» y «Borrar
+   mensajes» (solo borra sus propios avisos cuando cambian de tema).
+2. Añadir el bot y escribir `/ayuda` en el grupo: el registro (`scripts/telegram.sh comprobar`) da el id del grupo.
+3. En el `.env`, `TELEGRAM_CHAT=` ese id (`TELEGRAM_CUENTAS` no cambia: va por persona, no por grupo). Reiniciar la API.
+4. **Adoptar**: dentro de cada tema que ya existe, quien administra Qillqa escribe `/vincular <clave>` (la lista de
+   claves: `/temas`). El tema toma el nombre y el ícono de Qillqa y su historia sigue completa. `/temas pendientes`
+   dice qué temas de Qillqa aún no tienen el suyo.
+5. `/temas crear`: crea los temas que falten y abre la creación (desde ahí, como en el grupo de siempre).
+6. `/presentar todos`: un mensaje de inicio en cada tema (qué es y sus órdenes principales), una sola vez por tema;
+   dentro de un tema, `/presentar` lo publica solo ahí.
+
+**El grupo de prueba, con su propio bot.** Para probar sin tocar el grupo del despacho: un segundo bot (@BotFather) en el
+grupo de prueba, y en el `.env` `TELEGRAM_PRUEBA_TOKEN=` y `TELEGRAM_PRUEBA_CHAT=`. Solo la instancia de prueba
+(`scripts/instancia_prueba.sh`) los usa; nunca el bot ni el grupo de producción. Para que la prueba reconozca los temas
+que el grupo de prueba ya tiene: con el entorno de producción, `python -m rimay.temas_telegram exportar > mapa.json`
+(antes de cambiar `TELEGRAM_CHAT`), y con el de la prueba, `python -m rimay.temas_telegram importar mapa.json`
+(simula) y `--aplicar`.
+
+**Los temas como un tablero** (desde el 2026-11-09). Cada documento, recibido o actividad tiene **un solo aviso vivo**:
+cuando cambia de estado, el aviso anterior desaparece (en Qillqa y en el grupo) y el nuevo llega al tema que le toca, como
+un pósit que se mueve de columna. Así quedan las secciones del chat, en el orden del flujo:
+
+| sección | tema | qué queda en él | de dónde viene y a dónde va |
+|---|---|---|---|
+| Mesa de Partes | Recibidos por atender | lo que llegó y espera respuesta (y su subsanación); si vence, su aviso pasa a «VENCIÓ EL PLAZO» | al responderse pasa a «Recibidos atendidos» |
+| Mesa de Partes | Recibidos atendidos | lo ya respondido | último paso |
+| Documentos | En revisión | lo que pasa a revisión, observado o observado después del envío | al numerarse pasa a «Por firmar y enviar» |
+| Documentos | Por firmar y enviar | lo numerado y lo firmado | al enviarse pasa a «Enviados» |
+| Documentos | Enviados | lo que salió y espera respuesta | con la primera actuación o el estado del trámite pasa a «En seguimiento» |
+| Documentos | En seguimiento | el último estado de cada documento en trámite | queda ahí; se retira si se archiva |
+| Agenda | Programación del día | solo la de hoy (la de ayer se retira) | cada mañana |
+| Agenda | Agenda | cada actividad que no es Pleno ni comisión | cada recordatorio reemplaza al aviso anterior |
+| Agenda | Tareas del equipo | cada tarea que se asigna a alguien, con su responsable y su plazo | una por tarea |
+| Legislativo | Pleno · Comisiones | las sesiones de cada uno, con sus recordatorios | ya no se repiten en «Agenda» |
+| Legislativo | Proyectos de ley | los proyectos recibidos y cada parte de un proyecto propio que se aprueba u observa | queda ahí |
+| Legislativo | Inteligencia Legislativa | las alertas de las normas que citan los documentos del despacho, por gravedad | cada vez que el análisis encuentra alertas nuevas |
+| Observatorio y datos | Observatorio | lo que cambie en los datos del Observatorio, con su gráfico | (por implementar: hoy el tema existe y está vacío) |
+
+Un documento que vuelve a borrador o se archiva sale del tablero. El tema «Documentos» (antes solo con lo numerado) queda
+archivado, y en el grupo de Telegram se cierra. Los demás temas (General, Reuniones y acuerdos, Proyectos de ley,
+Prensa, Representación…) siguen como estaban. Telegram solo deja borrar lo que tiene menos de 48 horas: un aviso más
+viejo no se borra, se reduce a una línea («↪️ Pasó a «Enviados».») sin botones. Al reiniciar la API la primera vez, el
+chat retira los avisos repetidos de antes (queda el último de cada cosa) y anota sus números en el ajuste `chat_tablero`
+de Rimay, para poder deshacerlo.
+
+**Sincronía con el grupo, archivos y privacidad** (desde el 2026-11-09).
+
+- **Ida y vuelta.** Lo que alguien escribe en un tema de Qillqa sale a su tema de Telegram con su **usuario** de Qillqa en
+  negrita (`eachalma: …`), no con el nombre completo. Si lo edita o lo borra en Qillqa, la copia de Telegram se edita o se
+  borra. Lo que se edita en Telegram se pone igual en Qillqa. Telegram no avisa a los bots de lo que se borra allá: eso
+  queda en Qillqa.
+- **Los avisos llevan sus archivos.** Debajo de cada aviso, como respuesta a él:
+  - un recibido: su documento principal y sus anexos, tal como llegaron (el Word o el Excel original, si lo hay);
+  - un documento numerado, firmado o enviado: su PDF (el firmado, si ya está);
+  - una actividad: su ficha en imagen, la misma de «Copiar como imagen».
+
+  Si el aviso pasa de tema, los archivos pasan con él. Si la actividad cambia, la ficha de debajo se cambia por la nueva.
+- **Agendas reprogramadas** (desde el 2026-11-24). Al cambiar la fecha o la hora (arrastrando la tarjeta, con «Mover» o en
+  la ficha) de lo confirmado sale un aviso «REPROGRAMADA» con la fecha nueva y la de antes, y el anterior de esa actividad
+  se borra de Qillqa y de Telegram. Cambiarle el estado (suspender, cancelar, marcar realizado, volver a confirmar) hace lo
+  mismo. Descartarla no manda nada y retira su aviso. Poner en el calendario o mover lo **por confirmar** no manda nada: su
+  aviso en «Solicitudes de reunión» se pone al día («CONFIRMADA», «DESCARTADA», la fecha nueva). Se apaga en
+  Administración → Reglas.
+- **Agendas editadas.** El aviso y sus recordatorios se reescriben en Qillqa y en Telegram. Si la actividad cambia de tipo
+  (de reunión a Pleno), su aviso pasa al tema que le toca.
+- **Agendas registradas tarde.** Telegram y el chat fechan cada mensaje al enviarlo, y eso no se puede cambiar. Por eso, una
+  actividad registrada después de realizada sale como «AGENDA — ACTIVIDAD YA REALIZADA», con su fecha arriba, sin
+  prioridad y con «Se registró el …, después de realizarse.».
+- **Ordenar los temas.** Desde el menú ⋮ de un tema:
+  - **«Cambiar el nombre»** y **«Archivar»**: el tema de Telegram se renombra o se borra; todo queda en Qillqa.
+  - **«Fusionar con otro tema…»** (solo el administrador; se elige el destino en una lista): los mensajes y los
+    integrantes pasan al destino, el tema queda archivado con la nota de adónde fue, y lo que el sistema publicaba en él
+    llega desde entonces al destino. En Telegram, el tema viejo se renombra «Origen → Destino» y se cierra con su historia,
+    sin borrarse.
+  - **«Quitar de Telegram»**: el tema deja de salir al grupo y el bot no lo lee; su tema de Telegram se borra y todo queda
+    en Qillqa. «Sacar a Telegram» lo vuelve a abrir.
+- **Lo que el bot nunca ve.** Solo los temas del equipo con Telegram encendido: nunca un chat directo, «Mis notas», un
+  grupo privado ni un tema archivado, en ninguno de los dos sentidos. Esa regla vive en un solo lugar
+  (`../rimay/rimay/telegram.py`, `es_tema_publico`).
+
+**Adoptar los temas de un grupo que ya existe** (desde el 2026-11-09). Quien administra Qillqa escribe la orden dentro
+de cada tema de Telegram:
+- `/vincular <clave>`: ese tema pasa a ser el de Qillqa. Toma su nombre y su ícono, y conserva toda su historia.
+- `/fusionar <clave>`: el tema que sobra se cierra con su historia, y lo que aún se escriba en él entra al tema de Qillqa.
+- `/temas`: lista los temas de Qillqa con su clave.
+
+El mapa del grupo del despacho está en `docs/decisiones.md` §La estructura de temas. Un tema adoptado nunca se borra: si
+se archiva en Qillqa, en Telegram se cierra. Para ver cómo queda un tema, `POST /api/reglas/muestras?temas=agenda,pleno`
+manda una muestra con datos reales a esos temas, y `DELETE /api/reglas/muestras?temas=…` las retira. Sin `temas=` hay que
+pedir `todos=true` de forma expresa (si no, responde 422 y no envía nada); `simular=true` dice qué saldría y dónde, sin
+enviar. Las muestras no son parte de publicar una versión.
+
+**Repetir y recordar en la Agenda** (desde el 2026-11-09). «Se repite» ofrece todos los días, de lunes a viernes, cada
+semana, cada dos semanas, cada mes (el mismo día o «el segundo martes», «el último viernes»), cada año y «Personalizada…»
+(cada N días, semanas, meses o años); termina nunca, un día o tras unas veces. «Recordatorios» admite varios a la vez (a
+la hora, 5, 10, 15 y 30 minutos, 1, 2 y 3 horas, uno y dos días, una semana antes) y ahora también avisa en las series,
+por cada vez que se repite. Cada recordatorio llega a la campana de quien va y al tema del evento, donde reemplaza al aviso
+anterior del mismo evento.
+
+**Las órdenes, por módulo** (desde el 2026-11-09; al día el 2026-11-10). Cada consulta cabe en una orden y responde
+ordenada: un encabezado con el emoji del módulo, secciones con título, campos en negrita y listas numeradas; un mensaje
+largo se parte en varios. Responden solo a los remitentes de `TELEGRAM_CUENTAS`; lo oculto o privado nunca sale. Desde
+el 2026-11-10 hay 223 órdenes en 17 módulos: 32 cambian algo y piden confirmar, y 6 son solo de administración. `/ayuda`
+es la bienvenida; `/ayuda mesa` (o `documentos`, `agenda`, `tareas`, `legislativo`, `semana`, `inteligencia`, `datos`,
+`prensa`, `mediateca`, `herramientas`, `equipo`, `directorio`, `viaticos`, `chat`) explica las de un módulo con su
+ejemplo, y `/comandos` las lista todas. Qué sirve en cada tema, cómo se confirma y lo que nunca se hace desde el chat:
+Parte B, §El asistente en cada tema.
+
+**El General y las secciones en el grupo** (desde el 2026-11-09). El General de Qillqa es el General del grupo de
+Telegram: lo que se escribe ahí queda en el General de Qillqa, y al revés. Telegram no tiene secciones ni deja ordenar los
+temas (van por actividad), así que cada tema lleva el ícono de su sección: 💬 Equipo, 📁 Mesa de Partes, 📝 Documentos,
+📆 Agenda, 🏛 Legislativo, 📰 Prensa y medios, 🗣 Representación. Un tema archivado en Qillqa se borra del grupo al
+reiniciar la API (sus mensajes eran copias; el original queda en Qillqa). Los temas que alguien crea a mano en Telegram no
+se tocan.
+
+**En el grupo**, `/ayuda` muestra las órdenes en secciones, y el botón «/» junto a la caja de texto las ofrece con su
+descripción en español. Si una orden sale como `/pendientes@qillqa_bot`, es la aplicación de Telegram: lo añade al tocar
+una orden dentro de un mensaje de un grupo. Escrita a mano o elegida del menú «/», suele salir sola.
+
+**Pasar de un grupo de prueba al del despacho**: añadir el bot al grupo nuevo como administrador y escribir ahí
+cualquier cosa; `scripts/telegram.sh comprobar` lo lista en «Otros grupos donde está el bot» con su id. Ese id va en
+`TELEGRAM_CHAT` y se reinicia la API. El grupo de prueba deja de leerse (el bot puede salir de él).
+
+Si Telegram rechaza el token o hay un webhook puesto, la API no se cae: lo anota una vez en `logs/api.log` y reintenta
+cada minuto. Para apagar el bot, se borra `TELEGRAM_TOKEN` del `.env` y se reinicia la API.
 
 ## Parte B — Uso diario
 
@@ -168,6 +361,44 @@ otro retira el anterior), vence a las 24 h; `scripts/aviso.sh --retirar` lo quit
      «Nueva conversación». En la computadora las pestañas siguen bajo la barra.
    - Los diálogos salen en el celular como **hoja desde abajo**, a lo ancho; las ayudas («?»),
      igual, en pocas líneas.
+
+### Qillqa como app en el celular (2026-11-13)
+
+- **Instalar desde Chrome** (Android) o Safari (iPhone): abrir el enlace del despacho, menú ⋮ → **Instalar
+  aplicación** (en iPhone: Compartir → **Añadir a pantalla de inicio**). Queda un ícono «Qillqa» que abre sin barra
+  del navegador; manteniendo el dedo sobre el ícono salen atajos a Documentos, Mesa de Partes, Chat, Agenda y
+  Directorio. Se actualiza solo con cada publicación.
+- **Lo ya abierto queda en el equipo**: documentos, contactos, chat y agenda abren al instante aunque la señal sea mala
+  y se ponen al día solos. Cerrar sesión no lo borra. En un equipo prestado: **Mi perfil → Borrar los datos de este
+  equipo** (dice cuánto ocupan; en el servidor no se borra nada).
+- **Atrás** (el gesto o el botón de Android) cierra primero lo que esté abierto (un diálogo, un menú, el visor) y
+  recién después vuelve a la pantalla anterior.
+- **Los documentos de una persona**: Directorio → su ficha → **Documentos** abre la bandeja con su nombre puesto en
+  el buscador. El buscador de la bandeja no exige tildes ni el orden de las palabras («garcia oficio»).
+
+### Los avisos (2026-11-25)
+
+- **El mensaje breve** que aparece un momento se oculta deslizándolo a un lado, con el ratón o con el dedo, o tocándolo.
+- **La campana** junta lo no leído por lo que es. El punto marca leído (en el celular, también deslizando); las dos rayitas, toda
+  la sección. Lo leído queda al pie.
+
+### Qinti, su compañera de trabajo (2026-11-24)
+
+- **Con el dedo**: un toque abre lo que hay por mirar; frotarla, la acaricia; mantenerla pulsada la lleva adonde quiera; un golpe
+  hacia su borde la arrima. La hoja se cierra bajándola.
+- **Tóquela**: ofrece lo que hay por hacer en esa pantalla y sus herramientas; cada línea abre el lugar exacto. La **×** la
+  calla por hoy en ese asunto. No cambia ni envía nada por su cuenta.
+- **Con el ratón**: arrástrela adonde no le estorbe y acaríciela pasando el cursor; con dos clics, o con **Jugar**, se esconde.
+- **Los textos cortados** los dice ella al pasarles el cursor por encima; en **Mi Qinti** se pueden dejar junto al cursor.
+- **Un punto dorado** dice que tiene algo útil. Mientras usted escribe se queda quieta y, si tapa el campo, se desvanece.
+- **Quieta**, en su panel: callada por hoy. **Mi Qinti**: cuánto participa (tranquila, atenta, ayudante), plumaje, lo
+  que lleva, tamaño, dónde está y si trina. Oculta, se recupera en el menú de su cuenta.
+- **Sus personalidades**: cambia con el módulo, la hora y lo que pasa (aplicada al redactar, irónica en la Mesa de Partes,
+  detective en Yachay, soñadora de noche…). En **Mi Qinti** puede dejar fija la que prefiera.
+- **Sus travesuras**: si nadie usa la pantalla cuatro minutos hace una, y se duerme. Mover el mouse no la arregla: haga un clic,
+  pulse una tecla o desplace, y todo vuelve; nada se borra. Cuatro al día como mucho. Se apagan en **Mi Qinti**; «Travesura»,
+  en su panel, le pide una.
+- **Quitársela a una persona** (administración): Administración → Cuentas, el ícono del pajarito de su fila o «Editar datos».
 
 ### Proyectos de ley: título y estructura
 
@@ -261,12 +492,18 @@ el valor que usó sale en rojo junto al control («En el PDF: 10,5 pt»). Para q
 
 **La extensión aprende.** Al enviar un formulario en una mesa de partes, si llevaba usuario y
 clave y no coinciden con lo guardado, en Contraseñas aparece «La extensión vio un ingreso…» con
-«Guardar la clave» o «Descartar» (solo el administrador). Lo que se escribió a mano en el
+«Guardar la clave» o «Descartar» (cualquiera del equipo). Lo que se escribió a mano en el
 formulario queda aprendido para esa mesa: el siguiente «Autocompletar formulario» lo usa.
 
 **Firmados que vuelven en el USB.** Si el firmador deja «…[R].pdf» junto a los originales en la carpeta
 sincronizada, al pulsar «Sincronizar ahora» esos firmados se incorporan solos a sus documentos y se
 apartan a la carpeta *.qillqa-importados*; lo que no se pudo identificar queda donde estaba, con el motivo.
+
+**Un firmado que usted eliminó no vuelve.** Al quitar el documento firmado, que es lo normal para corregir el
+texto y volver a firmarlo, ese archivo queda anotado como retirado: aunque siga en la carpeta, «Sincronizar» ya no lo
+repone (antes reaparecía en cada sincronización y el casillero nunca quedaba vacío). La pantalla lo dice, «N se
+habían eliminado», y lo aparta de la carpeta. El firmado nuevo entra como siempre. Si lo quitó por error y quiere
+ese mismo PDF de vuelta, súbalo desde la pantalla del documento: así vuelve a admitirse.
 
 **Varios documentos.** En la bandeja, al marcar varios: «Qué bajar» elige PDF, firmados, cargos o
 expedientes, y «Comparar» los muestra lado a lado (hasta cuatro).
@@ -477,12 +714,25 @@ poco la primera hoja para que la firma vaya acompañada de texto. Un aviso dice 
 
 #### Enviar por Mesa de Partes: la extensión de Qillqa
 
-Con la extensión instalada (una vez por computadora: Directorio → Mesas de partes → «Descargar
-la extensión» y sus cuatro pasos), **«Abrir mesa de partes»** de un documento abre la página de
+Con la extensión instalada, **«Abrir mesa de partes»** de un documento abre la página de
 la entidad y el panel de Qillqa **aparece solo dentro de ella**: «Autocompletar formulario» llena
 los campos que reconoce (con borde dorado, sin enviar nada), «Autocompletar ingreso» pone el
 usuario y la clave, cada dato se copia con un clic y se puede descargar el firmado para
 adjuntarlo. El panel se mueve arrastrando su cabecera, se minimiza con «—» y se cierra con «✕».
+
+**Descargarla o actualizarla, desde cualquier pantalla**: menú de su cuenta (la foto, arriba a la
+derecha) o el cajón ☰ → **«Descargar la extensión»**, con la versión vigente debajo. Ese clic la
+baja (Chrome y Edge, un `.zip`; Zen y Firefox, un `.xpi`) y abre una ventana con dos líneas:
+
+- **Instalar** (una vez por computadora): descomprimir en una carpeta fija; en `chrome://extensions`
+  (o `edge://extensions`), «Modo de desarrollador» → «Cargar descomprimida» sobre `qillqa-mesa-de-partes`.
+- **Actualizar**: descomprimir el nuevo encima de esa misma carpeta, pulsar ↻ en la extensión y
+  recargar Qillqa (F5). En otra carpeta, Chrome la toma como una segunda extensión.
+
+Cuando sale una versión nueva, un punto aparece en su foto, la opción dice «Actualizar la
+extensión» y un aviso breve lo dice una vez. En el celular la opción se ve con su explicación: la
+extensión se instala en la computadora. El paquete se arma solo con la versión vigente; también
+está en Directorio → Mesas de partes.
 
 #### Enviar por Mesa de Partes: la ventana de apoyo
 
@@ -515,9 +765,9 @@ proponerse. Si cambia la fecha en el documento, la propuesta se mueve sola.
 El módulo **Contraseñas** (menú principal) guarda el usuario y la clave de cada mesa de partes y
 de cualquier otro sitio, como Google Contraseñas: buscador, categorías y favoritas a la
 izquierda; a la derecha la ficha, con «ver» (30 segundos) y «copiar» para el usuario y la clave,
-y «Abrir» para el sitio. El administrador agrega cuentas (con un generador de claves seguras),
-las edita y puede **importar** de una vez el archivo CSV que exportan Google Contraseñas o
-KeePassXC (después hay que borrar ese archivo: tiene las claves sin cifrar). Las claves se
+y «Abrir» para el sitio. Cualquiera del equipo (no el invitado) agrega cuentas, con un generador de
+claves seguras, y las edita; el administrador las elimina, ve «Quién la usó» y puede **importar** de una
+vez el archivo CSV que exportan Google Contraseñas o KeePassXC (después hay que borrar ese archivo: tiene las claves sin cifrar). Las claves se
 guardan cifradas y cada vez que alguien ve, copia o autocompleta una queda en «Quién la usó».
 Un sitio es **una sola cuenta** aunque se entre de varias formas (con DNI, con correo, con
 usuario…): cada forma de ingreso lleva su propia clave («Editar» → «Otra forma de ingreso»).
@@ -604,6 +854,50 @@ se quitan los párrafos vacíos y los espacios de relleno. Si un texto ya pegado
 ofrece arriba («Ordenar ahora»), o en «⋯ → Ordenar texto pegado de Word». Ctrl+Z lo deshace. Las fotos no
 viajan al pegar: insértelas con «Fotografía», o use **«Cargar desde Word»** en el proyecto, que trae el
 documento entero con sus notas y sus fotos.
+
+### Ortografía y redacción (2026-11-28)
+
+Mientras escribe, el editor subraya en rojo **lo que no está en el diccionario** y, más discreto, **lo que la guía de
+redacción del despacho señala**: dos espacios seguidos, un espacio antes de la coma, una raya usada como inciso, una
+sigla pluralizada («las UGELs»), «y» antes de palabra que empieza con i-. Lo que solo es probable, como una
+concordancia dudosa o un «mas» sin tilde, va punteado y más tenue: ahí la decisión es suya.
+
+**Clic derecho sobre lo subrayado**: salen las correcciones y **«Agregar al diccionario del despacho»**. Lo que
+agregue lo ve todo el equipo en el acto, y también LibreOffice, TeXstudio y los programas de KDE la próxima vez que se
+pongan al día.
+
+**Todo junto, en una lista.** Qinti avisa cuántas palabras hay por revisar y abre la lista con un toque (o
+Herramientas › «Ver la ortografía y la redacción»). Cada palabra aparece una vez, con cuántas veces sale: puede
+cambiarlas todas de una o agregarla al diccionario. Debajo, lo que señala la guía y lo que el documento escribe de dos
+maneras (por ejemplo, «Ley N°» en un sitio y «Ley Nro.» en otro). En el celular, la lista sube desde abajo.
+
+**En inglés también.** Si el documento está en inglés (Herramientas › Idioma del texto), se revisa con el diccionario
+inglés. Una palabra inglesa no se da por buena en un documento en español, y al revés; las siglas y los nombres
+propios valen en los dos.
+
+Se apaga y se prende en Herramientas › Ortografía, como antes. El diccionario completo está en **Administración ›
+Diccionario**, y ahí también se traen de golpe las siglas y los nombres que el sistema ya conoce, se descargan
+vocabularios publicados y se ponen al día los diccionarios de los programas de la computadora: KDE, LibreOffice,
+TeXstudio, Zen, Zotero, Obsidian y Calibre. **Zen, Zotero y Obsidian hay que cerrarlos antes**: al salir vuelven a
+escribir su diccionario y se perdería lo puesto.
+
+**Los vocabularios se ofrecen en el orden de lo que escribimos** (2026-11-29): primero el vocabulario de la casa
+(economía, salud, estadística y derecho en español), después el Tesauro de Economía del ZBW, el de la OIT (trabajo,
+protección social, desarrollo económico, salud y seguridad), EuroVoc de la Unión Europea para lo jurídico, el de la
+UNESCO y, al final y marcado «poco usada aquí», AGROVOC de la FAO para el agro. De cada uno se ve quién lo publica,
+con qué licencia y **qué entraría**, antes de aceptar; y se puede quitar la fuente entera si no convence. De un
+vocabulario ajeno no entran siglas: esas se escriben aquí, con su significado.
+
+**El significado de una sigla** (2026-11-29). En la lista, el lápiz de cada palabra abre «¿Qué significa…?». Para una
+sigla eso es lo que un documento puede declarar en LaTeX: «UGEL: Unidad de Gestión Educativa Local». Las siglas del
+Directorio ya llegan con el nombre de su institución; si está incompleto, se corrige ahí. **Nada de esto sale en
+ningún documento mientras no se pida**: la declaración viene apagada.
+
+**Para encenderla en un documento** (2026-11-30): en el documento, Formato › Página y pie › **«Declaración de
+siglas»** › «Al final del texto». El documento imprime entonces, después del texto y antes de la firma, la lista de
+las siglas que usó con su significado, una sola vez cada una y en orden alfabético; las que no están en el
+diccionario con significado no salen. Es por documento: los demás siguen como hoy. En un `.tex` escrito a mano el
+interruptor es `\mostrar{siglas=true}` (en LaTeX Studio, la casilla «siglas» de su formulario).
 
 ### Otras formas de ver la bandeja
 
@@ -722,6 +1016,10 @@ institución, con los favoritos arriba y una letra por grupo.
   todo lo importado. La organización que no está en el directorio queda en las notas.
 - **Exportar** («⋮ → Exportar»): un `.vcf` con todos, con la etiqueta elegida o con lo buscado, que
   importan Google Contacts y el celular. Desde una ficha, «⋮ → Exportar» saca solo ese contacto.
+- **Repetidos**: cada grupo son fichas que parecen la misma persona. Elija la que queda y **Unir en la elegida**:
+  se completa con lo de las otras, que quedan inactivas, y la Agenda, los documentos, los recibidos y el chat pasan
+  sus vínculos a ella. **No son la misma persona** ya no las propone juntas. Administración tiene además **Avisar
+  uniones anteriores** (lo unido antes del 12 de noviembre de 2026): dice cuántas son y pide confirmar.
 
 Las **instituciones** siguen en «Directorio → Instituciones», con su ficha, sus autoridades (tocar un
 nombre abre su contacto), dependencias y organigrama; su formulario también muestra lo de siempre y
@@ -779,6 +1077,57 @@ pedidos de municipios, invitaciones, citaciones y las respuestas de las entidade
 
 Si un plazo vence sin respuesta, el responsable recibe el aviso «Sin respuesta» y el recibido se marca en
 rojo. En el Inicio, «Mesa de Partes: por atender» resume lo nuevo, lo que vence pronto y lo vencido.
+
+Vence lo que tiene un plazo del documento o puesto a mano, y la reunión o audiencia que espera decisión. La invitación o
+citación cuyo evento ya pasó se cierra sola («evento pasado»); si aún hay algo que hacer, marque **Requiere atención: Sí**.
+Lo que solo pasó el plazo que sugirió Qillqa queda como **demorado**, aparte.
+
+### Mesa de Partes: casos, análisis y cuadros (2026-11-07)
+
+- **Subir de todo**: PDF, Word, Excel, CSV, PowerPoint, fotos y escaneos. El archivo original se guarda tal como llegó
+  (en «Recepción», el botón con su formato, por ejemplo XLSX, lo descarga); el PDF es la copia para leerlo.
+- **Duplicados**: solo se detiene el MISMO archivo. Los archivos de un mismo envío del STD (mismo número) no son
+  duplicados: se ven como «Del mismo envío». «Mismo contenido» u «otra versión» se avisan y la casilla queda sin marcar;
+  si es otro documento, márquela y regístrelo.
+- **Ver un anexo**: en «Recepción», el ojo de cada archivo lo abre en el visor y la pestaña «Ficha» muestra **sus** datos
+  (se corrigen ahí). «Ver el principal» vuelve al documento principal.
+- **Casos**: en «Casos» de un recibido se ven sus códigos (CUI, proyecto de ley…) y sus fichas de caso; si la ficha de su
+  CUI ya existe, «Sumar»; si no, «Crear la ficha». En «Casos y CUI» (arriba) se busca un CUI (siete dígitos) o un proyecto
+  de ley (123/2026) y se abre su ficha: datos, situación oficial con su fuente, semáforo, documentos, acciones, análisis e
+  historial; «Consultar en el MEF» trae lo que dice hoy el MEF del proyecto; «Redactar un oficio del caso» crea el
+  borrador en Gestión documental. El cuadro se descarga en Excel desde «⋮».
+- **Análisis**: en «Análisis» de un recibido salen primero los análisis **recomendados** para ese documento (por su tipo y
+  sus códigos: un expediente técnico trae «Expediente técnico», «Proyecto de inversión», «Ejecución de obra»; un
+  documento con un proyecto de ley trae las miradas de Yachay) y, con «Todos», el catálogo entero por
+  categorías. Elija uno, «Copiar el prompt con el contexto» (lleva la ficha, los códigos, el caso con su situación
+  oficial, sus documentos, los anexos, el pedido original del despacho y lo que sabe Yachay), péguelo en
+  su IA con el archivo, y pegue aquí lo que responda. Se ve en simple: qué es, lo nuevo, qué hacer, qué verificar, qué
+  concluye la IA. Marque lo que va a la ficha del caso (lo que la IA solo deduce viene sin marcar) y «Guardar y llevar a
+  la ficha». Un mismo documento admite varios análisis (otro perfil, otro día): todos quedan abajo, y cada uno se copia
+  entero o por secciones (lo nuevo, por verificar, conclusiones, la tabla de datos).
+- **Yachay desde la Mesa**: en «Casos» de un recibido, el bloque «En Yachay» dice si el
+  documento ya está en el acervo, qué normas cita y con qué vigencia, y, si trae un proyecto de ley, su ficha del Congreso
+  con su estado; «Estudiar este documento» abre el laboratorio de Yachay con ese documento puesto. La
+  ficha de un caso «Proyecto de ley» enlaza la ficha del Congreso: no se crean dos.
+- **Generador de prompts** (Inicio → «Generador de prompts»): todos los prompts del despacho por categoría (recepción,
+  inversión, presupuesto, Inteligencia Legislativa, informes, pedidos, gestión, fiscalización, representación, ciudadanía,
+  correspondencia, contrataciones, emergencias, datos, seguimiento, prensa), con su finalidad, su versión y si está en
+  este equipo; se buscan, se copian o se descargan, y «Ir donde se usa» lleva a la pantalla que arma su contexto. Los
+  filtros son el panel común (a la izquierda en la PC; «Filtros» en el celular): categoría, módulo, sobre qué trabaja,
+  para qué documentos, qué lleva en su contexto, estado y si está en este equipo, cada opción con cuántos prompts deja
+  (la búsqueda cuenta). La estrella de cada fila lo pone en «Mis favoritos» (de cada cuenta); lo elegido se guarda como
+  consulta y viaja en el enlace. Al llegar desde un documento, empieza con los recomendados para él. «Agregar un prompt»
+  guarda uno del equipo en Qillqa (categoría, nombre, finalidad, texto y pantalla donde se usa) y avisa si ya hay uno
+  parecido; sale como «Del equipo» y quien lo agregó lo cambia o lo quita desde el menú de su fila.
+- **Copiar y exportar tablas**: junto a cada tabla (el cuadro de casos, la tabla dinámica, el seguimiento de enviados, la
+  matriz de hallazgos de Yachay) hay un menú para copiarla con columnas (Excel, Calc, Word), copiarla
+  en Markdown o descargarla en Excel, CSV o Markdown. Lo que se exporta es lo que se ve, con los filtros puestos.
+- **Análisis y cuadros**: filtros combinados, cifras, gráfico (toque una barra para filtrar), tabla dinámica y los
+  documentos filtrados; «Excel» o «CSV» descargan lo filtrado.
+- **Seguimiento de enviados**: los oficios que esperan respuesta, por situación y por entidad, con las respuestas que
+  llegaron. La ruta de cada oficio (recibido por la entidad, registrado, derivado, en atención) se anota en su
+  «Seguimiento» con la oficina, el funcionario, el código y el enlace de consulta.
+- **Una invitación a la que no se asistirá**: «No podrá asistir» crea el borrador del oficio de agradecimiento y excusa.
 
 ### Mesa de partes virtual
 
@@ -917,7 +1266,18 @@ agenda del despacho. Arriba, sus opciones: **Mis tareas**, **Hoy**, **Tablero**,
   o nombre) y la conversación con el historial de cambios. Al marcarla hecha puede indicar el
   **entregable** (el documento que resultó). El círculo de la lista la marca hecha de un toque.
 - **Tablero**: las tareas de todo el equipo por estado; arrástrelas entre columnas. En el celular, use
-  «⋮ → Mover a…».
+  «⋮ → Mover a…». **Mis tareas**, el Tablero y la **Matriz** muestran solo los días que elija (Día, 3 días, Semana, Mes o Todas; «‹ Hoy ›»
+  para moverse). Una tarea sale en el día de su plazo; sin plazo, en el que se creó; hecha, en el que se cerró. Lo vencido
+  se ve mientras se vea hoy. Lo demás está en «N más en otros días». Al buscar se ven todas las fechas. El color de cada tarjeta es
+  su prioridad (arena: hacer ahora; gris azulado: planificar; verde tenue: delegar; gris: después) y lo que crea el sistema
+  va más claro. Al tocarla se abre su tarjeta rápida: **Hecha**, Estado, Prioridad, Plazo y sus pasos, que se marcan ahí.
+  Una tarea lleva un círculo, que la marca hecha de un toque; una reunión o un evento, el calendario y su rótulo.
+  Una tarea vencida se ve hasta que se haga; una reunión, hasta el final de su día (después, en su fecha o con el filtro
+  «Reuniones que ya pasaron»).
+- **Mostrar, agrupar, ordenar y filtrar** (Tablero y Matriz): «Mostrar» deja solo tareas o solo reuniones y eventos; «Agrupar»
+  parte cada columna (por plazo, responsable, etiqueta, paso del trámite…); «Ordenar» cambia el orden; «Filtros» limita por
+  prioridad, plazo o etiqueta. En el celular, todo está en «Vista». «Volver a lo normal» lo quita. Arrastrar una tarjeta para
+  ordenarla vale con el orden «A mano».
 - **Plantillas** (menú «⋮»): semana de representación, sesión de comisión, proyecto de ley y pedido de
   información. Elija la fecha de referencia (el lunes de la semana, el día de la sesión…) y el sistema
   calcula el plazo de cada paso; puede crear una tarea con su lista o una tarea por paso.
@@ -935,9 +1295,20 @@ nombre.
 Cada evento tiene tipo (pleno, comisión, reunión en el despacho, externa, semana de representación,
 medio, otro), estado, horario o todo el día, lugar y modalidad (con enlace si es virtual), quién va
 (del equipo, del directorio o un nombre, con su papel) y vínculos. **Se repite** cada semana o cada dos
-en los días elegidos; «Omitir solo esta fecha» quita una sesión sin tocar las demás. Mientras lo llena,
+en los días elegidos; «Omitir solo esta fecha» quita una sesión sin tocar las demás. Al abrir una fecha, «Estado del
+25/11» (suspendido, cancelado, realizado) se aplica solo a ella o, si lo elige, a ella y las siguientes. Mientras lo llena,
 el sistema avisa si **choca** con otra cosa (dos comisiones a la misma hora o alguien en dos sitios), y
 la agenda marca los cruces del periodo. Las tareas con plazo se ven en su día.
+
+**Por confirmar en el calendario**: lo que se pidió espera en «Por confirmar» (a la derecha; en el celular, la línea «N por
+confirmar»). Marque las que quiera considerar (la casilla del encabezado marca todas las que se ven) y pulse **Poner en el
+calendario**: salen sin relleno, con contorno y la etiqueta «Por confirmar», junto a lo confirmado, para todo el equipo. La
+que ya está dice «En el calendario» y, al tocarlo, lleva a su día. Se deciden en la lista o en el calendario, tocando la
+tarjeta: **Confirmar**, **Descartar** y Mover (o arrastrarla); «Estado», en la tarjeta, trae los demás y Quitar del calendario. La lista va por días (la casilla de un día marca las suyas) y, junto al calendario, muestra solo los días que se
+ven; «Ver todas» trae el resto. Lo ya confirmado también tiene Descartar, «Estado» y Mover en su tarjeta; una fecha de una
+serie, Cancelar o Suspender, solo ella o las siguientes. Lo descartado se recupera en «Descartadas» (60 días). Lo que se filtra en la lista se filtra también
+en el calendario. Para mandar el día a quien decide: vista **Día** y «⋮ → Copiar como imagen» (o Descargar), que sale con
+lo confirmado y lo por confirmar que se ve.
 
 **Ver la agenda en el celular o en Google Calendar**: «⋮ → Ver en otro calendario» da una dirección
 personal para suscribirse (Google Calendar: «Otros calendarios → Desde URL»; Outlook: «Suscribirse
@@ -1065,6 +1436,30 @@ mismo en todos los módulos:
    Agendar) como siempre. Lo que el pegado propone además (crear el evento en la Agenda, vincular
    el recibido que responde, la tarea de revisión) va con su casilla.
 
+**Enviar a las copias** (desde el 2026-11-12): en «Enviar», la lista «A quién se envía» trae el destinatario y cada copia,
+y «Mesa de partes» muestra la de cada uno. Con cada entrega (un cargo o un envío marcado) el grupo recibe el aviso
+«Documento enviado a 1 de 2», que se actualiza con las siguientes hasta «Entregado a todos». El documento pasa a «Enviado»
+cuando le llegó a todos sus destinatarios; las copias se siguen aparte y no lo frenan.
+
+**Después del envío** (desde el 2026-11-12): en la pestaña Seguimiento, una línea con cuántos destinos recibieron y
+respondieron, y **«Abrir laboratorio»**: una ventana con cada destinatario y copia, su n.º de expediente (Copiar, Corregir,
+Consultar), su ruta dibujada en la entidad (cada etapa con su fecha, su oficina y los días que duró) y sus movimientos; abajo,
+todas las actuaciones y «Pegar seguimiento». El mismo laboratorio está en la pestaña «Seguimiento» de la ventana del
+destinatario (Ficha de la institución, Organigrama…). Al subir un cargo, la ventana pregunta
+**¿De quién es este cargo?** (el destinatario o una copia) y pide el n.º de expediente si se entregó por mesa de partes;
+si el sello nombra la entidad de otro destino, lo elige y lo avisa.
+
+**Pegar el seguimiento desde la bandeja** (desde el 2026-11-12): «Pegar seguimiento», junto a «Nuevo documento», recibe
+la respuesta de la IA de uno o varios documentos. Cada bloque dice a qué documento va (por su número, el código que dio la
+entidad o su asunto) o deja elegirlo; «Revisar» abre la ventana de siempre del documento con ese bloque, y nada se guarda
+hasta «Aplicar». El prompt sin documento está en la misma ventana («¿Aún sin el prompt?»).
+
+**Seguimiento de un documento enviado** (prompt_15, desde el 2026-11-12): pegue en la IA todos los avisos juntos, tal como
+llegaron (correos, constancias, el historial de la página de la entidad); ella separa cada movimiento por destinatario y
+por copia, deja fuera lo repetido o ajeno («No entró: …» en la ventana) y devuelve un bloque por documento. En
+«Pegar seguimiento» de un documento se lee el bloque de ese documento, aunque traiga el número o solo el código que dio
+la entidad; los bloques de otros documentos se avisan para pegarlos en el suyo.
+
 Qué no hace: no cambia el estado de un documento ni le pone número; una actuación que viene del
 prompt se ve en gris «por confirmar» hasta que alguien la confirma; si el texto no es ningún
 formato conocido, avisa y no llena nada. En la ficha del recibido, «Origen de los datos» dice
@@ -1105,6 +1500,280 @@ dispositivo» → Activar (o «Activar» en la franja del chat, la primera vez);
 https de Qillqa y, en iPhone, con Qillqa instalado en la pantalla de inicio. Qillqa suena con sus
 propios sonidos al enviar y al llegar un mensaje (se apagan en Mi perfil); el sonido del aviso en el
 celular lo pone el teléfono, pero la vibración (dos toques cortos y uno largo) es la de Qillqa.
+
+### Los temas del chat y del grupo de Telegram (2026-11-10)
+
+Cada tema de Qillqa es también un tema del grupo de Telegram del despacho: lo que se escribe en uno aparece en el otro,
+y lo que publica el sistema sale en los dos, con sus archivos debajo (como documentos sueltos), el botón «Abrir» y, si el
+aviso es corto, «Copiar» (solo el texto). En Telegram, lo que va en letra de máquina (el número del documento, el registro
+STD, el expediente) se copia con un toque. Los temas no tienen un orden fijo en Telegram (los ordena la actividad); un
+administrador puede fijar arriba los más usados. Hay tres clases de temas:
+
+- **Automáticos**: los publica el sistema cuando pasa algo (una regla de Administración → Reglas, que se puede apagar).
+- **Por bloque pegado**: se pasa el texto por su prompt, se pega el resultado en el chat y «Registrar» lo publica en su
+  tema. Noticias, notas y entrevistas: prompt 16. Lo que llega por redes, WhatsApp, una llamada o una visita (denuncias,
+  pedidos ciudadanos, solicitudes de reunión, inversión, presupuesto, bancada): prompt 27.
+- **De conversación o de órdenes**: los escribe el equipo; Tools y Consultas responden solos.
+
+Lo que se le puede pedir al asistente en cada tema, y cómo se confirma un cambio, va en la sección siguiente.
+
+**Equipo**
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| General | Lo de todos. El «Aviso a todos» llega aquí solo si quien lo publica lo pide (`--chat` o el interruptor). |
+| Coordinación del equipo | Conversación del día a día: quién hace qué, turnos, pedidos rápidos. |
+| Directorio y contactos | Contactos de autoridades e instituciones; `/contacto nombre` busca en el Directorio. |
+| Qillqa · Novedades y tutoriales | Con un aviso de actualización que va al chat, lo nuevo de Qillqa que aún no se anunció, y las guías de uso. |
+
+**Mesa de Partes** (automáticos; cada recibido trae su PDF y anexos con el nombre del registro, `REC202600039_OF-11-CGGP.pdf`)
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Recibidos · Entidades nacionales | Lo que registra la Mesa de Partes de entidades nacionales. |
+| Recibidos · Región Ayacucho | Lo de las entidades de la región. |
+| Recibidos · Documentos en físico | Lo entregado en mano o en papel. |
+| Recibidos · Congreso | Todo lo que llega del Congreso. |
+| Atendidos · Respondidos con documento | El recibido que se respondió con un documento propio. |
+| Notificaciones · Plazos | Los recibidos que vencieron sin respuesta, en un resumen por pasada (antes «Atendidos · Agendados»; lo agendado va a «Agenda»). |
+| Atendidos · Para conocimiento | Lo que se leyó y se archivó sin respuesta. |
+
+**Documentos** (automáticos; un aviso vivo por documento, que cambia de tema según su estado)
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Documents · En revisión | El documento en revisión u observado. |
+| Documents · Por firmar y enviar | El aprobado o firmado, con su PDF. |
+| Documents · Enviados | El enviado, con su PDF. |
+| Documents · En seguimiento | Lo enviado que espera respuesta: estado del trámite y actuaciones. |
+| Respuestas · Del Congreso | Lo que responden las oficinas del Congreso a lo que enviamos. |
+| Respuestas · De entidades externas | Lo que responden las entidades a nuestros documentos. |
+| Respuestas · Pedidos de información | La respuesta a un pedido de información, con a qué responde. |
+
+**Agenda**
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Programación del día | Cada mañana, las actividades de hoy (automático). |
+| Agenda | Cada actividad confirmada, con su ficha en imagen (automático). |
+| Solicitudes de reunión | Quién pide reunirse: la solicitud por confirmar de la Agenda (automático) o la que llega por el prompt 27. |
+| Reuniones y acuerdos | Cada acta numerada (automático); sus acuerdos, como tareas (prompt 18). |
+| Tareas del equipo | Cada tarea asignada (automático). |
+| Plazos por vencer | Cada mañana, lo que vence en los próximos 7 días: recibidos y tareas (automático). |
+
+**Legislativo**
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Pleno | Cada sesión del Pleno de la Agenda (automático). |
+| Comisiones · General y una por comisión | Cada sesión de comisión (automático); las comisiones de las que el despacho es parte tienen su propio tema. |
+| Proyectos de ley · Del despacho | Cada parte aprobada u observada de un proyecto propio (automático). |
+| Análisis de proposiciones legislativas | El proyecto que llega para firma, adhesión u opinión, con su ficha (prompt 25 en la Mesa de Partes). |
+| Bancada Regional | Conversación de la bancada; posiciones y acuerdos públicos, por el prompt 27. |
+| Grupo parlamentario | Conversación del grupo; convocatorias, por el prompt 27. |
+
+**Inteligencia Legislativa** (automáticos, de Yachay)
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Inteligencia · Alertas normativas | Cuando cambia una norma que cita un documento del despacho, agrupado por gravedad. |
+| Inteligencia · Normas del día | Lo de El Peruano que toca al despacho. |
+| Inteligencia · Proyectos en el Congreso | Cada cambio de estado de un proyecto que se sigue. |
+| Inteligencia · Cuadernos de investigación | Cada nota que se publica en un cuaderno. |
+
+**Presupuesto y datos**
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Análisis presupuestal | Los recibidos de presupuesto o ejecución (automático) y los pedidos por el prompt 27. |
+| Inversión pública y CUI | Los recibidos de proyectos de inversión u obras (automático) y los pedidos por el prompt 27; `/cui` consulta un CUI. |
+| Observatorio | Los datos del Observatorio cuando se actualizan, con su gráfico (automático). |
+
+**Representación**
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Semana de representación | Actividades, pedidos y oficios de la Semana (automático). |
+| Atención ciudadana y acceso a la información | Lo que llega por la mesa virtual o como solicitud (automático) y lo que llega por redes o WhatsApp (prompt 27). |
+| Denuncias y fiscalización | Los recibidos de denuncia o control (automático) y las denuncias por redes o WhatsApp (prompt 27). |
+
+**Prensa y medios**
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Noticias · Locales y regionales | La noticia de la región, pasada por el prompt 16. |
+| Noticias · Nacionales | La noticia nacional, por el prompt 16. |
+| Noticias · Internacionales | La noticia de afuera, por el prompt 16. |
+| Prensa · Notas y comunicados | La nota de prensa o el comunicado del despacho, por el prompt 16. |
+| Prensa · Diseños y piezas gráficas | Las piezas terminadas en el editor de piezas, compartidas aquí. |
+| Prensa · Videos editados | Los videos terminados en el editor de video, compartidos aquí. |
+| Prensa · Transmisiones en vivo | El aviso de cada transmisión; el kit, en Qillqa → Prensa → Transmisiones. |
+| Prensa · Entrevistas y agenda de medios | La entrevista o la cita con medios, por el prompt 16. |
+| Fotos y videos · Oficiales | Cada foto que pasa a pública en la Mediateca, con la foto (automático). |
+| Fotos y videos · Del equipo | Las fotos de cada actividad; desde el mensaje se guardan en la Mediateca. |
+| Programa de radio | Temas, invitados, guion y transmisión del programa. |
+
+**Tools y consultas** (responden solos; los archivos aquí no se registran en la Mesa de Partes)
+
+| tema | qué llega y cómo funciona |
+|---|---|
+| Tools · PDF | Mande uno o varios PDF (o Word, Excel, imágenes) y escriba qué hacer: comprimir, ocr, word, texto, unir o pdf. Sin palabra, el bot pregunta con botones. El resultado vuelve aquí. |
+| Tools · Descargar video y audio | Pegue el enlace de Facebook, YouTube o TikTok (con «audio», solo el audio). Vuelve el archivo. |
+| Tools · Transcribir | Mande el audio, la nota de voz o el video (hasta 20 MB por Telegram). Vuelve la transcripción. |
+| Tools · Imágenes | Mande la imagen y escriba: redes (1080 de ancho), comprimir, png, jpg o webp. |
+| Consultas rápidas | Para preguntarle al asistente: aquí toda frase se lee sin «/» («¿qué hay hoy en la agenda?», «documentos por firmar») y sirve cualquier orden. |
+
+### El asistente en cada tema: consultar y gestionar (2026-11-10)
+
+El asistente responde igual en el chat de Qillqa y en el grupo de Telegram: las mismas órdenes, los mismos permisos y la
+misma confirmación. Cada orden sirve en ciertos temas. Dentro de un tema, `/ayuda` empieza por «En este tema puede…»,
+`/menu` pone esas órdenes en botones y `/comandos` lista todas, por módulo, marcando las que cambian algo.
+
+#### Cómo se le pide algo al asistente
+
+- **Con una orden**: `/recibido 128`, `/hoy`, `/nueva_tarea Llamar al gremio @rosa mañana`.
+- **Con palabras, sin «/»**: en «Consultas rápidas» se lee toda frase («¿qué hay hoy en la agenda?»). En los demás temas,
+  solo la que empieza con «bot,» o «qillqa,», la que nombra al bot con su @ o, en Telegram, la que contesta a un mensaje
+  del bot. Lo demás es conversación y el asistente no lo toca.
+- Entiende solo las frases que cada orden tiene declaradas (no usa inteligencia artificial). Si una frase puede ser dos
+  cosas, ofrece las dos en botones; si no la entiende, muestra las órdenes del tema.
+- **La respuesta queda donde se pidió.** En Telegram, en el mismo tema, sin pasar al chat de Qillqa. En Qillqa, la orden
+  y la respuesta (firmada «Asistente») quedan en el tema, sin copia a Telegram. Lo que un cambio produce (el aviso de una
+  tarea nueva, por ejemplo) sí llega a los dos lados, como cualquier cambio hecho en la web.
+
+#### Gestionar: nada cambia sin «Confirmar»
+
+- Consultar es directo. Una orden que cambia algo primero muestra **qué va a hacer**, con «Confirmar» y «Cancelar»;
+  hasta ese toque no se escribe nada.
+- **Confirma quien la pidió** o un administrador; nadie más. Vence a los **10 minutos**: después hay que pedirla de
+  nuevo. Corre una sola vez (un segundo toque dice «Esa operación ya se aplicó.»).
+- `/cancelar` cancela todo lo que usted tiene pendiente de confirmar.
+- **Quién puede gestionar**: una cuenta de Qillqa del equipo, activa y que no sea de invitado. En Telegram, además, su
+  usuario debe estar vinculado a esa cuenta en `TELEGRAM_CUENTAS` (lo hace el administrador); sin eso, solo consulta.
+  Las órdenes de administración (`/aviso`, `/operaciones`, `/admin_…`) piden ser administrador y solo a él se le muestran
+  en la ayuda.
+- Cada cambio pedido desde el chat queda anotado con quién, dónde, qué, cuándo y cómo terminó (hecho, cancelado,
+  vencido, rechazado o fallido). El administrador lo ve con `/operaciones`.
+
+#### Si falta un dato: el formulario
+
+Una orden que cambia algo, escrita sola (`/nueva_tarea`), contesta qué datos lleva y termina con «↩️ Responda a este
+mensaje con los datos…». Se responde a ese mensaje (en Telegram, citándolo; en Qillqa, con «Responder») dentro de 10
+minutos, y el asistente prepara la confirmación. «cancelar» o «no» lo cierra sin preparar nada. Si la orden se escribió
+dentro de un hilo de Qillqa, ahí no se puede citar: escriba la orden con sus datos.
+
+#### Lo que nunca se hace desde el chat
+
+Firmar, numerar o aprobar una revisión que numera, el envío oficial, eliminar (un documento o un recibido), aprobar la
+parte de un proyecto, generar el informe de la Semana y publicar contenido oficial. Se hacen en Qillqa: el asistente lo
+dice y da el enlace (`/doc_solicitar_firma 245`, `/doc_aprobar_revision 245`, `/doc_enviar 245`, `/doc_eliminar 245`,
+`/aprobar_parte`, `/sr_informe`).
+
+#### En cualquier tema
+
+- **Consultar**: `/resumen` (el día del despacho), `/buscar presupuesto` (en todo Qillqa), `/perfil`, `/permisos`,
+  `/estado`, `/menu`, `/abrir recibido 128`, `/contacto …`, `/feriados`, `/habiles 15`, `/obra …`, `/rendiciones`.
+- **Ayuda**: `/ayuda`, `/ayuda <módulo>`, `/comandos`, `/tutorial <tema>` (la sección de este manual que lo explica).
+
+#### Órdenes de Equipo
+
+Temas General, Coordinación del equipo, Directorio y contactos, Qillqa · Novedades.
+
+- **Consultar**: `/equipo`, `/resumen_equipo` (lo abierto de cada persona), `/avisos`, `/novedades`, `/version`,
+  `/tutorial mesa de partes`; en Directorio, `/contacto`, `/entidad MEF`, `/persona 12`, `/responsable`, `/contactos`.
+- **Gestionar** (administrador): `/aviso Mañana no hay atención presencial.` publica el aviso a todos en las pantallas y
+  en General.
+
+#### Órdenes de Mesa de Partes
+
+Temas Recibidos y Atendidos. En un tema de recibidos, las listas traen los de ese tema.
+
+- **Consultar**: `/pendientes`, `/vencimientos`, `/vencidos`, `/recibidos entidad=Municipalidad`, `/misrecibidos`,
+  `/sinresponsable`, `/recientes`, `/recibido 128`, `/std 2026-0123456`, `/casos`, `/acciones mías`, `/cui 2345678`;
+  `/pdf 128` manda el documento y `/recibidos_csv` el listado para Excel.
+- **Gestionar** (con confirmación): `/asignar_recibido 128 Rosa`, `/clasificar 128 conocimiento`,
+  `/plazo_recibido 128 15/11/2026`, `/materia 128 obra pública`, `/nota_recibido 128 Se llamó a la entidad`,
+  `/archivar_recibido 128 Duplicado` (no borra; `/reabrir_recibido 128` lo devuelve), `/accion_caso 12 Reiterar el pedido
+  plazo=20/11/2026`.
+- Registrar lo que llegó se hace mandando el archivo al grupo o en Qillqa (`/registrar_recibido` lo explica).
+
+#### Órdenes de Documentos
+
+Temas En revisión, Por firmar y enviar, Enviados, En seguimiento y Respuestas.
+
+- **Consultar**: `/documentos` (el tablero), `/enrevision`, `/porfirmar`, `/porenviar`, `/enviados`, `/enseguimiento`,
+  `/seguimiento_vencido`, `/respuestas`, `/misdocumentos`, `/documentos_de <entidad>`, `/documento 245`,
+  `/documento_historial 245`, `/expediente …`; `/pdf_documento 245`, `/documento_anexos 245` y `/documentos_csv` mandan
+  archivos.
+- **Gestionar** (con confirmación): `/actuacion 245 llamada: confirmaron la recepción`, `/observar 245 falta el anexo`,
+  `/a_revision 245 @usuario`, `/reasignar 245 @usuario: revise el anexo`.
+
+#### Órdenes de Agenda y tareas
+
+Temas Programación del día, Agenda, Solicitudes de reunión, Reuniones y acuerdos, Tareas del equipo y Plazos por vencer.
+
+- **Consultar**: `/hoy`, `/manana`, `/dia 12/11`, `/semana`, `/programacion`, `/reuniones`, `/porconfirmar`,
+  `/evento 57`; `/mistareas`, `/tareas @rosa`, `/tarea 312`, `/vencidas`, `/enespera`, `/plazos 7`.
+- **Gestionar** (con confirmación): `/nueva_tarea Llamar al gremio @rosa mañana`, `/completar 312`,
+  `/avance 312 Se llamó a la municipalidad`, `/asignar 312 @rosa`, `/plazo_tarea 312 viernes`;
+  `/solicitar_reunion lunes 10:00 Reunión con la junta vecinal`, `/confirmar_reunion 57`, `/rechazar_reunion 57`,
+  `/reprogramar 57 jueves 15:00`, `/cancelar_actividad 57`. Una serie se cambia en la Agenda de Qillqa.
+
+#### Órdenes de Legislativo
+
+Temas Pleno, Comisiones, Proyectos de ley, Análisis de proposiciones, Bancada y Grupo parlamentario.
+
+- **Consultar**: `/pleno`, `/comisiones salud`, `/sesiones`; `/proyectos`, `/proyecto PL-2026-001`,
+  `/proyectos_pendientes`, `/proyectos_tema …`, `/partes PL-2026-001`; del Congreso, `/pls agua potable`,
+  `/pl 1234/2025-CR`, `/antecedentes Ley 27444`, `/parecidos …`.
+- **Gestionar** (con confirmación): `/observar_parte PL-2026-001 2 Falta citar la norma que se modifica`.
+
+#### Órdenes de Yachay
+
+Temas Alertas normativas, Normas del día, Proyectos en el Congreso y Cuadernos de investigación.
+
+- **Consultar**: `/norma Ley 27444`, `/acervo agua potable rural`, `/elperuano`, `/normas 10/11`, `/normas_entidad …`,
+  `/normas_tema …`, `/alertas`, `/alerta_normativa 12`, `/seguidas`, `/cuadernos`, `/cuaderno 4`, `/cuaderno_nota …`,
+  `/cuaderno_buscar …`.
+- **Gestionar** (con confirmación): `/seguir Ley 27444`, `/dejar_de_seguir Ley 27444`,
+  `/cerrar_alerta 12 no aplica Se revisó el oficio`, `/nota 4 …` (en borrador), `/cuaderno_agregar 4 Ley 27444`,
+  `/cuaderno_crear Agua potable rural`.
+
+#### Órdenes de Presupuesto y datos
+
+Temas Análisis presupuestal, Inversión pública y CUI, y Observatorio. Solo consultan.
+
+- **Observatorio**: `/observatorio Cusco`, `/indicadores pobreza`, `/indicador anemia cusco`, `/serie …`,
+  `/comparar …`, `/grafico anemia cusco` (llega como imagen).
+- **Inversión y presupuesto**: `/cui 2345678`, `/cui_buscar …`, `/cui_documentos …`, `/cui_distrito …`,
+  `/cui_provincia …`, `/cui_entidad …`, `/inversiones Santa Rosa`, `/presupuesto <entidad>`, `/presupuesto_pendientes`,
+  `/presupuesto_pedidos`.
+
+#### Órdenes de Representación
+
+Temas Semana de representación, Atención ciudadana y Denuncias.
+
+- **Consultar**: `/semanasr`, `/sr_actividades <distrito>`, `/sr_actividad …`, `/pedidos SR-02`, `/sr_oficios`,
+  `/actas_sr`, `/atenciones pendientes`, `/solicitud …`, `/denuncias pendientes`, `/denuncia …`.
+- **Gestionar** (con confirmación): `/derivar_pedido SR-02 P-003` crea el oficio del pedido en borrador, sin número.
+
+#### Órdenes de Prensa y medios
+
+Temas de Noticias, Prensa y Fotos y videos.
+
+- **Consultar**: `/piezas en trabajo`, `/pieza 7`, `/noticias`, `/notas`, `/entrevistas`; de la Mediateca, `/fotos …`,
+  `/fotos_oficiales`, `/videos`, `/albumes`, `/medio …`.
+- **Gestionar** (con confirmación): `/pieza_estado 7 en trabajo` (registrada, en trabajo, publicada o archivada;
+  solo anota el estado, no publica nada).
+
+#### Órdenes de Tools y Consultas
+
+- En un tema de Tools se manda el archivo o el enlace y, con él o después, la palabra o la orden: `/pdf_comprimir a 2 MB`,
+  `/pdf_unir`, `/pdf_separar`, `/pdf_extraer 3-7`, `/pdf_ocr`, `/pdf_word`, `/pdf_imagenes`, `/pdf_info`, `/a_pdf`;
+  `/imagen recortar 4:5`, `/imagen_redes`, `/imagen_convertir webp`; `/descargar <enlace>`, `/descargar_audio`;
+  `/transcribir`, `/subtitulos`, `/traducir_audio`. Cada orden obra sobre su último archivo del tema.
+- `/trabajos` muestra lo que usted pidió y cómo terminó; `/resultado …` vuelve a mandar los archivos.
+- En «Consultas rápidas» sirve cualquier orden y cualquier frase.
 
 ### La vista: celular, tableta o escritorio
 

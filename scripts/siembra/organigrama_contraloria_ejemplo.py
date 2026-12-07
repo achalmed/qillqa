@@ -3,7 +3,10 @@ Fundamento: PDF "ORGANIGRAMA CGR" de la página institucional de la Contraloría
 gob.pe (Anexo del ROF). Transcrito íntegro. Sin simplificar.
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — Contraloría General de la República: Organigrama oficial (ROF)"
 URL_FUENTE = 'https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NTAzNjQwLCJwdXIiOiJibG9iX2lkIn19--431c73f119e4c289f02765c7ee62ec9abe73d19c/ORGANIGRAMA%20CGR.pdf'
 FECHA = "2026-08-24"
@@ -111,7 +114,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     cgr = next(i for i in todas if i["nombre"] == "Contraloría" or i["siglas"] == "CGR")
     print(f"CGR: id={cgr['id']}")

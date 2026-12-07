@@ -40,7 +40,7 @@ export default function BotonAyuda({ titulo, children, etiqueta }: { titulo: str
           anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
           slotProps={{ paper: { sx: { p: 2, maxWidth: 400 } } }}
         >
-          <Typography sx={{ fontWeight: 700, fontSize: 14.5, mb: 1 }}>{titulo}</Typography>
+          <Typography sx={{ fontWeight: 700, fontSize: 14, mb: 1 }}>{titulo}</Typography>
           {cuerpo}
         </Popover>
       )}

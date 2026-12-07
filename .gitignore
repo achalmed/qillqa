@@ -6,6 +6,8 @@ logs/
 
 # Datos de trabajo (compilaciones, PDFs) -- viven fuera de git
 datos/
+# El catálogo público de ubigeos (2026-10-27) sí se versiona: no es dato del despacho.
+!backend/app/datos/
 
 # Python
 __pycache__/
@@ -13,8 +15,10 @@ __pycache__/
 .venv/
 
 # Node
-node_modules/
+node_modules
 dist/
+# Caché incremental de tsc: frontend/tsconfig.json la manda a node_modules/.cache; un tsc corrido aparte la deja suelta
+*.tsbuildinfo
 
 # Editores
 .vscode/

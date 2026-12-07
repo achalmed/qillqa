@@ -4,7 +4,8 @@
 for _v in "$(dirname "${BASH_SOURCE[0]}")/.verde" "$(dirname "${BASH_SOURCE[0]}")/../.verde"; do
   [[ -f "$_v" ]] && { echo "Entorno verde: este script opera producción; use scripts/verde.sh." >&2; exit 1; }
 done
-# respaldar.sh — openproject_despacho: respaldo consistente de los volúmenes (base de datos + adjuntos) en operaciones/respaldos, con rotación.
+# respaldar.sh — openproject_despacho: respaldo consistente de los volúmenes (base de datos + adjuntos) en el disco externo
+# ($RESPALDOS_DIR/cliente/openproject), con rotación. Sin el disco montado se detiene con 1 antes de parar nada (2026-11-21).
 #
 # Detiene brevemente el contenedor (para que la base de datos quede coherente), archiva los dos
 # volúmenes en un solo .tar.gz y lo vuelve a arrancar. Conserva los OPENPROJECT_RESPALDOS_CONSERVAR
@@ -16,6 +17,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"
 SILENCIOSO=0; [[ "${1:-}" == "--silencioso" ]] && SILENCIOSO=1
 
+op_respaldo_externo || exit 1
 mkdir -p "$OP_RESPALDOS"
 TS=$(date +%Y-%m-%d_%H%M)
 ARCHIVO="$OP_RESPALDOS/openproject_${TS}.tar.gz"
@@ -43,7 +45,4 @@ fi
 
 echo "✅ Respaldo creado: $(du -h "$ARCHIVO" | cut -f1) $ARCHIVO"
 echo "   conservados: $(ls -1 "$OP_RESPALDOS"/openproject_*.tar.gz | wc -l) (máx. $OP_CONSERVAR) · podados: $podados"
-if [[ $SILENCIOSO -eq 0 ]]; then
-  echo ""
-  echo "💡 Copie los respaldos a un disco externo: en el mismo disco no protegen ante robo o falla."
-fi
+# Ya está en el disco externo (op_respaldo_externo): no hay copia que sugerir.

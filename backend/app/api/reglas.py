@@ -84,6 +84,43 @@ class ReglaCambio(BaseModel):
     activa: bool | None = None
 
 
+def _alcance_de_muestras(temas: str, todos: bool) -> list[str] | None:
+    """Las claves pedidas, o None si se pidieron TODOS de forma expresa; 422 con el mensaje si no se dijo a qué temas."""
+    from app.servicios import muestras_chat
+
+    try:
+        return muestras_chat.alcance(temas, todos)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/muestras")
+async def enviar_muestras(temas: str = Query("", description="claves de los temas, separadas por coma"),
+                          todos: bool = Query(False, description="todos los temas; hay que pedirlo de forma expresa"),
+                          simular: bool = Query(False, description="devuelve lo que enviaría, sin enviar nada"),
+                          _: Usuario = Depends(solo_administrador), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Un aviso de MUESTRA en cada tema pedido del chat y de su grupo de Telegram, con datos reales
+    (servicios/muestras_chat.py); salen en segundo plano, uno cada pocos segundos. Solo el administrador y solo a pedido
+    expreso (2026-11-10): sin `temas` ni `todos=true`, 422; ya no hay «todos» por omisión. Con `simular=true` no sale
+    nada: devuelve a qué tema iría cada muestra y su texto."""
+    from app.servicios import muestras_chat
+
+    return await muestras_chat.enviar(sesion, _alcance_de_muestras(temas, todos), simular=simular)
+
+
+# Antes de las rutas con /{rid}: si no, «muestras» se lee como el número de una regla (422; prueba en vivo del 2026-11-09).
+@router.delete("/muestras")
+async def retirar_muestras(temas: str = Query("", description="claves de los temas, separadas por coma"),
+                           todos: bool = Query(False, description="todos los temas; hay que pedirlo de forma expresa"),
+                           simular: bool = Query(False, description="devuelve el alcance, sin retirar nada"),
+                           _: Usuario = Depends(solo_administrador)) -> dict:
+    """Retira las muestras de los temas pedidos, aquí y en Telegram → {retiradas, temas, simulado}. Sin `temas` ni
+    `todos=true`, 422 (2026-11-10). Con `simular=true` no retira nada y devuelve el alcance."""
+    from app.servicios import muestras_chat
+
+    return await muestras_chat.retirar(_alcance_de_muestras(temas, todos), simular=simular)
+
+
 @router.patch("/{rid}")
 async def cambiar(rid: int, datos: ReglaCambio, _: Usuario = Depends(solo_administrador), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     r = await sesion.get(ReglaEvento, rid)

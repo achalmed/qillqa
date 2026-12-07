@@ -8,7 +8,7 @@ titulo: "Restaurar un respaldo de OpenProject (openproject_<fecha>.tar.gz) en lo
 Qué hace `./respaldar.sh` (y por tanto qué hay dentro de un respaldo): detiene el contenedor
 (`compose stop`), archiva los dos volúmenes con nombre fijo, `openproject_pgdata` (base de datos
 PostgreSQL) y `openproject_assets` (adjuntos), en un solo
-`<operaciones>/respaldos/openproject_<fecha>.tar.gz` con las carpetas `pgdata/` y `assets/` en su
+`$RESPALDOS_DIR/cliente/openproject/openproject_<fecha>.tar.gz` (el SSD externo; sin él montado no respalda, nunca en la laptop) con las carpetas `pgdata/` y `assets/` en su
 raíz, reinicia el contenedor (`compose start`) y conserva los `OPENPROJECT_RESPALDOS_CONSERVAR` (14)
 más recientes. `./actualizar.sh` llama a `./respaldar.sh --silencioso` antes de descargar la imagen
 nueva, así que siempre hay un respaldo inmediatamente anterior a una actualización.
@@ -19,8 +19,8 @@ simula.
 
 ## Antes
 
-1. Elija el archivo: `ls -1t "$DESPACHO_DIR/operaciones/openproject/respaldos"/openproject_*.tar.gz` (el más
-   reciente primero; la carpeta de operaciones del despacho, `DESPACHO_DIR` de `core/env.sh`).
+1. Con el SSD montado, elija el archivo: `ls -1t "$RESPALDOS_DIR/cliente/openproject"/openproject_*.tar.gz` (el más
+   reciente primero; `RESPALDOS_DIR` de `core/env.sh`).
 2. Si la instancia actual todavía sirve, haga un respaldo de ella antes (`./respaldar.sh`): la
    restauración borra los volúmenes vigentes.
 3. La imagen debe ser de la misma serie con la que se hizo el respaldo (`openproject/openproject:17`
@@ -39,7 +39,7 @@ docker volume create openproject_assets
 docker run --rm \
   -v openproject_pgdata:/data/pgdata \
   -v openproject_assets:/data/assets \
-  -v "$DESPACHO_DIR/operaciones/openproject/respaldos":/backup \
+  -v "$RESPALDOS_DIR/cliente/openproject":/backup \
   alpine sh -c "tar xzf /backup/openproject_FECHA.tar.gz -C /data"
 ./iniciar.sh
 ```

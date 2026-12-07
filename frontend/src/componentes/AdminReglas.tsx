@@ -3,6 +3,9 @@
  * (se registró un recibido, se numeró un documento, se agendó algo…): avisar a alguien, crear una
  * tarea o publicar en un canal del chat. Lo automático se muestra y se puede apagar: cada regla
  * tiene su interruptor; el administrador crea, cambia y borra. API: `/api/reglas`.
+ *
+ * Sin duplicidad (2026-11-14): las reglas que publican en el chat o mandan a Telegram se gestionan en Bot de Telegram ›
+ * Avisos, agrupadas y con búsqueda; aquí queda una línea que lleva allá. Una regla nueva de ese tipo se crea aquí igual.
  */
 import { useCallback, useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
@@ -35,8 +38,8 @@ type Borrador = Omit<Regla, 'id' | 'de_fabrica' | 'que'> & { condicion_texto: st
 const ETIQUETA_ACCION: Record<string, string> = { notificar: 'Avisar en la campana', tarea: 'Crear una tarea', publicar: 'Publicar en un canal del chat', telegram: 'Mandar al grupo de Telegram (si hay puente)' }
 const ETIQUETA_DESTINO: Record<string, string> = { responsable: 'al responsable', autor: 'a quien lo hizo', equipo: 'a todo el equipo', administradores: 'a quien administra' }
 const destinoTexto = (d: string) => ETIQUETA_DESTINO[d] ?? (d.startsWith('rol:') ? `al rol ${d.slice(4)}` : d.startsWith('canal:') ? `en el canal ${d.slice(6)}` : d)
-const condicionTexto = (c: Record<string, unknown>) => Object.entries(c).map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(' | ') : String(v)}`).join(' y ')
-const condicionDe = (texto: string): Record<string, string | string[]> => {
+export const condicionTexto = (c: Record<string, unknown>) => Object.entries(c).map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(' | ') : String(v)}`).join(' y ')
+export const condicionDe = (texto: string): Record<string, string | string[]> => {
   const salida: Record<string, string | string[]> = {}
   for (const parte of texto.split(/\s*(?:,|;|\by\b)\s*/)) {
     const m = parte.match(/^\s*([a-z_]+)\s*=\s*(.+?)\s*$/)
@@ -45,7 +48,9 @@ const condicionDe = (texto: string): Record<string, string | string[]> => {
   return salida
 }
 
-export default function AdminReglas() {
+const AL_CHAT = new Set(['publicar', 'telegram'])
+
+export default function AdminReglas({ alIrAvisosBot }: { alIrAvisosBot?: () => void } = {}) {
   const [reglas, setReglas] = useState<Regla[]>([])
   const [voc, setVoc] = useState<Vocab | null>(null)
   const [error, setError] = useState('')
@@ -92,15 +97,20 @@ export default function AdminReglas() {
       icono={<BoltOutlinedIcon />}
       titulo="Lo que el sistema hace solo"
       accion={<Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={nueva} disabled={!voc}>Nueva regla</Button>}
-      texto="Cuando ocurre algo (un recibido nuevo, un documento numerado, un evento agendado), la regla avisa, crea una tarea o publica en el chat. Cada una se puede apagar."
+      texto="Cuando ocurre algo, la regla avisa, crea una tarea o publica en el chat; se puede apagar."
     >
       {error && <Alert severity="error" onClose={() => setError('')} sx={{ mb: 1 }}>{error}</Alert>}
+      {alIrAvisosBot && reglas.some((r) => AL_CHAT.has(r.accion)) && (
+        <Button size="small" onClick={alIrAvisosBot} sx={{ mb: 1, textTransform: 'none' }}>
+          {reglas.filter((r) => AL_CHAT.has(r.accion) && r.activa).length} de {reglas.filter((r) => AL_CHAT.has(r.accion)).length} avisos al chat y a Telegram encendidos: se gestionan en Bot de Telegram
+        </Button>
+      )}
       {reglas.length === 0 && <Typography variant="caption" color="text.secondary">Sin reglas.</Typography>}
-      {reglas.map((r) => (
+      {reglas.filter((r) => !alIrAvisosBot || !AL_CHAT.has(r.accion)).map((r) => (
         <Box key={r.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.75, borderBottom: '1px solid', borderColor: 'divider', opacity: r.activa ? 1 : 0.55 }}>
           <Switch size="small" checked={r.activa} onChange={() => void alternar(r)} inputProps={{ 'aria-label': `Activar ${r.nombre}` }} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography component="div" variant="body2" sx={{ fontWeight: 600 }}>{r.nombre || r.que}{r.de_fabrica && <Chip size="small" label="de fábrica" sx={{ ml: 0.75, height: 18, fontSize: 10.5, bgcolor: PALETA.superficieTenue }} />}</Typography>
+            <Typography component="div" variant="body2" sx={{ fontWeight: 600 }}>{r.nombre || r.que}{r.de_fabrica && <Chip size="small" label="de fábrica" sx={{ ml: 0.75, height: 18, fontSize: 11, bgcolor: PALETA.superficieTenue }} />}</Typography>
             <Typography variant="caption" color="text.secondary">
               Cuando {r.que.toLowerCase()}{Object.keys(r.condicion).length ? ` y ${condicionTexto(r.condicion)}` : ''} → {ETIQUETA_ACCION[r.accion] ?? r.accion} {destinoTexto(r.destino)}{r.texto ? `: «${r.texto}»` : ''}
             </Typography>

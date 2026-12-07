@@ -18,7 +18,9 @@ done
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
-ENV="$RAIZ/.env"
+# shellcheck disable=SC1091
+source "$RAIZ/entorno.sh"; qillqa_entorno   # el .env del despliegue, donde esté (ADR-15: la carpeta de operaciones)
+ENV="${QILLQA_ENV:?sin QILLQA_ENV (entorno.sh)}"
 CONTENEDOR="${OPENPROJECT_CONTENEDOR:-openproject}"
 LOGIN="${1:-}"
 REINICIAR=1

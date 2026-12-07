@@ -12,6 +12,7 @@ import type { SxProps, Theme } from '@mui/material/styles'
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
 import { useFotoDe } from '../perfil/fotos'
 import { colorDe, inicial } from './contactos'
+import { pasoMasCercano } from '../../diseno'
 
 const urls = new Map<string, Promise<string | null>>()
 
@@ -81,7 +82,7 @@ export default function AvatarContacto({
       src={src}
       alt={src ? nombre : undefined}
       sx={[
-        { width: tamano, height: tamano, fontSize: tamano * 0.42, fontWeight: 600, bgcolor: sinNombre ? PALETA.apagado : color, color: '#fff', flexShrink: 0 },
+        { width: tamano, height: tamano, fontSize: pasoMasCercano(tamano * 0.42), fontWeight: 600, bgcolor: sinNombre ? PALETA.apagado : color, color: '#fff', flexShrink: 0 },
         ...(Array.isArray(sx) ? sx : sx ? [sx] : []),
       ]}
     >

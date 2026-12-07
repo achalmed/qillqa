@@ -4,9 +4,12 @@
  * programas usados, el autor»; y desde ese día el sistema se llama como el demo, Qillqa.
  *
  * Los datos del proyecto viven aquí y no en el servidor: la ventana se abre aun sin conexión. Lo de
- * la construcción (versión, commit, bibliotecas) lo fija vite.config.ts; lo del servidor llega de
+ * la construcción (versión, commit, bibliotecas) lo fija vite.config.ts en el index.html; lo del servidor llega de
  * `GET /api/sistema/acerca` (backend/app/servicios/acerca.py). La ventana: componentes/AcercaDe.tsx.
  */
+
+/** Sin index.html de un build (pruebas, servidor de desarrollo sin el plugin). */
+const SIN_DATOS: ConstruccionQillqa = { version: 'desarrollo', commit: null, fechaCommit: null, construida: '', bibliotecas: [] }
 
 export const QILLQA = {
   nombre: 'Qillqa',
@@ -18,7 +21,10 @@ export const QILLQA = {
   sitio: 'https://achalmed.github.io/qillqa/',
   /** El día que empezó a funcionar: la versión 0.1.0 y el primer commit (CHANGELOG.md). */
   desde: '2026-08-06',
-  construccion: __QILLQA__,
+  /** La construcción de esta web, del index.html (vite.config.ts: fuera del JS para no renombrar todo en cada build). */
+  get construccion(): ConstruccionQillqa {
+    return (globalThis as { __QILLQA_CONSTRUCCION__?: ConstruccionQillqa }).__QILLQA_CONSTRUCCION__ ?? SIN_DATOS
+  },
 } as const
 
 /** Lo que responde el servidor (`servicios/acerca.py::ficha`). */

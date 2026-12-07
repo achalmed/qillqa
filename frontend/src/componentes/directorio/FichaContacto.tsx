@@ -4,6 +4,9 @@
  * —Llamar, WhatsApp, Correo y Mensaje (si tiene cuenta en el chat)— y una fila por dato con
  * «Copiar». La estrella marca el favorito de quien mira; «Editar» abre el formulario.
  *
+ * Debajo, sus VISITAS a la entidad y «Registrar visita» (2026-10-22, registro de visitas) y sus DOCUMENTOS: lo que se le
+ * envió, como destinatario o con copia, y lo recibido de él (2026-11-14, DocumentosDeFicha.tsx).
+ *
  * Quien tiene cuenta en Qillqa: su nombre, cargo, correo y celular se cambian en Mi perfil o en
  * Administración (docs/arquitectura.md §27); la ficha lo dice y el resto se edita aquí.
  */
@@ -29,6 +32,8 @@ import MailOutlineIcon from '@mui/icons-material/MailOutline'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import StarIcon from '@mui/icons-material/Star'
 import StarBorderIcon from '@mui/icons-material/StarBorder'
+import BookmarkIcon from '@mui/icons-material/Bookmark'
+import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
 import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import { api, descargarArchivo } from '../../api'
 import { PALETA } from '../../paleta'
@@ -37,6 +42,9 @@ import { idDelToken } from '@qillqa/rimay/publico'
 import { FilaDato } from '../perfil/TarjetaContacto'
 import { BotonCrearTarea } from '@qillqa/minka/publico'
 import AvatarContacto from './AvatarContacto'
+import { ListaVisitas, PastillaEtiqueta } from './Visitas'
+import DocumentosDeFicha from './DocumentosDeFicha'
+import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined'
 import { enlaceLlamada, enlaceWhatsapp, telefonoLegible } from './contactos'
 import { moduloActivo } from '../../modulos'
 
@@ -49,11 +57,11 @@ function Accion({ texto, icono, href, alPulsar }: { texto: string; icono: React.
       {...destino}
       sx={{
         flex: '1 1 0', minWidth: 0, maxWidth: 120, flexDirection: 'column', gap: 0.4, py: 1.1, px: 0.5, borderRadius: 3, borderColor: 'divider',
-        fontSize: 12.5, lineHeight: 1.2, textTransform: 'none', bgcolor: 'background.paper', '& svg': { fontSize: 24 },
+        fontSize: 13, lineHeight: 1.2, textTransform: 'none', bgcolor: 'background.paper', '& svg': { fontSize: 24 },
       }}
     >
       {icono}
-      {texto}
+      <Box component="span" sx={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{texto}</Box>
     </Button>
   )
 }
@@ -63,18 +71,22 @@ export default function FichaContacto({
   inst,
   esAdmin,
   alEditar,
-  alFavorito,
+  alFavorito, alDestacar,
   alVerInstitucion,
   alDesactivar,
   alEtiqueta,
   alCerrar,
   alAvisar,
+  alVisita,
+  versionVisitas = 0,
 }: {
   p: Persona
   inst?: Institucion
   esAdmin: boolean
   alEditar: () => void
   alFavorito: (favorito: boolean) => void
+  /** El destacado (2026-10-27): resalta dentro de su grupo sin subir a Favoritos. */
+  alDestacar: (destacado: boolean) => void
   alVerInstitucion: (id: number) => void
   alDesactivar: () => void
   /** Tocar una etiqueta filtra la lista por ella. */
@@ -82,6 +94,10 @@ export default function FichaContacto({
   /** En el celular, la flecha de volver; en escritorio, sin ella (la ficha va al lado). */
   alCerrar?: () => void
   alAvisar: (tipo: 'success' | 'error', texto: string) => void
+  /** «Registrar visita» (2026-10-22): abre la ventanita de la visita. */
+  alVisita?: () => void
+  /** Cambia tras registrar una visita: la lista de visitas se vuelve a leer. */
+  versionVisitas?: number
 }) {
   const navegar = useNavigate()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
@@ -118,16 +134,24 @@ export default function FichaContacto({
 
   const filas: { etiqueta: string; valor: string; copia?: string }[] = [
     celular && { etiqueta: 'Celular', valor: telefonoLegible(celular), copia: celular },
+    p.celular2 && { etiqueta: 'Otro celular', valor: telefonoLegible(p.celular2), copia: p.celular2 },
     p.telefono && { etiqueta: 'Teléfono', valor: telefonoLegible(p.telefono) + (p.anexo ? ` · anexo ${p.anexo}` : ''), copia: p.telefono },
     !p.telefono && p.anexo && { etiqueta: 'Anexo', valor: p.anexo },
     p.email && { etiqueta: 'Correo', valor: p.email },
     p.email_alterno && { etiqueta: 'Correo alterno', valor: p.email_alterno },
+    p.organizacion && { etiqueta: 'Organización', valor: p.organizacion },
+    p.organizacion_siglas && { etiqueta: 'Siglas de la organización', valor: p.organizacion_siglas },
+    p.organizacion_cargo && { etiqueta: 'Cargo en la organización', valor: p.organizacion_cargo },
+    p.formacion && { etiqueta: 'Carrera o formación', valor: p.formacion },
+    p.lugar && { etiqueta: 'Lugar', valor: p.lugar },
     p.area && { etiqueta: 'Área', valor: p.area },
     p.oficina && { etiqueta: 'Oficina o sede', valor: p.oficina },
   ].filter(Boolean) as { etiqueta: string; valor: string; copia?: string }[]
 
   return (
-    <Box sx={{ px: { xs: 2, sm: 2.5 }, pb: 3, pt: 1, maxWidth: 680, mx: 'auto' }}>
+    // `width: 100%` y `minWidth: 0` (2026-11-13): el panel del celular pone a sus hijos en fila, y la fila de acciones no bajaba
+    // de 461 px; la ficha medía 477 en una pantalla de 375 y se salía por la derecha (Edison: «no se ajusta a la ventana»).
+    <Box sx={{ px: { xs: 2, sm: 2.5 }, pb: 3, pt: 1, maxWidth: 680, width: '100%', minWidth: 0, boxSizing: 'border-box', mx: 'auto' }}>
       {/* Barra de la ficha: volver (celular), favorito, editar y «⋮». */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mx: -1 }}>
         {alCerrar && (
@@ -137,6 +161,11 @@ export default function FichaContacto({
         <Tooltip title={p.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos'}>
           <IconButton onClick={() => alFavorito(!p.favorito)} aria-label={p.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos'} aria-pressed={Boolean(p.favorito)}>
             {p.favorito ? <StarIcon sx={{ color: PALETA.dorado }} /> : <StarBorderIcon />}
+          </IconButton>
+        </Tooltip>
+        <Tooltip title={p.destacado ? 'Quitar el destacado' : 'Destacar en su grupo'}>
+          <IconButton onClick={() => alDestacar(!p.destacado)} aria-label={p.destacado ? 'Quitar el destacado' : 'Destacar en su grupo'} aria-pressed={Boolean(p.destacado)}>
+            {p.destacado ? <BookmarkIcon sx={{ color: PALETA.guinda }} /> : <BookmarkBorderIcon />}
           </IconButton>
         </Tooltip>
         {!invitado && (
@@ -161,19 +190,26 @@ export default function FichaContacto({
 
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 0.25, mt: 0.5 }}>
         <AvatarContacto id={p.id} nombre={p.nombre} foto={p.foto} usuarioId={p.usuario_id} tamano={104} sx={{ mb: 1.25, fontSize: 44 }} />
-        <Typography component="h2" sx={{ fontSize: { xs: 22, sm: 24 }, fontWeight: 500, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
+        <Typography component="h2" sx={{ fontSize: { xs: 24, sm: 24 }, fontWeight: 400, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
           {p.nombre}
         </Typography>
-        {(p.cargo || p.tratamiento) && (
-          <Typography sx={{ fontSize: 14.5, color: 'text.secondary', lineHeight: 1.35 }}>
+        {/* Los dos cargos (2026-10-27): el de la organización con su sigla, y el de la institución sobre su enlace. */}
+        {p.organizacion_cargo && (
+          <Typography sx={{ fontSize: 14, color: 'text.secondary', lineHeight: 1.35 }}>
+            {p.organizacion_cargo}{(p.organizacion_siglas || p.organizacion) ? ` · ${p.organizacion_siglas || p.organizacion}` : ''}
+          </Typography>
+        )}
+        {(p.cargo || (!p.organizacion_cargo && p.tratamiento)) && (
+          <Typography sx={{ fontSize: 14, color: 'text.secondary', lineHeight: 1.35 }}>
             {p.cargo || tratamientoLegible(p.tratamiento)}
           </Typography>
         )}
         {inst && (
-          <Link component="button" onClick={() => alVerInstitucion(inst.id)} sx={{ fontSize: 14.5, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
-            {inst.nombre}{inst.siglas ? ` (${inst.siglas})` : ''}
+          <Link component="button" onClick={() => alVerInstitucion(inst.id)} sx={{ fontSize: 14, lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+            {inst.nombre}
           </Link>
         )}
+        {inst?.siglas && <Typography variant="caption" color="text.secondary" component="p">Siglas: {inst.siglas}</Typography>}
         {!p.activo && <Chip size="small" label="Inactivo: no se sugiere al redactar" sx={{ mt: 0.75 }} />}
       </Box>
 
@@ -194,10 +230,14 @@ export default function FichaContacto({
         <Box sx={{ mt: 2 }}>
           <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>Etiquetas</Typography>
           <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-            {p.etiquetas!.map((e) => <Chip key={e} label={e} size="small" variant="outlined" onClick={alEtiqueta ? () => alEtiqueta(e) : undefined} />)}
+            {p.etiquetas!.map((e) => <PastillaEtiqueta key={e} nombre={e} alPulsar={alEtiqueta ? () => alEtiqueta(e) : undefined} />)}
           </Box>
         </Box>
       )}
+
+      <ListaVisitas personaId={p.id} version={versionVisitas} alAvisar={alAvisar} />
+
+      {!invitado && <DocumentosDeFicha personaId={p.id} />}
 
       {p.notas && (
         <Box sx={{ mt: 2 }}>
@@ -214,6 +254,7 @@ export default function FichaContacto({
 
       {p.activo && !invitado && (
         <Box sx={{ mt: 2, display: 'flex', justifyContent: 'center' }}>
+          {alVisita && <Button variant="outlined" startIcon={<HowToRegOutlinedIcon />} onClick={alVisita} sx={{ mr: 1, textTransform: 'none' }}>Registrar visita</Button>}
           <BotonCrearTarea vinculo={`persona:${p.id}`} texto={p.nombre} />
         </Box>
       )}

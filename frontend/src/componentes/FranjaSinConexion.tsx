@@ -21,7 +21,6 @@ import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
-import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Tooltip from '@mui/material/Tooltip'
@@ -32,7 +31,7 @@ import { confirmarServidor, EVENTO_CACHE, leyendoDeCache, momentoDeLaCopia } fro
 import { textoFranja } from '../cachelecturas'
 import { alCambiarCola, descartarNoEnviado, noEnviados, pendientes, sincronizar, textoLegible, type NoEnviado } from '../sinconexion'
 import { esAdmin } from '../navegacion'
-import { PALETA } from '../paleta'
+import { usarPaleta } from '@qillqa/tiqsi'
 
 const SONDEO_MS = 20_000
 
@@ -67,6 +66,7 @@ export function IndicadorConexion() {
 
 /** Lo que el servidor rechazó al subir: su texto, para copiarlo, y «Descartar». */
 function DialogoNoEnviados({ abierto, alCerrar }: { abierto: boolean; alCerrar: () => void }) {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const [lista, setLista] = useState<NoEnviado[]>(noEnviados)
   useEffect(() => {
     if (!abierto) return
@@ -92,14 +92,12 @@ function DialogoNoEnviados({ abierto, alCerrar }: { abierto: boolean; alCerrar: 
           </Box>
         ))}
       </DialogContent>
-      <DialogActions>
-        <Button onClick={alCerrar}>Cerrar</Button>
-      </DialogActions>
     </Dialog>
   )
 }
 
 export default function FranjaSinConexion() {
+  const PALETA = usarPaleta()  // la de la página, o la oscura dentro de un Marco oscuro
   const estado = useConexion()
   const [aviso, setAviso] = useState('')
   const [hayNoEnviados, setHayNoEnviados] = useState(false)

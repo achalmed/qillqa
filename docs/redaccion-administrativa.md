@@ -88,6 +88,12 @@ corrección se revierte desde la web sin perder el número.
 - Uso correcto de punto y coma en enumeraciones largas dentro de un pedido.
 - Comillas: usar las tipográficas «…» o "…" de manera **uniforme** en todo
   el documento (no mezclar rectas y curvas).
+- **Sin rayas** (pedido de Edison, 2026-10-22): un inciso no va entre rayas
+  (`—` ni `–`), va entre comas (o entre paréntesis si es largo). `el despacho
+  —como se informó— atendió` → `el despacho, como se informó, atendió`. Un
+  rango de fechas o números se escribe con «a» o «al»: `del 12 al 16 de
+  octubre`. Vale también para lo que el sistema redacta o propone (el informe
+  de la Semana de representación, las plantillas y los prompts).
 
 ## 5. Concordancia gramatical
 
@@ -195,6 +201,7 @@ No se sustituyen por las fórmulas alternativas de los prompts
 
 ## 13. Historial
 
+- **2026-10-22**: sin rayas en la redacción; los incisos, entre comas (§4).
 - **2026-08-13** — Se adopta esta guía; reemplaza la política previa de
   «transcripción verbatim». Pedido de Edison. Primer documento procesado con
   ella: OF-0027 (MEF, FONCOR). Los oficios 0016–0026 se hicieron con la

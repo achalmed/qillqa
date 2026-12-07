@@ -166,7 +166,7 @@ export default function ReglasCopia({
       icono={<ContentCopyOutlinedIcon />}
       titulo="Copias sugeridas (c.c.)"
       accion={<Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setEditando({ ...VACIA })}>Nueva copia</Button>}
-      texto="Las copias que el sistema propone al redactar. Nunca se ponen solas: quien redacta las confirma antes de numerar."
+      texto="Copias que el sistema propone al redactar; quien redacta las confirma antes de numerar."
     >
       <Paper variant="outlined">
         {reglas.length === 0 && (
@@ -296,10 +296,8 @@ export default function ReglasCopia({
               <Typography variant="body2">Activa (se sugiere al redactar)</Typography>
             </Stack>
             {editando?.id !== 0 && !editando?.persona_id && (
-              <Alert severity="info">
-                Esta copia no está ligada al directorio. Para que el sistema avise
-                cuando cambie la autoridad, cree la persona en el Directorio y
-                vuelva a crear la regla desde ahí.
+              <Alert severity="info" title="Para que avise, cree la persona en el Directorio y vuelva a crear la regla desde ahí.">
+                Esta copia no está ligada al directorio: no avisará si cambia la autoridad.
               </Alert>
             )}
           </Stack>

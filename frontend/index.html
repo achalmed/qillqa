@@ -6,7 +6,7 @@
          por «sgdp-app» (se quita en la fase 7, cuando ya no quede una instalada). -->
     <meta name="qillqa-app" content="qillqa" />
     <meta name="sgdp-app" content="sgdp" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/iconos/icono-192.png" />
     <link rel="apple-touch-icon" href="/iconos/apple-touch-icon.png" />
@@ -22,7 +22,8 @@
           var viejas = []
           for (var i = 0; i < localStorage.length; i++) viejas.push(localStorage.key(i))
           viejas.forEach(function (k) {
-            if (!k || k.indexOf('sgdp') !== 0) return
+            // La sesión no: salir la borra, y al faltar se revivía la vieja y vencida en cada carga (2026-11-25).
+            if (!k || k.indexOf('sgdp') !== 0 || /^sgdp_(token|usuario|nombre|rol|clave_temporal|datos_pendientes|preferencias|pasos_ingreso|generador_prompts|espacio_personal)$/.test(k)) return
             var nueva = 'qillqa' + k.slice(4)
             if (localStorage.getItem(nueva) === null) localStorage.setItem(nueva, localStorage.getItem(k))
           })
@@ -60,6 +61,9 @@
       #qillqa-arranque .falla { display: none; max-width: 320px; }
       #qillqa-arranque.con-falla .falla { display: block; }
       #qillqa-arranque.con-falla .barra { display: none; }
+      /* Señal lenta (2026-11-13): sigue la barra y un texto que pide esperar; sin botones que reinicien la descarga. */
+      #qillqa-arranque.con-lento .falla { display: block; }
+      #qillqa-arranque.con-lento .falla button { display: none; }
       #qillqa-arranque button {
         margin-top: 14px; font: 600 15px system-ui, sans-serif; color: #fff; background: #1D1D1F;
         border: 0; border-radius: 8px; padding: 10px 22px;
@@ -122,9 +126,19 @@
           if (window.__qillqaMontada || !t || t.tagName !== 'SCRIPT') return
           if (!reintentarSolo()) mostrarFalla('No se pudo abrir el sistema. Revise la conexión y reintente.')
         }, true)
+        // Con señal lenta la primera apertura tras publicar baja la versión nueva entera (Edison, 2026-11-13, desde la
+        // calle: «solo me sale reintentar»). A los 15 s se pide esperar mientras la descarga sigue; recién a los 60 s
+        // salen «Reintentar» y «Reparar», porque reintentar antes empieza la descarga de cero. Sin red, de inmediato.
+        setTimeout(function () {
+          var c = caja()
+          if (!c || window.__qillqaMontada) return
+          if (!navigator.onLine) return mostrarFalla('Sin conexión. Reintente cuando vuelva la señal.')
+          document.getElementById('qillqa-arranque-texto').textContent = 'La señal está lenta: el sistema sigue abriendo, espere un momento.'
+          c.className = 'con-lento'
+        }, 15000)
         setTimeout(function () {
           mostrarFalla(navigator.onLine ? 'El sistema está tardando en abrir.' : 'Sin conexión. Reintente cuando vuelva la señal.')
-        }, 15000)
+        }, 60000)
         document.getElementById('qillqa-reintentar').onclick = function () { location.reload() }
         document.getElementById('qillqa-reparar').onclick = function () {
           var listo = function () { location.reload() }

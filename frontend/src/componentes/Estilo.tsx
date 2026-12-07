@@ -11,7 +11,7 @@
  */
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
-import { PALETA } from '../paleta'
+import { usarPaleta } from '@qillqa/tiqsi'
 
 export { Bloque, EstadoPieza, Titulo } from '@qillqa/tiqsi/estilo'
 
@@ -27,6 +27,9 @@ export function EstadoVacio({
   texto?: React.ReactNode
   accion?: React.ReactNode
 }) {
+  // La paleta de la zona donde se pinta (2026-11-13): dentro de un módulo siempre oscuro (la Mediateca) la caja tomaba la
+  // superficie clara de la página y el título, claro por el tema oscuro, quedaba a 1,04:1.
+  const PALETA = usarPaleta()
   return (
     <Box
       sx={{

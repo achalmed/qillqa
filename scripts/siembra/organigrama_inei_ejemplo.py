@@ -4,7 +4,10 @@ Norma: D.S. N.° 043-2001-PCM (21/04/2001), modificado por D.S. N.° 066-2003-PC
 Transcrito íntegro. (O.T. = Oficina Técnica, expandido.)
 """
 import json, os, urllib.request
-BASE = "http://127.0.0.1:8000"
+BASE = os.environ.get("QILLQA_BASE", "http://127.0.0.1:8000")
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import token_carga  # noqa: E402  (el token para cargas; sin él, QILLQA_CLAVE como antes)
 FUENTE = "gob.pe — INEI: Organigrama estructural oficial"
 URL_FUENTE = 'https://www.gob.pe/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NTA3NjUsInB1ciI6ImJsb2JfaWQifX0=--26d5c60fb8bfd35da209c55ecd867d257368510e/PLAN_4_2016_ORGANIGRAMA_INEI.PDF'
 FECHA = "2026-08-24"
@@ -43,7 +46,7 @@ def req(m, p, tok=None, b=None):
     return json.load(urllib.request.urlopen(r, timeout=120))
 
 def main():
-    tok = req("POST", "/api/auth/login", b={"usuario": os.environ.get("QILLQA_USUARIO", "admin"), "clave": os.environ["QILLQA_CLAVE"]})["token"]
+    tok = token_carga.token(BASE)
     todas = req("GET", "/api/directorio/instituciones?q=&limite=5000", tok)
     inei = next(i for i in todas if i["siglas"] == "INEI")
     print(f"INEI: id={inei['id']}")

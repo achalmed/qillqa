@@ -57,9 +57,11 @@ function rellenarConQillqa() {
       [/distrito/, 'distrito'],
       [/folio/, 'folios'],
       [/asunto|sumilla/, 'asunto'],
+      [/descripcion|detalle|contenido|resumen|mensaje|fundamento|peticion/, 'descripcion'],
+      [/referencia/, 'referencia'],
       [/clase de documento|tipo de tramite/, 'tipo'],
-      [/tipo de documento/, 'tipo_segun_opciones'],
-      [/\b(nro|numero|n)\b\.? ?[°º]? ?(de |del )?(documento|oficio|expediente)/, pideIdentidad ? 'dni' : 'numero'],
+      [/tipo de documento|tipo doc\b|tipo de doc\b/, 'tipo_segun_opciones'],
+      [/\b(nro|numero|n)\b\.? ?[°º]? ?(de |del )?(documento|doc\b|oficio|expediente)/, pideIdentidad ? 'dni' : 'numero'],
       [/fecha/, 'fecha'],
       [/cargo/, 'cargo'],
       [/entidad|institucion|organizacion/, 'entidad'],
@@ -103,7 +105,8 @@ function rellenarConQillqa() {
         const ops = el.tagName === 'SELECT' ? Array.from((el as unknown as HTMLSelectElement).options).map((o) => norm(o.text)).join(' ') : ''
         clave = /\bdni\b|identidad|extranjeria|pasaporte/.test(ops) ? 'tipo_documento' : pideIdentidad && el.tagName !== 'SELECT' ? 'tipo_documento' : 'tipo'
       }
-      const valor = clave ? d[clave] : ''
+      // En NFC (2026-10-22): la «é» pegada de Word llega en dos piezas y las mesas la mandan mal o la borran.
+      const valor = String((clave ? d[clave] : '') || (clave === 'descripcion' ? d.asunto : '') || '').normalize('NFC')
       if (!valor) return
       if (el.tagName === 'SELECT') {
         const sel = el as unknown as HTMLSelectElement
@@ -119,7 +122,7 @@ function rellenarConQillqa() {
       }
       el.dispatchEvent(new Event('input', { bubbles: true }))
       el.dispatchEvent(new Event('change', { bubbles: true }))
-      el.style.outline = '2px solid #9A7A3C'
+      el.style.outline = '2px solid #806121'
       llenos++
     })
     avisar(llenos

@@ -24,6 +24,9 @@ done
 pkill -f "frontend.*vite" 2>/dev/null || true
 
 if [[ "${1:-}" == "--todo" ]]; then
+  # docker compose necesita el .env del despliegue (POSTGRES_PASSWORD), que vive en la carpeta de operaciones (ADR-15)
+  # shellcheck disable=SC1091
+  source "$DIR/entorno.sh"; qillqa_cargar_env || exit 1
   docker compose stop db && echo "Base de datos detenida."
 else
   echo "La base de datos sigue encendida (use --todo para detenerla)."

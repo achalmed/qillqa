@@ -1,0 +1,83 @@
+# backend/app/esquemas/pegado/revision-de-escrito.yml — contrato de pegado: la revisión académica de un escrito
+# Contrato de pegado: la revisión académica de un escrito de escritura (tesis, monografía, ensayo, artículo, informe) por
+# las nueve dimensiones del skill revision-academica (Yachay, fase F de la escritura en Qillqa, 2026-11-15). Lo produce
+# prompts/03 escritura/prompt_02_revision_de_escrito con el paquete que arma
+# `GET /api/inteligencia/informes/{carpeta}/revision/paquete` (cada archivo con sus líneas numeradas). Lo lee
+# `POST /api/inteligencia/informes/{carpeta}/revision/pegar`: cada hallazgo se busca, literal, en su archivo del escrito;
+# lo que la persona elige queda como pendiente del escrito en su registro/revision.yml (yachay/estudios/revision.py).
+tipo: revision-de-escrito
+version: 1
+titulo: Revisión académica de un escrito
+modulo: inteligencia
+prompt: "prompts/03 escritura/prompt_02_revision_de_escrito.md"
+campos:
+  escrito:
+    etiqueta: Escrito
+    tipo: texto
+    destino: escrito
+    ayuda: el título, como en el paquete
+  resumen:
+    etiqueta: Diagnóstico
+    tipo: texto_largo
+    destino: resumen
+    ayuda: tres a cinco líneas, lo más grave primero y una fortaleza
+  hallazgos:
+    etiqueta: Hallazgos
+    tipo: lista_bloques
+    esquema: hallazgo
+    obligatorio: true
+  observaciones:
+    etiqueta: Observaciones
+    tipo: lista
+    destino: observaciones
+    ayuda: lo no verificable sin un dato («No verificable sin…») o lo ambiguo
+bloques:
+  hallazgo:
+    dimension:
+      etiqueta: Dimensión
+      tipo: opcion
+      valores: [estructura, codigo, citas, referencias, redaccion, coherencia, etica, compilacion, metodologia]
+      sinonimos: {estructura: ["1", estructura académica, dimensión 1], codigo: ["2", código, código latex, latex, capas, dimensión 2], citas: ["3", citas en el texto, citas apa, dimensión 3], referencias: ["4", lista de referencias, bibliografía, dimensión 4], redaccion: ["5", redacción, redacción científica, estilo, dimensión 5], coherencia: ["6", coherencia argumentativa, argumentación, lógica, dimensión 6], etica: ["7", ética, ética académica, plagio, dimensión 7], compilacion: ["8", compilación, tipografía, compilación y tipografía, dimensión 8], metodologia: ["9", metodología, coherencia metodológica, método, dimensión 9]}
+      obligatorio: true
+      destino: dimension
+    prioridad:
+      etiqueta: Prioridad
+      tipo: opcion
+      valores: [fondo, forma]
+      sinonimos: {fondo: [alta, crítica, critica, grave], forma: [media, baja, menor, leve]}
+      destino: prioridad
+    archivo:
+      etiqueta: Archivo
+      tipo: texto
+      obligatorio: true
+      destino: archivo
+      ayuda: la ruta de la línea «=== … ===» del paquete («content/03-analisis.tex»)
+    linea:
+      etiqueta: Línea
+      tipo: entero
+      destino: linea
+      ayuda: el número de la izquierda en el paquete
+    seccion:
+      etiqueta: Sección
+      tipo: texto
+      destino: seccion
+    fragmento:
+      etiqueta: Fragmento
+      tipo: texto_largo
+      destino: fragmento
+      ayuda: copiado literal de esa línea, sin el número; vacío solo si el error es una ausencia (falta una sección)
+    regla:
+      etiqueta: Regla que incumple
+      tipo: texto_largo
+      obligatorio: true
+      destino: regla
+    correccion:
+      etiqueta: Corrección
+      tipo: texto_largo
+      obligatorio: true
+      destino: correccion
+      ayuda: el fragmento como debe quedar, o qué hacer si no cabe en un fragmento
+    explicacion:
+      etiqueta: Explicación
+      tipo: texto_largo
+      destino: explicacion

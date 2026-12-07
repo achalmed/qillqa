@@ -1,0 +1,180 @@
+# backend/app/esquemas/pegado/laminas.yml — contrato de pegado: las láminas de una sección de la presentación de un escrito
+# Contrato de pegado: las láminas que el asesor trae de su chat a la presentación de un escrito de Yachay (fase E de la
+# escritura en Qillqa, 2026-11-16; yachay/docs/presentacion-desde-el-documento.md). Lo produce
+# prompts/04 presentaciones/prompt_08_laminas_desde_el_documento con el paquete que arma
+# `GET /api/inteligencia/informes/{ref}/laminas/paquete`. Lo lee `POST /api/inteligencia/informes/{ref}/laminas/pegar`:
+# cada lámina se verifica contra el escrito (cada cifra está en él, cada cita textual también, cada pieza con su fuente,
+# cada gráfico entre las figuras del proyecto) y, las que la persona acepta, se escriben con la clase `lamina` de escritura
+# en la sección `content/laminas/NN-clave.tex` del proyecto. Nada llama a un modelo.
+tipo: laminas
+version: 1
+titulo: Láminas de una presentación
+modulo: inteligencia
+prompt: "prompts/04 presentaciones/prompt_08_laminas_desde_el_documento.md"
+campos:
+  proyecto:
+    etiqueta: Escrito
+    tipo: texto
+    destino: proyecto
+    ayuda: el del paquete (su ref en Yachay)
+  seccion:
+    etiqueta: Sección
+    tipo: texto
+    destino: seccion
+    ayuda: el archivo de la sección del deck, del paquete («laminas/03-datos.tex»)
+  parte:
+    etiqueta: Parte del escrito
+    tipo: texto
+    destino: parte
+    ayuda: el archivo de la parte de la que salen las láminas, del paquete
+  laminas:
+    etiqueta: Láminas
+    tipo: lista_bloques
+    esquema: lamina
+    obligatorio: true
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+    ayuda: lo que quedó fuera o la parte no sostiene
+bloques:
+  lamina:
+    plantilla:
+      etiqueta: Plantilla
+      tipo: opcion
+      obligatorio: true
+      destino: plantilla
+      valores: [texto, cifras, tabla, cita, grafico]
+      sinonimos: {cifra: cifras, "texto-cifra": cifras, "gráfico": grafico, figura: grafico, lista: texto}
+    titular:
+      etiqueta: Titular
+      tipo: texto
+      destino: titular
+      ayuda: una oración afirmativa de hasta setenta caracteres (la cita no lleva)
+    puntos:
+      etiqueta: Puntos
+      tipo: lista
+      destino: puntos
+    marginal:
+      etiqueta: Marginal
+      tipo: texto
+      destino: marginal
+    cifras:
+      etiqueta: Cifras
+      tipo: lista_bloques
+      esquema: cifra
+      destino: cifras
+    tabla:
+      etiqueta: Tabla
+      tipo: bloque
+      esquema: tabla
+      destino: tabla
+    cita:
+      etiqueta: Cita
+      tipo: bloque
+      esquema: cita
+      destino: cita
+    figura:
+      etiqueta: Gráfico
+      tipo: bloque
+      esquema: figura
+      destino: figura
+    nota:
+      etiqueta: Nota del expositor
+      tipo: texto_largo
+      destino: nota
+  cifra:
+    valor:
+      etiqueta: Valor
+      tipo: texto
+      obligatorio: true
+      destino: valor
+    unidad:
+      etiqueta: Unidad
+      tipo: texto
+      destino: unidad
+    etiqueta:
+      etiqueta: Qué es
+      tipo: texto
+      destino: etiqueta
+    periodo:
+      etiqueta: Periodo
+      tipo: texto
+      destino: periodo
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      obligatorio: true
+      destino: fuente
+    tipo:
+      etiqueta: Tipo de evidencia
+      tipo: opcion
+      destino: tipo
+      valores: [dato, calculo, estimacion]
+      sinonimos: {"cálculo": calculo, "estimación": estimacion}
+  tabla:
+    encabezados:
+      etiqueta: Encabezados
+      tipo: lista
+      destino: encabezados
+    filas:
+      etiqueta: Filas
+      tipo: lista
+      obligatorio: true
+      destino: filas
+      ayuda: cada fila en una línea, las celdas separadas por «|»
+    unidad:
+      etiqueta: Unidad
+      tipo: texto
+      destino: unidad
+    periodo:
+      etiqueta: Periodo
+      tipo: texto
+      destino: periodo
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      obligatorio: true
+      destino: fuente
+  cita:
+    texto:
+      etiqueta: Texto citado
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+    autor:
+      etiqueta: Autor
+      tipo: texto
+      destino: autor
+    obra:
+      etiqueta: Obra
+      tipo: texto
+      destino: obra
+    anio:
+      etiqueta: Año
+      tipo: texto
+      destino: anio
+    pagina:
+      etiqueta: Página
+      tipo: texto
+      destino: pagina
+  figura:
+    id:
+      etiqueta: Figura
+      tipo: texto
+      obligatorio: true
+      destino: id
+      ayuda: uno de los ids de figura que el paquete lista
+    unidad:
+      etiqueta: Unidad
+      tipo: texto
+      destino: unidad
+    periodo:
+      etiqueta: Periodo
+      tipo: texto
+      destino: periodo
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      obligatorio: true
+      destino: fuente

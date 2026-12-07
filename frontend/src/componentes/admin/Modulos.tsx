@@ -39,7 +39,8 @@ function Mensaje({ m, rotulo, alGuardar }: { m: EstadoModulo; rotulo: string; al
   )
 }
 
-export default function Modulos({ lista, alCambiar, alAvisar }: { lista: EstadoModulo[] | null; alCambiar: (l: EstadoModulo[]) => void; alAvisar: Avisar }) {
+/** Encender o apagar un módulo, con la confirmación al apagar: la usan esta sección y el centro de control. */
+export function useCambioModulo(alCambiar: (l: EstadoModulo[]) => void, alAvisar: Avisar) {
   const cambiar = async (m: EstadoModulo, cuerpo: { activo?: boolean; mensaje?: string }, aviso: string) => {
     try {
       const nueva = await api<EstadoModulo[]>(`/api/modulos/${m.id}`, { method: 'PUT', body: JSON.stringify(cuerpo) })
@@ -57,6 +58,11 @@ export default function Modulos({ lista, alCambiar, alAvisar }: { lista: EstadoM
     }
     await cambiar(m, { activo: !m.activo }, `${m.nombre}: ${m.activo ? 'apagado' : 'encendido'}.`)
   }
+  return { cambiar, alternar }
+}
+
+export default function Modulos({ lista, alCambiar, alAvisar }: { lista: EstadoModulo[] | null; alCambiar: (l: EstadoModulo[]) => void; alAvisar: Avisar }) {
+  const { cambiar, alternar } = useCambioModulo(alCambiar, alAvisar)
 
   if (!lista) return null
   const mesa = lista.find((m) => m.id === 'mesa_virtual')
@@ -68,7 +74,7 @@ export default function Modulos({ lista, alCambiar, alAvisar }: { lista: EstadoM
         icono={<ToggleOnOutlinedIcon />}
         titulo="Módulos"
         accion={<Typography variant="caption" color="text.secondary">{apagados ? `${apagados} apagado(s)` : 'Todos encendidos'}</Typography>}
-        texto="Un módulo apagado sale del menú de todos, su página muestra el mensaje y deja de funcionar. Gestión documental, Directorio y Administración no se apagan."
+        texto="Apagado, sale del menú; Gestión documental, Directorio y Administración no se apagan."
       >
         {lista.map((m) => {
           const bloqueado = m.activo && !m.efectivo
@@ -78,7 +84,7 @@ export default function Modulos({ lista, alCambiar, alAvisar }: { lista: EstadoM
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                    <Typography sx={{ fontWeight: 600, fontSize: 14.5 }}>{m.nombre}</Typography>
+                    <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{m.nombre}</Typography>
                     {m.publico && <PublicOutlinedIcon titleAccess="Página pública" sx={{ fontSize: 16, color: PALETA.textoTenue }} />}
                     <EstadoPieza
                       estado={m.efectivo ? 'completo' : bloqueado ? 'parcial' : 'neutro'}

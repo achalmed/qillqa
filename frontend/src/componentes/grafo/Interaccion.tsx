@@ -8,10 +8,16 @@
  * Los archivos se piden por las rutas de siempre, que pasan por
  * `enviar_archivo` del backend: `/api/documentos/{id}/pdf` (el PDF del
  * documento), `/api/documentos/{id}/adjuntos/{adjunto}` (firmado, cargos,
- * adjuntos, archivos de respuestas) y `/api/documentos/{id}/expediente`.
+ * adjuntos, archivos de respuestas), `/api/documentos/{id}/expediente` y
+ * `/api/entradas/{id}/pdf` (el de un recibido, de la Mesa de Partes).
+ *
+ * VER SIN SALIR (2026-11-14, Edison: «que ver un documento sea rápido y no saque a la persona de donde está»): «Ver»
+ * va primero en el menú y abre lo que el nodo tiene para mirar en una ventana tipo Zen, encima de donde se está: el
+ * PDF de un oficio, de un recibido o de un archivo, en el visor completo; la ficha de una persona o de una institución,
+ * en el vistazo del Directorio. «Abrir» sigue llevando a su módulo, para quien lo quiera.
  */
 import { textoCorrespondencia, textoRespuesta } from '../../correspondencia'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import Menu from '@mui/material/Menu'
@@ -24,6 +30,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
+import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import CenterFocusStrongOutlinedIcon from '@mui/icons-material/CenterFocusStrongOutlined'
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined'
@@ -31,15 +38,47 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { apiPdf, descargarArchivo } from '../../api'
 import { fijado, type LIENZO, type Nodo, type TemaMapa } from './estilo'
 
+// El visor completo (pdf.js) y el vistazo del Directorio, solo cuando se abren: no pesan en el mapa.
+const VisorAvanzado = lazy(() => import('../VisorAvanzado'))
+const VistazoDeFicha = lazy(() => import('../directorio/Vistazo').then((m) => ({ default: m.VistazoDeFicha })))
+
 /** El id numérico de un documento del sistema (`doc:278` → 278). */
 export const idDocumento = (n: Nodo): number | null =>
   n.tipo === 'documento' && /^doc:\d+$/.test(n.id) ? Number(n.id.slice(4)) : n.tipo === 'archivo' ? (n.documento ?? null) : null
 
-/** La URL del archivo que se ve o descarga desde un nodo, si tiene uno. */
+/** El id numérico tras el prefijo de un nodo (`entrada:12` → 12, `persona:5` → 5, `inst:3` → 3). */
+const idTras = (n: Nodo, prefijo: string): number | null =>
+  n.id.startsWith(prefijo) && /^\d+$/.test(n.id.slice(prefijo.length)) ? Number(n.id.slice(prefijo.length)) : null
+
+/** La URL del archivo que se descarga desde un nodo, si tiene uno: el de un archivo, el PDF de un documento o el de un
+ *  recibido. */
 export const urlArchivo = (n: Nodo): string | null => {
   if (n.tipo === 'archivo') return n.archivo ?? null
   const id = idDocumento(n)
-  return id !== null ? `/api/documentos/${id}/pdf` : null
+  if (id !== null) return `/api/documentos/${id}/pdf`
+  const recibido = n.tipo === 'entrada' ? idTras(n, 'entrada:') : null
+  return recibido !== null ? `/api/entradas/${recibido}/pdf` : null
+}
+
+/** Lo que «Ver» muestra de un nodo sin salir de donde se está: su PDF (con la URL para verlo, que en un recibido es la
+ *  copia sin acciones al abrirse, `?vista=1`) o su ficha del Directorio. */
+export type VerNodo =
+  | { tipo: 'pdf'; url: string; nombre: string; texto: string }
+  | { tipo: 'ficha'; persona?: number; institucion?: number; texto: string }
+
+export const verDe = (n: Nodo): VerNodo | null => {
+  if (n.tipo === 'persona') {
+    const id = idTras(n, 'persona:')
+    return id !== null ? { tipo: 'ficha', persona: id, texto: 'Ver ficha' } : null
+  }
+  if (n.tipo === 'institucion') {
+    const id = idTras(n, 'inst:')
+    return id !== null ? { tipo: 'ficha', institucion: id, texto: 'Ver ficha' } : null
+  }
+  const url = urlArchivo(n)
+  if (!url) return null
+  if (n.tipo === 'archivo') return { tipo: 'pdf', url, nombre: n.nombre ?? '', texto: 'Ver' }
+  return { tipo: 'pdf', url: n.tipo === 'entrada' ? `${url}?vista=1` : url, nombre: n.etiqueta, texto: 'Ver PDF' }
 }
 
 /** El nodo que se enfoca en el mapa completo: un archivo, por su documento. */
@@ -47,13 +86,19 @@ export const focoDe = (n: Nodo) => (n.tipo === 'archivo' && n.documento ? `doc:$
 
 const legible = (estado: string) => estado.replace(/_/g, ' ').toLowerCase()
 
-/** Ver y descargar archivos, con el aviso de error al pie. */
+/** Ver y descargar archivos, con el aviso de error al pie. Ver no abre otra pestaña (Edison 2026-10-26: «debe abrir en
+ *  nuestro visor y no en una nueva ventana»): primero se le ofrece al visor del documento abierto (`qillqa:ver-archivo`,
+ *  que lo cancela si el archivo es suyo); si no, se abre en el visor completo de Qillqa, que es una ventana tipo Zen
+ *  encima de donde se está (2026-11-14). `verNodo` mira lo que el nodo tenga: su PDF o su ficha del Directorio. */
 export function useArchivos() {
   const [error, setError] = useState('')
-  const ver = useCallback(async (url: string) => {
+  const [visor, setVisor] = useState<{ url: string; nombre: string } | null>(null)
+  const [ficha, setFicha] = useState<{ persona?: number; institucion?: number } | null>(null)
+  const ver = useCallback(async (url: string, nombre = '') => {
+    const pedido = new CustomEvent('qillqa:ver-archivo', { detail: { ruta: url }, cancelable: true })
+    if (!window.dispatchEvent(pedido)) return
     try {
-      const u = await apiPdf(url)
-      window.open(u, '_blank', 'noopener')
+      setVisor({ url: await apiPdf(url), nombre: nombre || 'Documento' })
     } catch {
       setError('No se pudo abrir el archivo (¿todavía no tiene PDF?).')
     }
@@ -65,16 +110,37 @@ export function useArchivos() {
       setError('No se pudo descargar el archivo.')
     }
   }, [])
+  const cerrarVisor = useCallback(() => setVisor((v) => {
+    if (v) URL.revokeObjectURL(v.url)
+    return null
+  }), [])
+  const verNodo = useCallback((n: Nodo) => {
+    const v = verDe(n)
+    if (v?.tipo === 'pdf') void ver(v.url, v.nombre)
+    else if (v?.tipo === 'ficha') setFicha({ persona: v.persona, institucion: v.institucion })
+  }, [ver])
   const aviso = (
-    <Snackbar
-      open={error !== ''}
-      autoHideDuration={4500}
-      onClose={() => setError('')}
-      message={error}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-    />
+    <>
+      <Snackbar
+        open={error !== ''}
+        autoHideDuration={4500}
+        onClose={() => setError('')}
+        message={error}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      />
+      {visor && (
+        <Suspense fallback={null}>
+          <VisorAvanzado url={visor.url} nombre={visor.nombre} abierto alCerrar={cerrarVisor} />
+        </Suspense>
+      )}
+      {ficha && (
+        <Suspense fallback={null}>
+          <VistazoDeFicha {...ficha} alCerrar={() => setFicha(null)} />
+        </Suspense>
+      )}
+    </>
   )
-  return { ver, descargar, aviso }
+  return { ver, verNodo, descargar, aviso }
 }
 
 /** Tarjeta flotante junto al nodo bajo el cursor: qué es, estado y fecha. */
@@ -109,13 +175,13 @@ export function TarjetaNodo({
         backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
       }}
     >
-      <Typography sx={{ fontSize: 10.5, letterSpacing: 0.5, textTransform: 'uppercase', color: lienzo.tenue, fontWeight: 600 }} noWrap>
+      <Typography sx={{ fontSize: 11, letterSpacing: 0.5, textTransform: 'uppercase', color: lienzo.tenue, fontWeight: 600 }} noWrap>
         {nodo.subtipo}
         {nodo.estado ? ` · ${formatoEstado(nodo.estado)}` : ''}
       </Typography>
-      <Typography sx={{ fontSize: 12.5, fontWeight: 650, lineHeight: 1.3 }}>{nodo.etiqueta}</Typography>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3 }}>{nodo.etiqueta}</Typography>
       {nodo.titulo && nodo.titulo !== nodo.etiqueta && (
-        <Typography sx={{ fontSize: 11.5, opacity: 0.8, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: nodo.tipo === 'libro' || nodo.tipo === 'norma' ? 5 : 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+        <Typography sx={{ fontSize: 12, opacity: 0.8, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: nodo.tipo === 'libro' || nodo.tipo === 'norma' ? 5 : 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
           {nodo.titulo}
         </Typography>
       )}
@@ -125,9 +191,9 @@ export function TarjetaNodo({
           {textoCorrespondencia(nodo.correspondencia) || textoRespuesta(nodo.respuesta)}
         </Typography>
       )}
-      {nodo.pendiente && <Typography sx={{ fontSize: 10.5, color: lienzo.tenue, mt: 0.25 }}>Citado en el texto · se relaciona al guardar</Typography>}
-      {fijado(nodo) && <Typography sx={{ fontSize: 10.5, color: lienzo.tenue, mt: 0.25 }}>Fijado · doble clic para soltarlo</Typography>}
-      {pista && <Typography sx={{ fontSize: 10.5, color: lienzo.tenue, mt: 0.25 }}>{pista}</Typography>}
+      {nodo.pendiente && <Typography sx={{ fontSize: 11, color: lienzo.tenue, mt: 0.25 }}>Citado en el texto · se relaciona al guardar</Typography>}
+      {fijado(nodo) && <Typography sx={{ fontSize: 11, color: lienzo.tenue, mt: 0.25 }}>Fijado · doble clic para soltarlo</Typography>}
+      {pista && <Typography sx={{ fontSize: 11, color: lienzo.tenue, mt: 0.25 }}>{pista}</Typography>}
     </Box>
   )
 }
@@ -143,7 +209,7 @@ export function MenuNodo({
   menu,
   cerrar,
   navegar,
-  ver,
+  verNodo,
   descargar,
   alEnfocar,
   enMapaCompleto,
@@ -152,7 +218,8 @@ export function MenuNodo({
   menu: MenuAbierto
   cerrar: () => void
   navegar: (ruta: string) => void
-  ver: (url: string) => void
+  /** «Ver» lo que el nodo tenga (su PDF o su ficha) en una ventana encima (`useArchivos().verNodo`). */
+  verNodo: (n: Nodo) => void
   descargar: (url: string, nombre?: string) => void
   /** Enfocar aquí, dentro del mismo mapa; sin él, no se ofrece. */
   alEnfocar?: (n: Nodo) => void
@@ -165,8 +232,9 @@ export function MenuNodo({
   if (n) {
     const url = urlArchivo(n)
     const doc = idDocumento(n)
+    const v = verDe(n)
     if (n.tipo === 'archivo') {
-      if (url) items.push({ t: 'Ver', i: <PictureAsPdfOutlinedIcon fontSize="small" />, f: () => ver(url) })
+      if (v) items.push({ t: v.texto, i: <PictureAsPdfOutlinedIcon fontSize="small" />, f: () => verNodo(n) })
       if (url) items.push({ t: 'Descargar', i: <DownloadOutlinedIcon fontSize="small" />, f: () => descargar(url, n.nombre ?? '') })
       if (doc !== null) items.push({ t: 'Ir a su documento', i: <DescriptionOutlinedIcon fontSize="small" />, f: () => navegar(`/documentos/${doc}`) })
     } else if (n.tipo === 'norma' || n.tipo === 'libro') {
@@ -176,8 +244,10 @@ export function MenuNodo({
       const cita = n.cita || n.titulo
       if (cita) items.push({ t: n.tipo === 'libro' ? 'Copiar la referencia APA' : 'Copiar la cita', i: <ContentCopyIcon fontSize="small" />, f: () => void navigator.clipboard?.writeText(cita) })
     } else {
-      if (n.ruta) items.push({ t: 'Abrir', i: <OpenInNewIcon fontSize="small" />, f: () => navegar(n.ruta!) })
-      if (url) items.push({ t: 'Ver PDF', i: <PictureAsPdfOutlinedIcon fontSize="small" />, f: () => ver(url) })
+      // «Ver» primero, encima de donde se está (2026-11-14); «Abrir» lleva a su módulo. «Abrir» el documento en que ya
+      // se está no lleva a ninguna parte (y dejaba la pantalla como congelada).
+      if (v) items.push({ t: v.texto, i: v.tipo === 'pdf' ? <PictureAsPdfOutlinedIcon fontSize="small" /> : <BadgeOutlinedIcon fontSize="small" />, f: () => verNodo(n) })
+      if (n.ruta && n.ruta !== window.location.pathname) items.push({ t: 'Abrir', i: <OpenInNewIcon fontSize="small" />, f: () => navegar(n.ruta!) })
       if (url) items.push({ t: 'Descargar PDF', i: <DownloadOutlinedIcon fontSize="small" />, f: () => descargar(url) })
     }
     if (alEnfocar && n.tipo !== 'archivo')
@@ -201,7 +271,7 @@ export function MenuNodo({
       {n && (
         <Box sx={{ px: 2, pt: 0.5, pb: 1, maxWidth: 300 }}>
           <Typography sx={{ fontSize: 11, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }} noWrap>{n.subtipo}</Typography>
-          <Typography sx={{ fontSize: 13.5, fontWeight: 650 }} noWrap>{n.etiqueta}</Typography>
+          <Typography sx={{ fontSize: 14, fontWeight: 600 }} noWrap>{n.etiqueta}</Typography>
         </Box>
       )}
       {items.flatMap((it) => [
@@ -215,7 +285,7 @@ export function MenuNodo({
           }}
         >
           <ListItemIcon>{it.i}</ListItemIcon>
-          <ListItemText primaryTypographyProps={{ fontSize: 13.5 }}>{it.t}</ListItemText>
+          <ListItemText primaryTypographyProps={{ fontSize: 14 }}>{it.t}</ListItemText>
         </MenuItem>,
       ])}
     </Menu>

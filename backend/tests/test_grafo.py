@@ -147,7 +147,7 @@ def test_un_recibido_que_contesta_es_respuesta():
     m["aristas"].append({"source": "entrada:5", "target": "doc:2", "tipo": "responde"})
     c = grafo.correspondencia(m, date(2026, 10, 19))
     assert c["respondidos"] == 2 and c["pendientes"] == []
-    assert c["por_doc"]["doc:2"] == {"respondido": True, "dias": 20, "espera": None}
+    assert c["por_doc"]["doc:2"] == {"respondido": True, "dias": 20, "espera": None, "faltan": []}
 
 
 def test_anotar_correspondencia_en_las_fichas_del_mapa():
@@ -167,3 +167,62 @@ def test_foco_por_nombre_une_estadisticas_con_el_mapa():
     inst, pers = foco_por_nombre(_mapa_corresp(), grafo.nombre_de_persona)
     assert inst[svc_inst.plano(svc_inst.normalizar("Ministerio de Educación (MINEDU)")[0])] == "inst:7"
     assert pers[grafo.nombre_de_persona("Juan Pérez Soto")] == "persona:8"
+
+
+def test_correspondencia_por_destinatario_en_el_oficio_multiple():
+    """Un oficio múltiple a dos alcaldes con una sola respuesta: solo responde quien la envió (2026-10-28)."""
+    from datetime import date
+
+    nodos = [
+        {"id": "doc:20", "tipo": "documento", "estado": "ENVIADO", "fecha": "2026-10-01", "etiqueta": "OM-0001", "titulo": "Pedido"},
+        {"id": "entrada:30", "tipo": "entrada", "fecha": "2026-10-11", "etiqueta": "Oficio 12-MDN"},
+        {"id": "persona:1", "tipo": "persona", "etiqueta": "Ana Prueba"},
+        {"id": "persona:2", "tipo": "persona", "etiqueta": "Luis Ejemplo"},
+        {"id": "inst:1", "tipo": "institucion", "etiqueta": "MDN", "titulo": "Municipalidad de Villa Norte"},
+        {"id": "inst:2", "tipo": "institucion", "etiqueta": "MDS", "titulo": "Municipalidad de Villa Sur"},
+    ]
+    aristas = [
+        {"source": "doc:20", "target": "persona:1", "tipo": "destinatario"},
+        {"source": "doc:20", "target": "inst:1", "tipo": "destinatario"},
+        {"source": "doc:20", "target": "persona:2", "tipo": "destinatario"},
+        {"source": "doc:20", "target": "inst:2", "tipo": "destinatario"},
+        {"source": "persona:1", "target": "inst:1", "tipo": "trabaja_en"},
+        {"source": "persona:2", "target": "inst:2", "tipo": "trabaja_en"},
+        {"source": "entrada:30", "target": "doc:20", "tipo": "responde"},
+        {"source": "entrada:30", "target": "inst:1", "tipo": "emitido_por"},
+    ]
+    c = grafo.correspondencia({"nodos": nodos, "aristas": aristas}, date(2026, 10, 28))
+    assert c["por_nodo"]["inst:1"]["respondidos"] == 1 and c["por_nodo"]["persona:1"]["respondidos"] == 1
+    assert c["por_nodo"]["inst:2"]["respondidos"] == 0 and c["por_nodo"]["persona:2"]["sin_respuesta"] == 1
+    assert c["por_nodo"]["inst:1"]["dias_promedio"] == 10
+    assert set(c["por_doc"]["doc:20"]["faltan"]) == {"persona:2", "inst:2"}
+    assert c["respondidos"] == 1   # el documento tiene respuesta; lo que falta se ve por destinatario
+
+
+# --- la idea de ley de la que nació un proyecto (2026-11-15) ------------------------------------------------------
+
+
+def test_las_ideas_salen_de_las_fuentes_de_los_proyectos_sin_repetir():
+    fuentes = [{"proyecto_id": 3, "clave_externa": "inteligencia:idea:12"}, {"proyecto_id": 3, "clave_externa": "inteligencia:idea:12"},
+               {"proyecto_id": 4, "clave_externa": "qillqa:doc:9"}, {"proyecto_id": 5, "clave_externa": " inteligencia:idea:7 "},
+               {"proyecto_id": 6, "clave_externa": None}]
+    assert grafo.ideas_de_fuentes(fuentes) == [(3, 12), (5, 7)]
+
+
+def test_la_idea_se_dibuja_unida_a_su_proyecto():
+    import asyncio
+
+    g = grafo.Grafo()
+    g.nodo("pl:3", tipo="proyecto", subtipo="Proyecto de ley", etiqueta="PL-2026-003", titulo="Ley que…")
+
+    async def pedir(ids):
+        assert ids == [12, 99]
+        return {12: {"titulo": "Becas a tiempo", "estado": "borrador", "ruta": "/inteligencia/idea/12"}}
+
+    fuentes = [{"proyecto_id": 3, "clave_externa": "inteligencia:idea:12"}, {"proyecto_id": 3, "clave_externa": "inteligencia:idea:99"}]
+    assert asyncio.run(grafo.unir_ideas(g, fuentes, pedir)) == 1
+    s = g.salida()
+    idea = next(n for n in s["nodos"] if n["id"] == "idea:12")
+    assert idea["tipo"] == "idea" and idea["ruta"] == "/inteligencia/idea/12" and idea["subtipo"] == "Idea de ley"
+    assert any(a["source"] == "pl:3" and a["target"] == "idea:12" and a["etiqueta"] == "viene de la idea" for a in s["aristas"])
+    assert not any(n["id"] == "idea:99" for n in s["nodos"])          # la que ya no existe no se dibuja

@@ -72,6 +72,12 @@ CATALOGO: list[dict] = [
      "rutas": ["/api/grafo"], "activo": True},
     {"id": "observatorio", "nombre": "Observatorio de datos", "que": "Indicadores de fuentes oficiales.",
      "rutas": ["/api/observatorio"], "activo": True},
+    # PDF, ofimática y conversión (Raphi R6, 2026-10-27): sus herramientas y la pieza «Raphi ▸» de los demás módulos.
+    {"id": "raphi", "nombre": "Raphi", "que": "Unir, comprimir, OCR, foliar, sellar y convertir archivos.",
+     "rutas": ["/api/raphi"], "activo": True},
+    # Yachay (Y1, 2026-10-27; antes «Inteligencia Legislativa», Edison 2026-11-15): investigación y escritura.
+    {"id": "inteligencia", "nombre": "Yachay", "que": "Investigación y escritura: el acervo, las normas y el Congreso, los estudios y los documentos.",
+     "rutas": ["/api/inteligencia"], "activo": True},
     {"id": "contrasenas", "nombre": "Contraseñas", "que": "Claves cifradas de las mesas de partes.",
      "rutas": ["/api/contrasenas"], "activo": True},
 ]

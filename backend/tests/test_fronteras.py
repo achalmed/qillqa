@@ -30,6 +30,8 @@ PAQUETES_EXTERNOS = {
     "punku": {"app.plataforma": {"punku.manifiesto"}},                 # la Mesa de Partes (2026-10-22)
     # Gestión documental, Proyectos de ley y la Semana, con el marco documental y la edición simultánea (2026-10-22).
     "qillqasqa": {"app.plataforma": {"qillqasqa.manifiesto"}},
+    # Inteligencia Legislativa (Yachay, Y1, 2026-10-27): su manifiesto y su configuración (la base y la caché que le da Qillqa).
+    "yachay": {"app.plataforma": {"yachay.manifiesto", "yachay.config"}},
     # Ruray, la base común de los editores, ya no la importa Qillqa: la usan Tullpu, Kuyuy y Awana desde sus repositorios.
     "ruray": {},
 }
@@ -429,13 +431,15 @@ WEB_EXTERNOS = {"@qillqa/rikchay": {"/modulo", "/publico"}, "@qillqa/wayra": {"/
                 "@qillqa/qhawana": {"/modulo"},
                 "@qillqa/yupay": {"/modulo"}, "@qillqa/minka": {"/modulo", "/publico", "/referencias"},
                 "@qillqa/rimay": {"/modulo", "/publico"}, "@qillqa/punku": {"/modulo", "/publico"},
-                "@qillqa/qillqasqa": {"/modulo", "/publico"}}
+                "@qillqa/qillqasqa": {"/modulo", "/publico"},
+                # «/publico»: la pieza `normas.Vistazo` (la norma citada en un documento, 2026-11-14).
+                "@qillqa/yachay": {"/modulo", "/publico"}}
 ANTES_EN_SRC = {"@qillqa/rikchay": "componentes/fototeca", "@qillqa/wayra": "componentes/obs",
                 "@qillqa/tullpu": "componentes/fotos", "@qillqa/kuyuy": "componentes/videos",
                 "@qillqa/awana": "componentes/piezas", "@qillqa/qhawana": "componentes/observatorio",
                 "@qillqa/yupay": "componentes/rendicion", "@qillqa/minka": "componentes/tareas",
                 "@qillqa/rimay": "componentes/chat", "@qillqa/punku": "componentes/entradas",
-                "@qillqa/qillqasqa": "componentes/qillqasqa"}
+                "@qillqa/qillqasqa": "componentes/qillqasqa", "@qillqa/yachay": "componentes/inteligencia"}
 
 
 @pytest.mark.parametrize("paquete", sorted(WEB_EXTERNOS))

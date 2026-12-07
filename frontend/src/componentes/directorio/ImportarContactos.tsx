@@ -141,8 +141,7 @@ export default function ImportarContactos({ abierto, alCerrar, alTerminar }: {
         {!previa && (
           <>
             <Typography variant="body2" color="text.secondary">
-              Suba el archivo que exporta su celular o Google Contacts: <b>.vcf</b> (vCard) o <b>.csv</b> de Google. Antes de guardar verá
-              los duplicados para fusionarlos u omitirlos.
+              Suba el <b>.vcf</b> o <b>.csv</b> de su celular o de Google; antes verá los duplicados.
             </Typography>
             <Box component="button" type="button" onClick={() => entrada.current?.click()} disabled={ocupado}
               sx={{
@@ -178,7 +177,7 @@ export default function ImportarContactos({ abierto, alCerrar, alTerminar }: {
                 <Box key={c.fila} sx={{ display: 'flex', gap: 1.25, alignItems: 'center', px: 1.5, py: 1, '& + &': { borderTop: '1px solid', borderColor: 'divider' }, opacity: c.accion === 'omitir' ? 0.6 : 1 }}>
                   <AvatarContacto id={c.fila + 1} nombre={c.nombre} tamano={36} />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontSize: 15, fontWeight: 500 }} noWrap>{c.nombre}</Typography>
+                    <Typography sx={{ fontSize: 16, fontWeight: 400 }} noWrap>{c.nombre}</Typography>
                     <Typography variant="caption" color="text.secondary" component="div" noWrap>
                       {[c.celular && telefonoLegible(c.celular), c.email, c.cargo, c.institucion].filter(Boolean).join(' · ') || 'Sin datos de contacto'}
                     </Typography>

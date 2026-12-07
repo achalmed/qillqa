@@ -1,5 +1,7 @@
 // Primero: los módulos aislados (Tiqsi web) piden su anfitrión al importarse (fase 10.2b).
 import './anfitrionWeb'
+// El emisor activo (2026-11-28): toda petición a la API dice desde quién se la hace (contextoEmisor.ts).
+import { instalarCabecera } from './contextoEmisor.ts'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ThemeProvider } from '@mui/material/styles'
@@ -8,6 +10,7 @@ import App from './App'
 import { DialogosSistema } from './componentes/Dialogos'
 import { tema } from './theme'
 import { registrarServiceWorker } from './sinconexion'
+import { iniciarAtrasCierra } from './atras'
 import { marcarMontada, vigilarTrozos } from './arranque'
 import MarcoVista from './componentes/MarcoVista'
 import { enMarco, leerVista } from './vista'
@@ -16,9 +19,12 @@ import { enMarco, leerVista } from './vista'
 // el servidor no responda. Solo en el build; con el servidor de desarrollo se
 // omite (ver sinconexion.ts).
 registrarServiceWorker()
+// Atrás del celular cierra primero el diálogo, menú u hoja abierta (atras.ts).
+iniciarAtrasCierra()
 // Un trozo que ya no existe (otra publicación) recarga una vez en vez de dejar la página en blanco.
 vigilarTrozos()
 
+instalarCabecera()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider theme={tema}>

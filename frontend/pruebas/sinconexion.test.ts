@@ -7,8 +7,8 @@ import {
   limpiar, normalizarCuenta, recuperar, recuperarArchivo, rutaEstable, textoFranja,
 } from '../src/cachelecturas.ts'
 import { debeRecargar } from '../src/arranque.ts'
-import { esDeLaCuenta } from '../src/sinconexion.ts'
-import { trozos } from '../vite.publicacion.ts'
+import { esDeLaCuenta, redHolgada } from '../src/sinconexion.ts'
+import { nucleoDe, trozos } from '../vite.publicacion.ts'
 
 test('se guardan las lecturas de las pantallas, también el chat', () => {
   for (const r of ['/api/documentos', '/api/entradas', '/api/agenda/hoy', '/api/tareas?vista=mias', '/api/chat/canales',
@@ -61,23 +61,21 @@ test('franja: hora de hoy, o día y hora si es de otro día', () => {
   assert.equal(textoFranja(null, ahora), 'Sin conexión · mostrando lo guardado en este equipo')
 })
 
-test('lo de una cuenta no se ve con otra, y se borra al usar otra o al cerrar sesión', async () => {
+test('lo de una cuenta no se ve con otra, pero tampoco se borra (2026-11-13); solo el borrado explícito', async () => {
   let cuenta = 'ana'
   configurar(almacenEnMemoria(), () => cuenta)
   await guardar('/api/documentos', [{ id: 1 }], 10)
   assert.deepEqual((await recuperar('/api/documentos'))?.datos, [{ id: 1 }])
   cuenta = 'luis'
-  assert.equal(await recuperar('/api/documentos'), null)
+  assert.equal(await recuperar('/api/documentos'), null, 'luis no ve lo de ana')
   await guardar('/api/documentos', [{ id: 2 }], 10)
   assert.deepEqual((await recuperar('/api/documentos'))?.datos, [{ id: 2 }])
   cuenta = 'ana'
-  assert.equal(await recuperar('/api/documentos'), null, 'al entrar luis se borró lo de ana')
-  await guardar('/api/documentos', [{ id: 3 }], 10)
+  assert.deepEqual((await recuperar('/api/documentos'))?.datos, [{ id: 1 }], 'al volver ana, lo suyo sigue ahí')
   cuenta = 'luis'
-  assert.equal(await recuperar('/api/documentos'), null, 'y al volver ana, lo de luis')
-  await guardar('/api/documentos', [{ id: 4 }], 10)
+  assert.deepEqual((await recuperar('/api/documentos'))?.datos, [{ id: 2 }], 'y lo de luis también')
   await limpiar()
-  assert.equal(await recuperar('/api/documentos'), null)
+  assert.equal(await recuperar('/api/documentos'), null, '«Borrar los datos de este equipo» sí borra todo')
 })
 
 test('sin cuenta no se guarda nada; lo prohibido tampoco', async () => {
@@ -87,8 +85,8 @@ test('sin cuenta no se guarda nada; lo prohibido tampoco', async () => {
   configurar(almacenEnMemoria(), () => 'ana')
   await guardar('/api/auth/yo', { token: 'x' }, 1)
   assert.equal(await recuperar('/api/auth/yo'), null)
-  await guardar('/api/documentos', [1], 4 * 1024 * 1024)
-  assert.equal(await recuperar('/api/documentos'), null, 'más de 3 MB no se guarda')
+  await guardar('/api/documentos', [1], 9 * 1024 * 1024)
+  assert.equal(await recuperar('/api/documentos'), null, 'más de 8 MB no se guarda')
 })
 
 test('los PDF se guardan y se recuperan como Blob, con límite de tamaño', async () => {
@@ -133,4 +131,31 @@ test('respaldo local tras subir el guardado (2026-10-18): se retira si es lo mis
   assert.deepEqual(JSON.parse(respaldoTrasSubir(masNuevo, subido, 4)!), { campos: { asunto: 'A y B' }, cuerpo: { type: 'doc' }, base: 4 })
   assert.equal(respaldoTrasSubir(masNuevo, subido, null), masNuevo)
   assert.equal(respaldoTrasSubir('{no es json', subido, 4), '{no es json')
+})
+
+// Red lenta (2026-11-20): el service worker guarda al instalarse solo el núcleo y completa el resto con red holgada.
+test('el núcleo es la entrada, lo que importa sin esperar (transitivo) y su CSS; nunca una página perezosa', () => {
+  const css = (...xs: string[]) => ({ importedCss: new Set(xs) })
+  const bundle = {
+    'assets/index-A.js': { type: 'chunk' as const, imports: ['assets/react-B.js', 'assets/mui-C.js'], viteMetadata: css('assets/index-A.css') },
+    'assets/react-B.js': { type: 'chunk' as const, imports: [] },
+    'assets/mui-C.js': { type: 'chunk' as const, imports: ['assets/react-B.js', 'assets/iconos-D.js'] },
+    'assets/iconos-D.js': { type: 'chunk' as const, imports: [] },
+    'assets/Bandeja-E.js': { type: 'chunk' as const, imports: ['assets/index-A.js', 'assets/editor-F.js'], viteMetadata: css('assets/Bandeja-E.css') },
+    'assets/editor-F.js': { type: 'chunk' as const, imports: [] },
+    'assets/index-A.css': { type: 'asset' as const },
+    'assets/Bandeja-E.css': { type: 'asset' as const },
+  }
+  assert.deepEqual(nucleoDe(bundle, 'assets/index-A.js'), [
+    'assets/iconos-D.js', 'assets/index-A.css', 'assets/index-A.js', 'assets/mui-C.js', 'assets/react-B.js',
+  ])
+  assert.deepEqual(nucleoDe(bundle, ''), [])
+})
+
+test('red holgada: sin datos de red, sí; con ahorro de datos o 2G/3G, no', () => {
+  assert.equal(redHolgada(undefined), true)
+  assert.equal(redHolgada({}), true)
+  assert.equal(redHolgada({ effectiveType: '4g' }), true)
+  assert.equal(redHolgada({ effectiveType: '4g', saveData: true }), false)
+  for (const lenta of ['slow-2g', '2g', '3g']) assert.equal(redHolgada({ effectiveType: lenta }), false)
 })

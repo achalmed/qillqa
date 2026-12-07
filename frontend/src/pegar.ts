@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from 'react'
 import { ErrorApi, api } from './api'
+import { enEspacioPersonal } from './contextoEmisor'
 
 import type { Diferencia } from './pegado'
 
@@ -78,6 +79,7 @@ export async function registrarPegado(datos: {
   rechazados: string[]
   entidad: string
 }): Promise<void> {
+  if (enEspacioPersonal()) return
   try {
     await api('/api/pegar/registrar', { method: 'POST', body: JSON.stringify(datos) })
   } catch {

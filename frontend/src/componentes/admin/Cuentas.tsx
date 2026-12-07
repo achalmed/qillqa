@@ -35,6 +35,7 @@ import { useTheme } from '@mui/material/styles'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import AddIcon from '@mui/icons-material/PersonAddAlt1'
 import EditIcon from '@mui/icons-material/Edit'
+import FlutterDashIcon from '@mui/icons-material/FlutterDash'
 import KeyIcon from '@mui/icons-material/VpnKey'
 import BlockIcon from '@mui/icons-material/Block'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
@@ -48,6 +49,7 @@ import CompartirAcceso from './CompartirAcceso'
 import PrimerIngreso from './PrimerIngreso'
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined'
 import Tarjeta from './Tarjeta'
+import { TablaDesplazable } from '@qillqa/tiqsi'
 
 export interface SolicitudClave {
   id: number
@@ -84,6 +86,8 @@ export interface UsuarioAdmin {
   datos_exceptuado: boolean
   datos_completos_en: string | null
   creado_en: string | null
+  /** Si esta cuenta ve a Qinti, la compañera (2026-11-24). */
+  qinti?: boolean
 }
 
 export type Estado = 'cargando' | 'error' | 'ok'
@@ -115,7 +119,7 @@ function Estados({ u }: { u: UsuarioAdmin }) {
     <Box sx={{ display: 'flex', flexDirection: { xs: 'row', md: 'column' }, flexWrap: 'wrap', columnGap: 1, rowGap: 0.25 }}>
       <EstadoPieza estado={u.activo ? 'completo' : 'neutro'} texto={u.activo ? 'Activa' : 'Inactiva'} />
       {u.debe_cambiar_clave && (
-        <Tooltip title="Entró (o entrará) con la contraseña temporal que usted le dio; el sistema no la deja usar nada hasta que elija la suya.">
+        <Tooltip title="Entra con la clave temporal; el sistema le pedirá elegir la suya antes de seguir.">
           <span><EstadoPieza estado="parcial" texto="clave temporal" /></span>
         </Tooltip>
       )}
@@ -131,13 +135,14 @@ function Estados({ u }: { u: UsuarioAdmin }) {
 /** Las acciones de una cuenta en el celular: un solo botón ⋮ que abre el
  *  menú (editar, contraseña, activar/desactivar), para que la tarjeta no
  *  se llene de iconos pequeños difíciles de pulsar. */
-function MenuCuenta({ u, soyYo, alEditar, alClave, alCompartir, alAlternar }: {
+function MenuCuenta({ u, soyYo, alEditar, alClave, alCompartir, alAlternar, alQinti }: {
   u: UsuarioAdmin
   soyYo: boolean
   alEditar: () => void
   alClave: () => void
   alCompartir: () => void
   alAlternar: () => void
+  alQinti: () => void
 }) {
   const [ancla, setAncla] = useState<HTMLElement | null>(null)
   const hacer = (f: () => void) => () => {
@@ -162,10 +167,16 @@ function MenuCuenta({ u, soyYo, alEditar, alClave, alCompartir, alAlternar }: {
           <ListItemIcon><KeyIcon fontSize="small" /></ListItemIcon>
           Restablecer contraseña
         </MenuItem>
-        <MenuItem onClick={hacer(alAlternar)} disabled={soyYo && u.activo} sx={{ color: u.activo ? 'error.main' : 'success.main' }}>
-          <ListItemIcon sx={{ color: 'inherit' }}>{u.activo ? <BlockIcon fontSize="small" /> : <CheckCircleIcon fontSize="small" />}</ListItemIcon>
-          {soyYo && u.activo ? 'No puede desactivar su propia cuenta' : u.activo ? 'Desactivar' : 'Activar'}
+        <MenuItem onClick={hacer(alQinti)}>
+          <ListItemIcon><FlutterDashIcon fontSize="small" sx={{ opacity: u.qinti === false ? 0.4 : 1 }} /></ListItemIcon>
+          {u.qinti === false ? 'Mostrarle a Qinti' : 'Quitarle a Qinti'}
         </MenuItem>
+        {!(soyYo && u.activo) && (
+          <MenuItem onClick={hacer(alAlternar)} sx={{ color: u.activo ? 'error.main' : 'success.main' }}>
+            <ListItemIcon sx={{ color: 'inherit' }}>{u.activo ? <BlockIcon fontSize="small" /> : <CheckCircleIcon fontSize="small" />}</ListItemIcon>
+            {u.activo ? 'Desactivar' : 'Activar'}
+          </MenuItem>
+        )}
       </Menu>
     </>
   )
@@ -333,6 +344,7 @@ export default function Cuentas({
             acerca: editando.acerca ?? '',
             administrador: editando.administrador,
             activo: editando.activo,
+            qinti: editando.qinti !== false,
             // Solo si cambió: volver a pedirle sus datos, o darlos por confirmados.
             ...(pedirDatos !== editando.datos_pendientes && !editando.datos_exceptuado ? { pedir_datos: pedirDatos } : {}),
           }),
@@ -356,6 +368,16 @@ export default function Cuentas({
       alAvisar('error', e instanceof Error ? e.message : 'No se pudo actualizar la cuenta.')
     } finally {
       setGuardando(false)
+    }
+  }
+
+  const alternarQinti = async (u: UsuarioAdmin) => {
+    try {
+      const actualizado = await api<UsuarioAdmin>(`/api/admin/usuarios/${u.id}`, { method: 'PATCH', body: JSON.stringify({ qinti: u.qinti === false }) })
+      reemplazar(actualizado)
+      alAvisar('success', actualizado.qinti === false ? `${u.nombre_completo || u.nombre_usuario} ya no verá a Qinti (al recargar).` : `${u.nombre_completo || u.nombre_usuario} verá a Qinti (al recargar).`)
+    } catch (e) {
+      alAvisar('error', e instanceof Error ? e.message : 'No se pudo cambiar.')
     }
   }
 
@@ -415,7 +437,8 @@ export default function Cuentas({
   }
 
   const tabla = () => (
-    <Paper variant="outlined" sx={{ overflowX: 'auto' }}>
+    <Paper variant="outlined">
+      <TablaDesplazable soloHorizontal etiqueta="Cuentas del equipo">
       <Table size="small">
         <TableHead>
           <TableRow>
@@ -474,25 +497,32 @@ export default function Cuentas({
                       <KeyIcon fontSize="small" />
                     </IconButton>
                   </Tooltip>
-                  <Tooltip title={soyYo ? 'No puede desactivar su propia cuenta' : u.activo ? 'Desactivar' : 'Activar'}>
-                    <span>
+                  <Tooltip title={u.qinti === false ? 'Qinti desactivada para esta cuenta. Mostrársela' : 'Ve a Qinti. Desactivársela'}>
+                    <IconButton size="small" onClick={() => void alternarQinti(u)} aria-pressed={u.qinti !== false} aria-label={`Qinti para ${u.nombre_usuario}`} sx={{ opacity: u.qinti === false ? 0.35 : 1 }}>
+                      <FlutterDashIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                  {/* Desactivarse a uno mismo no se puede, así que no se ofrece: antes salía apagado con su
+                      explicación, y un botón que nunca sirve es ruido (Edison, 2026-11-28). */}
+                  {!(soyYo && u.activo) && (
+                    <Tooltip title={u.activo ? 'Desactivar' : 'Activar'}>
                       <IconButton
                         size="small"
                         color={u.activo ? 'error' : 'success'}
-                        disabled={soyYo && u.activo}
                         onClick={() => alternarActivo(u)}
                         aria-label={`${u.activo ? 'Desactivar' : 'Activar'} ${u.nombre_usuario}`}
                       >
                         {u.activo ? <BlockIcon fontSize="small" /> : <CheckCircleIcon fontSize="small" />}
                       </IconButton>
-                    </span>
-                  </Tooltip>
+                    </Tooltip>
+                  )}
                 </TableCell>
               </TableRow>
             )
           })}
         </TableBody>
       </Table>
+    </TablaDesplazable>
     </Paper>
   )
 
@@ -505,7 +535,7 @@ export default function Cuentas({
           <Paper key={u.id} variant="outlined" sx={{ p: 1.5, pr: 0.5, display: 'flex', gap: 1, alignItems: 'flex-start', opacity: u.activo ? 1 : 0.6 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                <Typography sx={{ fontWeight: 700, fontSize: 15 }}>{u.nombre_completo || u.nombre_usuario}</Typography>
+                <Typography sx={{ fontWeight: 700, fontSize: 16 }}>{u.nombre_completo || u.nombre_usuario}</Typography>
                 {soyYo && <Chip label="usted" size="small" variant="outlined" sx={{ height: 18, fontSize: 11 }} />}
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
@@ -528,6 +558,7 @@ export default function Cuentas({
               alClave={() => { setClaveNueva(''); setClaveDe(u) }}
               alCompartir={() => setCompartiendo({ u, clave: '' })}
               alAlternar={() => alternarActivo(u)}
+              alQinti={() => void alternarQinti(u)}
             />
           </Paper>
         )
@@ -599,7 +630,7 @@ export default function Cuentas({
         <DialogTitle>Nueva cuenta</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            El correo y el usuario se generan con nombres y apellidos; la contraseña inicial es el DNI y sirve una sola vez.
+            Correo y usuario salen del nombre; la contraseña inicial es el DNI y sirve una vez.
           </Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5, mt: 1 }}>
             <TextField label="Nombres" value={nNombres} onChange={(e) => setNNombres(e.target.value)} autoFocus required />
@@ -739,6 +770,11 @@ export default function Cuentas({
                 />
               }
               label={editando?.activo ? 'Cuenta activa' : 'Cuenta inactiva'}
+            />
+            <FormControlLabel
+              sx={{ gridColumn: '1 / -1' }}
+              control={<Switch checked={editando?.qinti !== false} onChange={(e) => editando && setEditando({ ...editando, qinti: e.target.checked })} />}
+              label="Ve a Qinti, la compañera"
             />
             <FormControlLabel
               sx={{ gridColumn: '1 / -1' }}

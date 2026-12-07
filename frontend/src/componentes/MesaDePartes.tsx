@@ -13,7 +13,7 @@ import Alert from '@mui/material/Alert'
 import ExtensionOutlinedIcon from '@mui/icons-material/ExtensionOutlined'
 import PictureInPictureAltOutlinedIcon from '@mui/icons-material/PictureInPictureAltOutlined'
 import { abrirVentanaApoyo } from './VentanaApoyo'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import Dialog from '@mui/material/Dialog'
 import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
@@ -31,13 +31,22 @@ import SearchIcon from '@mui/icons-material/Search'
 import { api } from '../api'
 import { PALETA } from '../paleta'
 
+/** Un destino ya leído por Gestión documental (2026-11-12): el destinatario o una copia. */
+export interface DestinoDado { nombre: string; cargo: string; institucion: string; rol: 'destinatario' | 'copia'; clave: string }
+
 interface Destino {
-  destino: { nombre: string; cargo: string; institucion: string }
+  destino: { nombre: string; cargo: string; institucion: string; rol?: 'destinatario' | 'copia'; clave?: string }
   institucion: { id: number; nombre: string; siglas: string; url_oficial: string; email: string; telefono: string; recepcion_canal?: string; recepcion_dato?: string; recepcion_nota?: string } | null
   persona: { email: string; celular: string; telefono: string } | null
   mesa_partes: string
   mesa_de: string
+  /** La unidad con sus superiores («Dirección Ejecutiva · Consejo Directivo · PRONABEC»): un homónimo se ve. */
+  ruta?: string
+  /** Sin forma segura de saber cuál es (homónimos de otras entidades), las que nombra el texto, para elegir. */
+  candidatas?: Candidata[]
 }
+
+interface Candidata { id: number; nombre: string; siglas: string; ruta: string; mesa_partes: string; mesa_de: string }
 
 /** Copiar al portapapeles: `navigator.clipboard` solo existe en https; por la red local (http)
  * se usa el método clásico con un campo oculto. */
@@ -55,6 +64,52 @@ async function copiar(texto: string): Promise<void> {
 
 const buscarEnLaWeb = (nombre: string) =>
   `https://www.google.com/search?q=${encodeURIComponent(`mesa de partes virtual ${nombre}`)}`
+
+/** Cuando el texto del destinatario nombra unidades homónimas de entidades distintas (la «Dirección
+ * Ejecutiva» de PRONABEC, la del CEC, la de una Red de Salud…), el servidor no adivina (2026-11-10,
+ * mesas_partes.nombrada): se muestran con su ruta y se elige. Nada se guarda: el destinatario sigue
+ * siendo texto. */
+function Candidatas({ lista, documentoId }: { lista: Candidata[]; documentoId?: number }) {
+  const [sinExtension, setSinExtension] = useState(false)
+  return (
+    <Box sx={{ mt: 0.5 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+        El directorio tiene más de una con ese nombre; elija la del destinatario:
+      </Typography>
+      {lista.map((c) => (
+        <Box key={c.id} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, py: 0.25 }}>
+          <Typography variant="body2" sx={{ flex: '1 1 auto', minWidth: 0, wordBreak: 'break-word' }}>
+            {c.ruta || c.nombre}
+          </Typography>
+          {c.mesa_partes ? (
+            <Button
+              size="small"
+              endIcon={<OpenInNewIcon />}
+              href={c.mesa_partes}
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={{ flexShrink: 0 }}
+              onClick={(e: React.MouseEvent) => {
+                if (!documentoId) return
+                e.preventDefault()
+                void abrirMesaDePartes(documentoId, c.mesa_partes).then((m) => setSinExtension(m === 'sin-extension'))
+              }}
+            >
+              Abrir su mesa
+            </Button>
+          ) : (
+            <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>Sin mesa virtual</Typography>
+          )}
+        </Box>
+      ))}
+      <DialogoInstalarExtension
+        abierto={sinExtension}
+        alCerrar={() => setSinExtension(false)}
+        alUsarVentana={documentoId ? () => void abrirVentanaApoyo(documentoId).catch(() => undefined) : undefined}
+      />
+    </Box>
+  )
+}
 
 function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLectura: boolean; alGuardado: () => void; documentoId?: number }) {
   const [anadiendo, setAnadiendo] = useState(false)
@@ -130,9 +185,9 @@ function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLec
         ) : (
           <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0, alignItems: 'center' }}>
             <Typography variant="caption" sx={{ color: canalVigente ? 'text.secondary' : PALETA.avisoOscuro }}>
-              {canalVigente ? `Recibe ${CANALES[canalVigente]?.toLowerCase() ?? canalVigente}` : inst ? 'Sin mesa de partes virtual' : 'No está en el directorio'}
+              {canalVigente ? `Recibe ${CANALES[canalVigente]?.toLowerCase() ?? canalVigente}` : inst ? 'Sin mesa de partes virtual' : r.candidatas?.length ? 'Sin mesa de partes registrada' : 'No está en el directorio'}
             </Typography>
-            {!soloLectura && !anadiendo && <Button size="small" onClick={() => setAnadiendo(true)}>{canalVigente ? 'Cambiar' : 'Indicar cómo recibe'}</Button>}
+            {!soloLectura && !anadiendo && !(!inst && r.candidatas?.length) && <Button size="small" onClick={() => setAnadiendo(true)}>{canalVigente ? 'Cambiar' : 'Indicar cómo recibe'}</Button>}
             {!inst && (
               <Button size="small" href={`/directorio?pestana=instituciones&q=${encodeURIComponent(r.destino.institucion || r.destino.nombre)}`} target="_blank">
                 Buscar en el directorio
@@ -156,6 +211,10 @@ function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLec
           </Tooltip>
         </Box>
       )}
+      {inst && r.ruta && r.ruta !== inst.nombre && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>{r.ruta}</Typography>
+      )}
+      {!inst && r.candidatas && r.candidatas.length > 0 && <Candidatas lista={r.candidatas} documentoId={documentoId} />}
       {inst?.recepcion_nota && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{inst.recepcion_nota}</Typography>}
       {contactos && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>{contactos}</Typography>}
       {r.mesa_partes && !soloLectura && !anadiendo && (
@@ -163,11 +222,9 @@ function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLec
       )}
       {anadiendo && (
         <Box sx={{ display: 'grid', gap: 1, mt: 0.75, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-          {!inst && (
-            <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
-              Se registrará en el directorio como «{nombreNuevo}».
-            </Typography>
-          )}
+          <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1' }}>
+            {inst ? `Se guardará en «${r.ruta || inst.nombre}».` : `Se registrará en el directorio como «${nombreNuevo}».`}
+          </Typography>
           <TextField select size="small" label="Cómo recibe documentos" value={canal} onChange={(e) => setCanal(e.target.value)} SelectProps={{ native: true }} InputLabelProps={{ shrink: true }}>
             <option value="">Elija…</option>
             {Object.entries(CANALES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
@@ -203,7 +260,10 @@ export default function MesaDePartes({
   soloLectura = false,
   pausa = 700,
   documentoId,
+  lista,
 }: {
+  /** Los destinos ya leídos (el destinatario y cada copia, 2026-11-12): con ellos no se leen los campos. */
+  lista?: DestinoDado[]
   /** Con él, «Abrir mesa de partes» pasa el documento a la extensión de Qillqa. */
   documentoId?: number
   nombre: string
@@ -217,19 +277,24 @@ export default function MesaDePartes({
   const [vuelta, setVuelta] = useState(0)
 
   // Se consulta con una pausa: mientras se escribe el destinatario no se pregunta a cada tecla.
+  const listaClave = JSON.stringify(lista ?? null)
   useEffect(() => {
-    if (!nombre.trim() && !institucion.trim()) {
+    if (!lista?.length && !nombre.trim() && !institucion.trim()) {
       setDestinos([])
       return
     }
     const t = setTimeout(() => {
       api<Destino[]>('/api/directorio/destinos', {
         method: 'POST',
-        body: JSON.stringify({ campos: { destinatario_nombre: nombre, destinatario_cargo: cargo, destinatario_institucion: institucion } }),
+        body: JSON.stringify({
+          campos: { destinatario_nombre: nombre, destinatario_cargo: cargo, destinatario_institucion: institucion },
+          ...(lista?.length ? { destinos: lista } : {}),
+        }),
       }).then(setDestinos).catch(() => setDestinos([]))
     }, pausa)
     return () => clearTimeout(t)
-  }, [nombre, cargo, institucion, vuelta, pausa])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nombre, cargo, institucion, vuelta, pausa, listaClave])
 
   if (!destinos.length) return null
   return (
@@ -239,7 +304,13 @@ export default function MesaDePartes({
         Mesa de partes
       </Typography>
       {destinos.map((r, i) => (
-        <Fila key={`${r.destino.nombre}-${i}`} r={r} soloLectura={soloLectura} documentoId={documentoId} alGuardado={() => setVuelta((v) => v + 1)} />
+        <Fragment key={`${r.destino.rol ?? 'destinatario'}-${r.destino.nombre}-${i}`}>
+          {/* Las copias, con su rótulo: cada una va a su propia mesa de partes (2026-11-12). */}
+          {r.destino.rol === 'copia' && destinos[i - 1]?.destino.rol !== 'copia' && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>Con copia</Typography>
+          )}
+          <Fila r={r} soloLectura={soloLectura} documentoId={documentoId} alGuardado={() => setVuelta((v) => v + 1)} />
+        </Fragment>
       ))}
     </Box>
   )
@@ -249,11 +320,20 @@ export default function MesaDePartes({
  * oficios seguidos a sus mesas de partes. */
 export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: number | null; alCerrar: () => void }) {
   const [doc, setDoc] = useState<{ numero_completo?: string; campos: Record<string, string> } | null>(null)
+  // null = aún leyendo (así la consulta sale una sola vez, ya con las copias)
+  const [lista, setLista] = useState<DestinoDado[] | undefined | null>(null)
   const [error, setError] = useState('')
   const [instalar, setInstalar] = useState(false)
   useEffect(() => {
     setDoc(null)
-    if (documentoId) api<{ numero_completo?: string; campos: Record<string, string> }>(`/api/documentos/${documentoId}`).then(setDoc).catch(() => setDoc({ campos: {} }))
+    setLista(null)
+    if (!documentoId) return
+    api<{ numero_completo?: string; campos: Record<string, string> }>(`/api/documentos/${documentoId}`).then(setDoc).catch(() => setDoc({ campos: {} }))
+    // El destinatario Y las copias (2026-11-12, Edison: «debería mostrarme también la mesa de partes de las con copias»),
+    // leídos por Gestión documental; sin ella (otra versión), solo el destinatario de los campos.
+    api<{ destinos: { clave: string; rol: 'destinatario' | 'copia'; cargo: string; entidad: string }[] }>(`/api/documentos/${documentoId}/destinos`)
+      .then((r) => setLista(r.destinos.length > 1 ? r.destinos.map((d) => ({ nombre: d.clave, cargo: d.cargo, institucion: d.entidad, rol: d.rol, clave: d.clave })) : undefined))
+      .catch(() => setLista(undefined))
   }, [documentoId])
   const c = doc?.campos ?? {}
   const sinDestino = doc && !(c.destinatario_nombre ?? '').trim() && !(c.destinatario_institucion ?? '').trim()
@@ -277,8 +357,8 @@ export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: nu
         <DialogoInstalarExtension abierto={instalar} alCerrar={() => setInstalar(false)} />
         {!doc && <Typography variant="body2" color="text.secondary">Buscando…</Typography>}
         {sinDestino && <Typography variant="body2" color="text.secondary">El documento aún no tiene destinatario.</Typography>}
-        {doc && !sinDestino && (
-          <MesaDePartes nombre={c.destinatario_nombre ?? ''} cargo={c.destinatario_cargo ?? ''} institucion={c.destinatario_institucion ?? ''} pausa={0} documentoId={documentoId ?? undefined} />
+        {doc && !sinDestino && lista !== null && (
+          <MesaDePartes nombre={c.destinatario_nombre ?? ''} cargo={c.destinatario_cargo ?? ''} institucion={c.destinatario_institucion ?? ''} pausa={0} documentoId={documentoId ?? undefined} lista={lista ?? undefined} />
         )}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
@@ -287,7 +367,7 @@ export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: nu
           <Button
             size="small"
             color="inherit"
-            sx={{ color: 'text.secondary', fontWeight: 500 }}
+            sx={{ color: 'text.secondary', fontWeight: 400 }}
             startIcon={<PictureInPictureAltOutlinedIcon />}
             onClick={() => {
               abrirVentanaApoyo(documentoId)
@@ -298,7 +378,7 @@ export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: nu
             Ventana de apoyo
           </Button>
         )}
-        <Button size="small" color="inherit" sx={{ color: 'text.secondary', fontWeight: 500 }} component={RouterLink} to="/contrasenas" onClick={alCerrar}>Contraseñas</Button>
+        <Button size="small" color="inherit" sx={{ color: 'text.secondary', fontWeight: 400 }} component={RouterLink} to="/contrasenas" onClick={alCerrar}>Contraseñas</Button>
         <Box sx={{ flex: 1 }} />
         <Button onClick={alCerrar}>Cerrar</Button>
       </DialogActions>
@@ -308,7 +388,7 @@ export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: nu
 }
 
 interface Faltantes {
-  sin_mesa: (NonNullable<Destino['institucion']> & { documentos: string[] })[]
+  sin_mesa: (NonNullable<Destino['institucion']> & { documentos: string[]; ruta?: string })[]
   sin_reconocer: { destino: string; documentos: string[] }[]
 }
 
@@ -339,7 +419,7 @@ export function DialogoMesasFaltantes({ abierto, alCerrar }: { abierto: boolean;
             {datos.sin_mesa.map((i) => (
               <Box key={i.id}>
                 <Fila
-                  r={{ destino: { nombre: '', cargo: '', institucion: '' }, institucion: i, persona: null, mesa_partes: '', mesa_de: '' }}
+                  r={{ destino: { nombre: '', cargo: '', institucion: '' }, institucion: i, persona: null, mesa_partes: '', mesa_de: '', ruta: i.ruta }}
                   soloLectura={false}
                   alGuardado={() => setVuelta((v) => v + 1)}
                 />
@@ -362,9 +442,6 @@ export function DialogoMesasFaltantes({ abierto, alCerrar }: { abierto: boolean;
           </>
         )}
       </DialogContent>
-      <DialogActions>
-        <Button onClick={alCerrar}>Cerrar</Button>
-      </DialogActions>
     </Dialog>
   )
 }

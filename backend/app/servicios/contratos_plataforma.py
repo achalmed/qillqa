@@ -30,6 +30,14 @@ def _interpretar(texto: str, tipos: tuple[str, ...] | None = None):
     return pegado.interpretar(texto, tipos)
 
 
+def _bloques(texto: str) -> list[str]:
+    """Los bloques YAML de un pegado, cada uno con su `tipo:` (2026-11-12: el seguimiento de varios documentos en un solo
+    resultado, un bloque por documento)."""
+    from app.servicios.pegado.lector import extraer_bloques
+
+    return extraer_bloques(texto)
+
+
 def _formatos() -> list[dict]:
     from app.servicios import pegado
 
@@ -78,7 +86,7 @@ def _respuesta(lectura, actual: dict | None = None, etiquetas_extra: dict | None
     return respuesta_lectura(lectura, actual, etiquetas_extra, dudosos)
 
 
-PEGADO_V1 = Superficie("pegado.v1", {"interpretar": lambda: _interpretar, "formatos": lambda: _formatos,
+PEGADO_V1 = Superficie("pegado.v1", {"interpretar": lambda: _interpretar, "bloques": lambda: _bloques, "formatos": lambda: _formatos,
                                      "constancia": lambda: _constancia, "opcion": lambda: _opcion, "respuesta": lambda: _respuesta,
                                      "fecha": lambda: _fecha, "comparar": lambda: _comparar})
 
@@ -159,16 +167,21 @@ async def _activas() -> list[dict]:
 
 
 async def _nombres(ids) -> dict[int, str]:
+    """{id: nombre}; una persona unida a otra lleva el nombre de la que quedó (2026-11-12, servicios/unidas.py)."""
     from sqlalchemy import select
 
     from app.db import SesionAsincrona
     from app.modelos import Persona
+    from app.servicios import unidas
 
     ids = {int(i) for i in ids or () if i}
     if not ids:
         return {}
     async with SesionAsincrona() as sesion:
-        return {p.id: p.nombre for p in (await sesion.execute(select(Persona).where(Persona.id.in_(ids)))).scalars().all()}
+        vigente = unidas.vigentes(await unidas.unido_de_personas(sesion, ids), ids)
+        nombres = {p.id: p.nombre for p in (await sesion.execute(
+            select(Persona).where(Persona.id.in_(set(vigente.values()))))).scalars().all()}
+    return {i: nombres[v] for i, v in vigente.items() if v in nombres}
 
 
 async def _existe(persona_id: int) -> bool:

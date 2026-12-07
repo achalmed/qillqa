@@ -9,14 +9,20 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy import text
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from app import plataforma
-from app.config import config
+from app.config import config, secreto_de_fabrica
 
 # Los `log.info` de la aplicación («Documento N compilado en 4,9 s», avisos de la escalera de
 # la firma…) no llegaban a api.log: uvicorn configura solo SUS loggers y el raíz quedaba sin
 # manejador (auditoría 2026-10-10). Nivel INFO al raíz, mismo formato que uvicorn.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
+# El token de sesión que viaja en la dirección de un WebSocket (`/api/chat/ws?token=…`) no se escribe en api.log
+# (2026-11-10): se tapa antes de que uvicorn anote la conexión.
+from app.servicios.registro_seguro import proteger_registro  # noqa: E402
+
+proteger_registro()
 from app.db import SesionAsincrona, engine, preparar_mediateca
 from app.modelos import Base
 from app.semillas import sembrar
@@ -26,6 +32,10 @@ from app.servicios.acerca import VERSION
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
+    if secreto_de_fabrica():
+        raise RuntimeError("JWT_SECRET falta o es el de fábrica: defina uno propio en el .env (openssl rand -hex 32) "
+                           "antes de arrancar. Con el de fábrica cualquiera firma una sesión de administrador.")
+    proteger_registro()   # otra vez al arrancar: alcanza a los manejadores que se hayan puesto después de cargar
     # Fase 1: el esquema se crea/actualiza al arrancar (Alembic llegará
     # cuando el modelo se estabilice).
     # La Mediateca, en su propia base (2026-10-19): se crea si falta, con sus tablas e índices.
@@ -47,6 +57,8 @@ async def ciclo_de_vida(app: FastAPI):
             "ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS recepcion_dato varchar(300) NOT NULL DEFAULT ''",
             "ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS recepcion_nota text NOT NULL DEFAULT ''",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS persona_id integer REFERENCES personas(id) ON DELETE SET NULL",
+            # Diccionario compartido (2026-11-28): de qué lengua es cada palabra; vacío, de cualquiera.
+            "ALTER TABLE palabras ADD COLUMN IF NOT EXISTS idioma varchar(5) NOT NULL DEFAULT ''",
         ):
             await conexion.execute(text(sql))
         # Datos al primer ingreso (2026-10-18, servicios/perfil.py::pide_bienvenida). Al crear la
@@ -76,6 +88,18 @@ async def ciclo_de_vida(app: FastAPI):
             "fecha_consulta varchar(20) NOT NULL DEFAULT ''",
             "norma varchar(300) NOT NULL DEFAULT ''",
             "ruc varchar(20) NOT NULL DEFAULT ''",
+            # Lugar por ubigeo (2026-10-27): departamento, provincia, distrito, centro poblado y código INEI.
+            "departamento varchar(60) NOT NULL DEFAULT ''",
+            "provincia varchar(60) NOT NULL DEFAULT ''",
+            "distrito varchar(80) NOT NULL DEFAULT ''",
+            "centro_poblado varchar(120) NOT NULL DEFAULT ''",
+            "ubigeo varchar(6) NOT NULL DEFAULT ''",
+            # El directorio completo de las entidades (2026-10-28): horario, correo de la mesa de partes virtual,
+            # procedencia de cada dato y pendientes.
+            "horario varchar(200) NOT NULL DEFAULT ''",
+            "email_mesa_partes varchar(200) NOT NULL DEFAULT ''",
+            "procedencia jsonb NOT NULL DEFAULT '[]'::jsonb",
+            "pendientes jsonb NOT NULL DEFAULT '{}'::jsonb",
         ):
             await conexion.execute(text(f"ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS {columna}"))
         # Directorio institucional: datos de contacto completos de las personas.
@@ -88,6 +112,27 @@ async def ciclo_de_vida(app: FastAPI):
             # Contactos como Google Contacts (2026-10-13): foto y etiquetas (grupos).
             "foto varchar(200) NOT NULL DEFAULT ''",
             "etiquetas jsonb NOT NULL DEFAULT '[]'::jsonb",
+            # Registro de visitas y gremios (2026-10-22): de dónde es y su organización fuera del directorio.
+            "lugar varchar(120) NOT NULL DEFAULT ''",
+            "organizacion varchar(200) NOT NULL DEFAULT ''",
+            # Ficha más fina (2026-10-23): nombres y apellidos aparte, otro celular y la formación.
+            "nombres varchar(100) NOT NULL DEFAULT ''",
+            "apellidos varchar(100) NOT NULL DEFAULT ''",
+            "celular2 varchar(80) NOT NULL DEFAULT ''",
+            "formacion varchar(200) NOT NULL DEFAULT ''",
+            # Las siglas de la organización aparte de su nombre (2026-10-27).
+            "organizacion_siglas varchar(40) NOT NULL DEFAULT ''",
+            # El cargo en la organización aparte del cargo en la institución (2026-10-27).
+            "organizacion_cargo varchar(120) NOT NULL DEFAULT ''",
+            # Repetidos (2026-10-23): la ficha unida apunta a la que quedó.
+            "unido_a integer",
+            # Lugar por ubigeo (2026-10-27): los campos de verdad; `lugar` queda como texto derivado.
+            "departamento varchar(60) NOT NULL DEFAULT ''",
+            "provincia varchar(60) NOT NULL DEFAULT ''",
+            "distrito varchar(80) NOT NULL DEFAULT ''",
+            "centro_poblado varchar(120) NOT NULL DEFAULT ''",
+            "direccion varchar(200) NOT NULL DEFAULT ''",
+            "ubigeo varchar(6) NOT NULL DEFAULT ''",
         ):
             await conexion.execute(text(f"ALTER TABLE personas ADD COLUMN IF NOT EXISTS {columna}"))
         # Cuentas: cambio de clave obligatorio, último latido y datos de la persona (nombres, DNI, correo, cargo;
@@ -110,6 +155,10 @@ async def ciclo_de_vida(app: FastAPI):
         await conexion.execute(
             text("ALTER TABLE notificaciones ADD COLUMN IF NOT EXISTS destino varchar(80) NOT NULL DEFAULT ''")
         )
+        # El documento de un aviso es de Gestión documental (su base, Qillqasqa Q5a): el modelo ya no tenía clave
+        # foránea, pero la tabla la conservaba y rechazaba el aviso de todo documento con número nuevo (2026-10-27,
+        # las primeras mociones de saludo programadas: «documento_id=426 is not present in table documentos»).
+        await conexion.execute(text("ALTER TABLE notificaciones DROP CONSTRAINT IF EXISTS notificaciones_documento_id_fkey"))
         # Fototeca: desde el 2026-10-19 sus tablas e índices viven en la base de la Mediateca
         # (app.db.preparar_mediateca, más arriba); las de aquí quedan solo como origen de la migración.
         # Las de la Mesa de Partes (la tabla `entradas` y sus índices) las hace su módulo: servicios/punku_db.py
@@ -162,10 +211,20 @@ app = FastAPI(
     ),
     version=VERSION,
     lifespan=ciclo_de_vida,
+    # Sin el esquema público (AD-04): solo con DOCUMENTACION_API=1 (config.py::documentacion_api).
+    docs_url="/docs" if config.documentacion_api else None,
+    redoc_url="/redoc" if config.documentacion_api else None,
+    openapi_url="/openapi.json" if config.documentacion_api else None,
 )
 
 # Módulos apagados desde Administración (2026-10-18): su API responde 403 `modulo_apagado`.
 app.add_middleware(modulos.GuardianModulos)
+
+# Respuestas comprimidas (2026-11-07): `vite preview` comprime sus archivos pero no lo que pasa por su proxy, y el
+# directorio completo (≈ 5 MB de JSON) viajaba entero por el enlace en cada guardado. Las respuestas parciales (206)
+# nunca se comprimen; los PDF, como imágenes y videos, ya vienen comprimidos.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf"))
 
 # Los módulos se montan por su manifiesto (fase 10.2, contrato de Tiqsi): app/plataforma.py dice qué routers
 # trae cada uno y en qué orden; tests/test_linea_base.py vigila que nada cambie (rutas, acceso y precedencia).

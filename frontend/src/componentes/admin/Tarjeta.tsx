@@ -27,7 +27,7 @@ export default function Tarjeta({
     <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, mb: 2, borderColor: PALETA.borde, borderRadius: 2, ...sx }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: texto ? 0.25 : 1 }}>
         {icono && <Box sx={{ display: 'flex', color: PALETA.textoSecundario, '& svg': { fontSize: 20 } }}>{icono}</Box>}
-        <Typography component="h3" sx={{ fontWeight: 600, fontSize: 15.5, flex: 1, minWidth: 0 }}>{titulo}</Typography>
+        <Typography component="h3" sx={{ fontWeight: 600, fontSize: 16, flex: 1, minWidth: 0 }}>{titulo}</Typography>
         {accion && <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>{accion}</Box>}
       </Box>
       {texto && (

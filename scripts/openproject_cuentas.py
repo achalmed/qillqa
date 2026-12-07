@@ -21,7 +21,7 @@ a cada persona y luego se borra.
 Uso:
   python3 scripts/openproject_cuentas.py             # simula: muestra a quién crearía y con qué rol
   python3 scripts/openproject_cuentas.py --aplicar   # crea las cuentas (pide confirmación)
-Rutas: el .env de Qillqa (base, ISR_RAIZ) y, por core/env.py (DESPACHO_DIR), `<despacho>/operaciones/openproject/.env`
+Rutas: el .env de Qillqa (base, ISR_RAIZ; en QILLQA_OPERACIONES de core/env.py) y, por core/env.py (DESPACHO_DIR), `<despacho>/operaciones/openproject/.env`
 (OPENPROJECT_PERFIL y OPENPROJECT_CONTENEDOR).
 """
 
@@ -225,7 +225,7 @@ def main() -> None:
     ap.add_argument("--aplicar", action="store_true", help="crea las cuentas (sin esto, simula)")
     args = ap.parse_args()
     cenv = core_env()
-    env = leer_env(RAIZ / ".env")
+    env = leer_env(Path(os.environ.get("QILLQA_OPERACIONES") or cenv.QILLQA_OPERACIONES) / ".env")   # ADR-15: el .env vive en el despacho
     op_ops = Path(os.environ.get("OPENPROJECT_OPERACIONES") or Path(cenv.DESPACHO_DIR) / "operaciones" / "openproject")   # ola 8: sin enlace; antes se leía de la carpeta de tareas del vault
     op_env = leer_env(op_ops / ".env")
     contenedor = op_env.get("OPENPROJECT_CONTENEDOR") or "openproject"

@@ -38,7 +38,7 @@ const dia = (iso: string) => {
 }
 
 function Fila({ p, icono, i }: { p: Paquete; icono: React.ReactNode; i: number }) {
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = new Date().toLocaleDateString('en-CA')   // la fecha de aquí, no la de UTC
   const fecha = p.inicio && p.fin && p.inicio !== p.fin ? `${dia(p.inicio)} → ${dia(p.fin)}` : dia(p.inicio || p.fin)
   return (
     <ButtonBase
@@ -125,7 +125,7 @@ export function BotonOpenProject({ clave, compacto = false }: { clave: string; c
   const url = useEnlaceOpenProject(clave)
   if (!url) return null
   return (
-    <Tooltip title="Su reflejo en OpenProject: ahí se planifica (calendario, Gantt, tableros) y se comenta; el estado, el responsable y las fechas se actualizan solos desde Qillqa">
+    <Tooltip title="Planificar y comentar en OpenProject; estado, responsable y fechas llegan solos de Qillqa">
       <Button size="small" startIcon={<OpenInNewIcon />} onClick={() => window.open(url, '_blank', 'noopener')} sx={compacto ? { minWidth: 0 } : undefined}>
         {compacto ? 'OpenProject' : 'Ver en OpenProject'}
       </Button>
@@ -180,9 +180,8 @@ export function AdminOpenProject({ alAvisar }: { alAvisar: (tipo: 'success' | 'e
     >
       <Box>
         {!e.activa ? (
-          <Typography variant="body2">
-            <b>Apagada.</b> Para encenderla, en el <code>.env</code> de Qillqa: <code>OPENPROJECT_URL</code> (p. ej. http://localhost:8080) y
-            <code> OPENPROJECT_TOKEN</code> (OpenProject → Mi cuenta → Tokens de acceso → API, de una cuenta administradora); y reiniciar la API.
+          <Typography variant="body2" title="URL, p. ej. http://localhost:8080. El token sale de OpenProject → Mi cuenta → Tokens de acceso → API, de una cuenta administradora.">
+            <b>Apagada:</b> defina <code>OPENPROJECT_URL</code> y <code>OPENPROJECT_TOKEN</code> en el <code>.env</code> y reinicie la API.
           </Typography>
         ) : (
           <>
@@ -215,8 +214,8 @@ export function AdminOpenProject({ alAvisar }: { alAvisar: (tipo: 'success' | 'e
               ))}
             </Box>
             {sinCuenta.length > 0 && (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-                {sinCuenta.length} sin cuenta: no reciben en OpenProject lo que se les encarga en Qillqa. Se crean en <code>qillqa/openproject</code> con el mismo correo (perfil <code>usuarios</code> y <code>seeds/70_usuarios.rb</code>).
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }} title="Se crean en qillqa/openproject con el mismo correo (perfil usuarios y seeds/70_usuarios.rb).">
+                {sinCuenta.length} sin cuenta: no reciben en OpenProject lo que se les encarga en Qillqa.
               </Typography>
             )}
             {e.errores.length > 0 && (

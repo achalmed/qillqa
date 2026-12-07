@@ -1,7 +1,7 @@
 """Directorio institucional: siembra desde ~/Documents/bookmarks y consultas
 para el autocompletado.
 
-El proyecto de marcadores es la fuente: `DIRECTORIO_RAPIDO.md` (tablas de
+El proyecto de marcadores es la fuente: `directorio-rapido.md` (`DIRECTORIO_RAPIDO.md`, su nombre anterior; tablas de
 ministerios, poderes, autónomos y reguladores con su Mesa de Partes Virtual)
 y `instituciones/regiones/README.md` (los 25 GORE + Callao, con gobernador).
 El importador es IDEMPOTENTE (upsert por siglas/nombre) y solo rellena campos
@@ -14,11 +14,13 @@ import re
 from pathlib import Path
 
 from fastapi import HTTPException
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import and_, case, func, func as safunc, or_, select
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modelos import Enlace, Institucion, Persona
+from app.servicios import ubigeo
 
 # Nombre oficial de los ministerios (las tablas solo traen la sigla). Datos
 # estables; el resto de entidades usa el rótulo de la tabla como nombre.
@@ -434,7 +436,14 @@ def resumen_inst(i: Institucion) -> dict:
         "id": i.id, "nombre": i.nombre, "siglas": i.siglas, "tipo": i.tipo,
         "sector": i.sector, "nivel_gobierno": i.nivel_gobierno,
         "parent_id": i.parent_id, "region": i.region,
+        # Lugar por ubigeo (2026-10-27); `lugar` es el texto derivado sin la dirección (que va aparte).
+        "departamento": i.departamento or "", "provincia": i.provincia or "", "distrito": i.distrito or "",
+        "centro_poblado": i.centro_poblado or "", "ubigeo": i.ubigeo or "",
+        "lugar": ubigeo.lugar_de(i.departamento or "", i.provincia or "", i.distrito or "", i.centro_poblado or ""),
         "url_oficial": i.url_oficial, "url_mesa_partes": i.url_mesa_partes,
+        # El directorio completo de las entidades (2026-10-28).
+        "horario": i.horario or "", "email_mesa_partes": i.email_mesa_partes or "",
+        "procedencia": list(i.procedencia or []), "pendientes": dict(i.pendientes or {}),
         "recepcion_canal": i.recepcion_canal, "recepcion_dato": i.recepcion_dato, "recepcion_nota": i.recepcion_nota,
         "email": i.email, "telefono": i.telefono, "direccion": i.direccion,
         "ruc": i.ruc,
@@ -457,6 +466,14 @@ def resumen_persona(p: Persona) -> dict:
         # las etiquetas o grupos.
         "foto": Path(p.foto).stem if p.foto else "",
         "etiquetas": list(p.etiquetas or []),
+        "lugar": p.lugar or "", "organizacion": p.organizacion or "",
+        # Lugar por ubigeo (2026-10-27): los campos de verdad detrás de `lugar`.
+        "departamento": p.departamento or "", "provincia": p.provincia or "", "distrito": p.distrito or "",
+        "centro_poblado": p.centro_poblado or "", "direccion": p.direccion or "", "ubigeo": p.ubigeo or "",
+        "nombres": p.nombres or "", "apellidos": p.apellidos or "", "celular2": p.celular2 or "", "formacion": p.formacion or "",
+        "organizacion_siglas": p.organizacion_siglas or "",
+        "organizacion_cargo": p.organizacion_cargo or "",
+        "unido_a": p.unido_a,
     }
 
 
@@ -533,9 +550,355 @@ async def buscar_personas(
     cond = _condicion_palabras(q, [
         Persona.nombre, Persona.cargo, Persona.email, Persona.email_alterno,
         Persona.celular, Persona.telefono, Persona.anexo, Persona.area,
-        Persona.oficina, Institucion.nombre, Institucion.siglas,
+        Persona.oficina, Persona.lugar, Persona.organizacion, Persona.celular2, Persona.formacion,
+        Institucion.nombre, Institucion.siglas,
     ])
     if cond is not None:
         consulta = consulta.where(cond)
     consulta = consulta.order_by(Persona.nombre).limit(limite)
     return list((await sesion.execute(consulta)).scalars().all())
+
+
+# Campos de texto que la institución que queda toma de las que se le unen cuando los tiene vacíos (2026-11-12).
+CAMPOS_UNIBLES_INST = ("siglas", "tipo", "sector", "nivel_gobierno", "region", "url_oficial", "url_mesa_partes", "email",
+                       "telefono", "direccion", "ruc", "departamento", "provincia", "distrito", "centro_poblado", "ubigeo",
+                       "horario", "email_mesa_partes", "recepcion_canal", "recepcion_dato", "recepcion_nota")
+# La fuente, la norma y la fecha de consulta son de cada ficha (de dónde salió ESE dato): no pasan a la que queda.
+
+
+def fusion_institucion(principal: dict, otras: list[dict]) -> dict:
+    """Lo que cambia en la institución que queda al unirle las `otras` (duplicados, 2026-11-12): cada campo vacío toma el
+    primero que lo tiene (el tipo «otro» cuenta como vacío) y las notas se suman con de dónde vienen. Nada se pisa. Pura."""
+    cambios: dict = {}
+    for campo in CAMPOS_UNIBLES_INST:
+        actual = (principal.get(campo) or "").strip()
+        if actual and not (campo == "tipo" and actual == "otro"):
+            continue
+        valor = next(((o.get(campo) or "").strip() for o in otras
+                      if (o.get(campo) or "").strip() and not (campo == "tipo" and o.get(campo) == "otro")), "")
+        if valor:
+            cambios[campo] = valor
+    notas = [n for n in [(principal.get("notas") or "").strip()] if n]
+    for o in otras:
+        if (o.get("notas") or "").strip() and o["notas"].strip() not in " ".join(notas):
+            notas.append(f"De «{o['nombre']}» (#{o['id']}): {o['notas'].strip()}")
+    if "\n".join(notas) != (principal.get("notas") or "").strip():
+        cambios["notas"] = "\n".join(notas)
+    return cambios
+
+
+def ficha_institucion(i: Institucion) -> dict:
+    """Los campos de una institución que cuenta `fusion_institucion`, más id, nombre y notas."""
+    return {"id": i.id, "nombre": i.nombre, "notas": i.notas or "",
+            **{c: getattr(i, c) or "" for c in CAMPOS_UNIBLES_INST}}
+
+
+async def ancestros_de(sesion, inst_id: int) -> list[int]:
+    """Las entidades superiores de una institución, de la inmediata a la raíz (corta en un ciclo)."""
+    salida: list[int] = []
+    actual = await sesion.get(Institucion, inst_id)
+    while actual is not None and actual.parent_id and actual.parent_id not in salida and actual.parent_id != inst_id:
+        salida.append(actual.parent_id)
+        actual = await sesion.get(Institucion, actual.parent_id)
+    return salida
+
+
+def _clave_nombre(nombre: str) -> str:
+    from app.servicios.lectura import normalizar
+    return normalizar(nombre or "").strip(" .")
+
+
+def misma_institucion(nombre: str, parent_id: int | None, activas: list[tuple[int, str, int | None]]) -> int | None:
+    """La institución activa con el mismo nombre (sin tildes ni mayúsculas) y la misma entidad superior, o None. Pura."""
+    clave = _clave_nombre(nombre)
+    return next((iid for iid, n, padre in activas if clave and _clave_nombre(n) == clave and padre == parent_id), None)
+
+
+def siglas_ajenas(siglas: str, activas: list[tuple[int, str]]) -> bool:
+    """¿Otra institución activa ya lleva estas siglas? Pura."""
+    clave = _clave_nombre(siglas)
+    return bool(clave) and any(_clave_nombre(s) == clave for _i, s in activas)
+
+
+# --------------------------------------------------------------------------
+# CREAR Y EDITAR UNA PERSONA (2026-11-12): la lógica de las rutas POST y PUT /api/directorio/personas vive aquí para
+# que la web y «directorio.v1» (el chat) validen igual. Los rechazos son excepciones con texto para la persona, que la
+# ruta traduce: ValueError → 422, PermissionError → 403, CampoDeCuenta → 409, LookupError → 404. Nada hace commit: lo
+# hace quien llama, con la bitácora en la misma transacción.
+# --------------------------------------------------------------------------
+
+class PersonaEntrada(BaseModel):
+    """Ficha de contacto de una autoridad o funcionario. Ampliada el
+    2026-09-04 a pedido de Edison: además del correo institucional, el
+    CELULAR (el dato que más se usa), el ANEXO (vía interna del Congreso),
+    la oficina/sede y el área. Todos opcionales."""
+    nombre: str
+    cargo: str = ""
+    tratamiento: str = ""
+    institucion_id: int | None = None
+    email: str = ""
+    email_alterno: str = ""
+    telefono: str = ""
+    celular: str = ""
+    anexo: str = ""
+    oficina: str = ""
+    area: str = ""
+    activo: bool = True
+    notas: str = ""
+    # Contactos (2026-10-13): las etiquetas o grupos. None = no se tocan (quien edita sin ellas,
+    # como el formulario de un documento, no las borra).
+    etiquetas: list[str] | None = None
+    # Registro de visitas y gremios (2026-10-22): de dónde es y su organización fuera del directorio. None = no se
+    # tocan (el formulario de un documento no los conoce y no debe borrarlos).
+    lugar: str | None = None
+    organizacion: str | None = None
+    # Ficha más fina (2026-10-23): nombres y apellidos aparte (con ellos se arma `nombre`), otro celular y la formación.
+    nombres: str | None = None
+    apellidos: str | None = None
+    celular2: str | None = None
+    formacion: str | None = None
+    # Las siglas de la organización aparte de su nombre (2026-10-27).
+    organizacion_siglas: str | None = None
+    # El cargo en la organización, aparte del de la institución (2026-10-27).
+    organizacion_cargo: str | None = None
+    # Lugar por ubigeo (2026-10-27, servicios/ubigeo.py): departamento → provincia → distrito del catálogo INEI, el centro
+    # poblado y la dirección exacta si aplican. Si llegan, `lugar` se deriva de ellos; si llega solo `lugar` (un cliente viejo
+    # o una carga por API), se parsea. None = no se toca.
+    departamento: str | None = None
+    provincia: str | None = None
+    distrito: str | None = None
+    centro_poblado: str | None = None
+    direccion: str | None = None
+
+
+# Lo que PersonaEntrada trae aparte de las columnas de siempre (se aplica solo si viene), con su largo.
+OPCIONALES_LARGO = {"organizacion": 200, "organizacion_siglas": 40, "organizacion_cargo": 120, "nombres": 100, "apellidos": 100, "celular2": 80, "formacion": 200}
+# El lugar (texto y campos por ubigeo) lo aplica `ubigeo.aplicar`.
+LUGAR_PERSONA = {"lugar", "departamento", "provincia", "distrito", "centro_poblado", "direccion"}
+OPCIONALES_PERSONA = {"etiquetas", *OPCIONALES_LARGO, *LUGAR_PERSONA}
+# Las columnas de siempre: el PUT de la web las reemplaza todas (lo que no viaja queda en su valor por defecto).
+COLUMNAS_PERSONA = tuple(c for c in PersonaEntrada.model_fields if c not in OPCIONALES_PERSONA)
+# Lo que «directorio.v1» deja escribir: todo menos `activo` (dar de baja es del administrador, DELETE /personas).
+CAMPOS_DEL_CONTRATO = frozenset(c for c in PersonaEntrada.model_fields if c != "activo")
+
+
+class CampoDeCuenta(PermissionError):
+    """El cambio toca lo que dicta la cuenta de Qillqa de esa persona (se cambia en Mi perfil o en Administración)."""
+
+
+def limpio(texto: str | None, largo: int) -> str:
+    return re.sub(r"\s+", " ", texto or "").strip()[:largo]
+
+
+def nombre_de(datos: PersonaEntrada) -> str:
+    """El nombre completo: «Nombres Apellidos» si llegan por separado; si no, el `nombre` que vino."""
+    partes = [limpio(datos.nombres, 100), limpio(datos.apellidos, 100)]
+    return " ".join(x for x in partes if x) or datos.nombre.strip()
+
+
+def aplicar_opcionales(p: Persona, datos: PersonaEntrada) -> None:
+    for campo, largo in OPCIONALES_LARGO.items():
+        valor = getattr(datos, campo)
+        if valor is not None:
+            setattr(p, campo, limpio(valor, largo))
+    # Las siglas, en mayúsculas, como se escriben (SUTEP, FEDIPA).
+    if datos.organizacion_siglas is not None:
+        p.organizacion_siglas = p.organizacion_siglas.upper()
+
+
+def telefonos_validos(datos: PersonaEntrada) -> None:
+    """Ningún teléfono entra pegado ni truncado (2026-10-27): celular, otro celular y fijo se validan y se limpian
+    antes de guardar; un número que no lo es da ValueError con el motivo."""
+    from app.servicios import contactos
+
+    for campo, rotulo in (("celular", "celular"), ("celular2", "otro celular"), ("telefono", "teléfono")):
+        valor = getattr(datos, campo)
+        if valor is not None:
+            setattr(datos, campo, contactos.validar_telefono(valor, rotulo))
+
+
+def sin_invitado(usuario) -> None:
+    if getattr(usuario, "rol", "") == "invitado":
+        raise PermissionError("La cuenta de invitado solo puede consultar.")
+
+
+def _cargos_sin_lugar(p: Persona) -> None:
+    # El cargo es solo el cargo: el lugar ya está en sus campos (2026-10-27).
+    from app.servicios import contactos
+
+    p.cargo = contactos.cargo_sin_lugar(p.cargo, p)
+    p.organizacion_cargo = contactos.cargo_sin_lugar(p.organizacion_cargo or "", p)
+
+
+async def crear_persona(sesion: AsyncSession, datos: PersonaEntrada, usuario, guardar: bool = True) -> Persona:
+    """La ficha nueva, validada. Con `guardar` (de fábrica) se agrega a la sesión, toma número y se anota en la
+    bitácora; sin él, solo se arma (una simulación, o para mirar antes si ya existe). ValueError si falta el nombre o un
+    teléfono no lo es; PermissionError si es la cuenta de invitado."""
+    from app.servicios import contactos
+
+    datos.nombre = nombre_de(datos)
+    if not datos.nombre:
+        raise ValueError("El nombre es obligatorio.")
+    sin_invitado(usuario)
+    telefonos_validos(datos)
+    p = Persona(origen="manual", **datos.model_dump(exclude=OPCIONALES_PERSONA),
+                etiquetas=contactos.limpiar_etiquetas(datos.etiquetas or []))
+    aplicar_opcionales(p, datos)
+    ubigeo.aplicar(p, datos)
+    _cargos_sin_lugar(p)
+    if guardar:
+        await guardar_persona_nueva(sesion, p, usuario)
+    return p
+
+
+async def guardar_persona_nueva(sesion: AsyncSession, p: Persona, usuario) -> None:
+    from app.servicios.eventos_bandeja import anotar_bitacora
+
+    sesion.add(p)
+    await sesion.flush()
+    await anotar_bitacora(sesion, usuario, "directorio", f"Agregó al directorio a «{p.nombre}» ({p.cargo or 'sin cargo'})")
+
+
+async def cuenta_de(sesion: AsyncSession, persona_id: int):
+    """La cuenta de Qillqa (no invitada) cuya ficha es esta persona, o None."""
+    from app.modelos import Usuario
+
+    return (await sesion.execute(select(Usuario).where(Usuario.persona_id == persona_id, Usuario.rol != "invitado"))).scalars().first()
+
+
+def choques_con_cuenta(p: Persona, datos: PersonaEntrada, cuenta) -> None:
+    """Si es la ficha de una cuenta de Qillqa, lo que dicta la cuenta se cambia en Mi perfil o en Administración
+    (servicios/cuentas.py; un solo lugar de verdad, 2026-10-12): CampoDeCuenta si `datos` lo cambiaría."""
+    from app.servicios import cuentas
+
+    if cuenta is None:
+        return
+    cambiados = {k: v for k, v in datos.model_dump(exclude=OPCIONALES_PERSONA).items() if getattr(p, k, None) != v}
+    choques = cuentas.conflictos_con_cuenta(cambiados, cuentas.dictado_por_cuenta(cuenta))
+    if choques:
+        raise CampoDeCuenta(f"{cuenta.nombre_completo} tiene cuenta en Qillqa: su "
+                            f"{', '.join(cuentas.ROTULOS_CUENTA[c] for c in choques)} se cambia en Mi perfil "
+                            "o en Administración, y el directorio lo toma de ahí.")
+
+
+def ficha_en_texto(p: Persona) -> str:
+    return f"{p.nombre} ({p.cargo or 'sin cargo'})"
+
+
+async def anotar_edicion(sesion: AsyncSession, usuario, anterior: str, p: Persona) -> None:
+    from app.servicios.eventos_bandeja import anotar_bitacora
+
+    await anotar_bitacora(sesion, usuario, "directorio", f"Actualizó en el directorio: {anterior} → «{p.nombre}» ({p.cargo or 'sin cargo'})")
+
+
+async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEntrada, usuario, anotar: bool = True) -> Persona:
+    """Reemplaza la ficha con `datos` (las columnas de siempre se reemplazan todas; lo opcional que viene en None no se
+    toca), como el PUT de la web. Para cambiar solo algunos campos, `entrada_parcial`. LookupError si no existe;
+    ValueError si falta el nombre o un teléfono no lo es; CampoDeCuenta si toca lo que dicta su cuenta. Con `anotar`
+    (de fábrica), la bitácora."""
+    from app.servicios import contactos
+
+    p = await sesion.get(Persona, persona_id)
+    if p is None:
+        raise LookupError("La persona no existe.")
+    anterior = ficha_en_texto(p)
+    datos.nombre = nombre_de(datos)
+    if not datos.nombre:
+        raise ValueError("El nombre es obligatorio.")
+    telefonos_validos(datos)
+    choques_con_cuenta(p, datos, await cuenta_de(sesion, p.id))
+    # Quien cambia solo el nombre completo (el formulario de un documento) deja viejos los nombres y apellidos: se vacían
+    # y el formulario del Directorio los vuelve a proponer.
+    if datos.nombres is None and datos.apellidos is None and datos.nombre != p.nombre:
+        p.nombres, p.apellidos = "", ""
+    for campo, valor in datos.model_dump(exclude=OPCIONALES_PERSONA).items():
+        setattr(p, campo, valor)
+    if datos.etiquetas is not None:
+        p.etiquetas = contactos.limpiar_etiquetas(datos.etiquetas)
+    aplicar_opcionales(p, datos)
+    ubigeo.aplicar(p, datos)
+    _cargos_sin_lugar(p)
+    if anotar:
+        await anotar_edicion(sesion, usuario, anterior, p)
+    return p
+
+
+def _motivo_de_forma(e: ValidationError) -> str:
+    campos = sorted({str(err["loc"][0]) for err in e.errors() if err.get("loc")})
+    return f"No tiene la forma esperada: {', '.join(campos)}." if campos else "Un dato no tiene la forma esperada."
+
+
+def _campos_conocidos(datos: dict) -> dict:
+    """`datos` como dict, sin claves que el contrato no escribe (ValueError si trae alguna). Pura."""
+    if not isinstance(datos, dict):
+        raise ValueError("Los datos de la persona van como un diccionario.")
+    ajenos = sorted(set(datos) - CAMPOS_DEL_CONTRATO)
+    if ajenos:
+        raise ValueError(f"Esto no se cambia por aquí: {', '.join(ajenos)}.")
+    return dict(datos)
+
+
+def entrada_nueva(datos: dict) -> PersonaEntrada:
+    """La entrada de una persona nueva desde un dict (el chat). ValueError si trae un campo que no se escribe por aquí
+    o uno con la forma equivocada. Pura."""
+    datos = _campos_conocidos(datos)
+    try:
+        return PersonaEntrada(**{"nombre": "", **datos})
+    except ValidationError as e:
+        raise ValueError(_motivo_de_forma(e)) from None
+
+
+def entrada_parcial(p: Persona, cambios: dict) -> PersonaEntrada:
+    """La edición PARCIAL (2026-11-12): una entrada que deja la ficha como está salvo en `cambios`. El PUT de la web
+    reemplaza la ficha entera; desde el chat eso no debe pasar. Las columnas de siempre salen de la ficha; lo opcional
+    queda en None (no se toca) salvo lo que cambia. Si cambian los nombres o los apellidos, el otro sale de la ficha
+    (para que el nombre completo no pierda la mitad); si cambia solo `nombre`, nombres y apellidos se vacían, como en
+    la web. ValueError si `cambios` está vacío o trae un campo que no se escribe por aquí. Pura."""
+    cambios = _campos_conocidos(cambios)
+    if not cambios:
+        raise ValueError("No hay nada que cambiar.")
+    base: dict = {c: getattr(p, c) for c in COLUMNAS_PERSONA}
+    for c in COLUMNAS_PERSONA:
+        if c not in ("institucion_id", "activo") and base[c] is None:
+            base[c] = ""
+    if "nombres" in cambios or "apellidos" in cambios:
+        base["nombres"], base["apellidos"] = p.nombres or "", p.apellidos or ""
+    base.update(cambios)
+    try:
+        return PersonaEntrada(**base)
+    except ValidationError as e:
+        raise ValueError(_motivo_de_forma(e)) from None
+
+
+async def posible_duplicado(sesion: AsyncSession, ficha: dict, sin: int | None = None) -> dict | None:
+    """La persona activa que ya parece ser esta (mismo celular, correo o nombre: la regla de `contactos.Indice`, la de
+    importar y la de la mesa virtual), {id, nombre, cargo, motivo}, o None. `sin`: una que no cuenta (ella misma)."""
+    from app.servicios import contactos
+
+    activas = [resumen_persona(x) for x in (await sesion.execute(select(Persona).where(Persona.activo.is_(True)))).scalars()
+               if x.id != sin]
+    hallado = contactos.Indice(activas).buscar(ficha)
+    if not hallado:
+        return None
+    otra = next(x for x in activas if x["id"] == hallado[0])
+    return {"id": otra["id"], "nombre": otra["nombre"], "cargo": otra["cargo"], "motivo": contactos.MOTIVO[hallado[1]]}
+
+
+def recibidos_de(fichas: list[dict], persona_id: int | None = None, institucion_id: int | None = None) -> list[dict]:
+    """Lo recibido de una persona o de una institución del Directorio (2026-11-14, la sección «Documentos» de su ficha):
+    las fichas de «recibidos.v1» cuyo `remitente_persona_id` o `remitente_institucion_id` es ese número (la Mesa de Partes
+    los guarda al reconocer al remitente), del más nuevo al más viejo, como {id, numero, fecha, asunto, estado}. Pura."""
+    salida = []
+    for f in fichas or []:
+        if persona_id is not None and f.get("remitente_persona_id") != persona_id:
+            continue
+        if institucion_id is not None and f.get("remitente_institucion_id") != institucion_id:
+            continue
+        if persona_id is None and institucion_id is None:
+            continue
+        salida.append({"id": f["id"], "numero": f.get("documento") or f.get("nombre_original") or f"Recibido {f['id']}",
+                       "fecha": str(f.get("fecha") or "")[:10], "asunto": " ".join(str(f.get("asunto") or "").split()),
+                       "estado": f.get("estado") or ""})
+    salida.sort(key=lambda x: (x["fecha"], x["id"]), reverse=True)
+    return salida
+
