@@ -134,10 +134,13 @@ PUBLICAS_CONOCIDAS = {
     # (`file://`, origen nulo) y consultan sin cabeceras ni cookies, así que estas cuatro leen sin sesión y responden con
     # `Access-Control-Allow-Origin: *`. ESCRIBIR sí pide `solo_administrador` (`PUT /api/obs/cabina/{fuente}`,
     # `PUT /api/obs/textos-al-aire`). `marca/{ruta:path}` sirve solo imágenes y no sale de su carpeta (`_dentro`);
-    # `cabina/{fuente}` vacía los campos cuando el rótulo no está visible. Queda UNA brecha, abierta a sabiendas y no
-    # perdonada: `al-aire` entrega los textos de TODAS las páginas sin filtrar por visibilidad
-    # (`wayra/escenas.py::al_aire`), de modo que un rótulo preparado y aún no emitido es legible por quien sepa la URL;
-    # se cierra en wayra filtrándolo como ya hace `cabina`, no aflojando esta lista.
+    # `al-aire` entrega los textos de todas las páginas sin filtrar, y `cabina/{fuente}` vacía los suyos cuando el rótulo
+    # no está visible: la diferencia es CORRECTA, no un descuido (comprobado el 2026-12-07). Un rótulo tiene `visible` y
+    # puede publicarse oculto, así que publicarlo y mostrarlo son dos pasos; el texto de una página no tiene ese estado:
+    # escribirlo ES ponerlo al aire (`wayra/escenas.py::cambiar`, único escritor de `cabina/textos.json`, y cada página
+    # lo aplica en el siguiente sondeo), y lo que se está redactando vive en el panel y no sale por aquí
+    # (`kit/_base/obs.js::seguirAlAire`: «las vistas previas del panel muestran lo que se está escribiendo, no lo que
+    # está al aire»). Nada preparado y sin emitir pasa por estas cuatro.
     "/api/obs/al-aire", "/api/obs/marca-al-aire", "/api/obs/cabina/{fuente}", "/api/obs/marca/{ruta:path}",
     # El editor de fotos (Tullpu, editores E2a, 2026-10-20): sus páginas y su API las protege la cookie del editor, que da
     # `POST /api/fotos/sesion` con la ficha (el marco no manda cabeceras), como antes /estudio/; borrarla no pide nada.
