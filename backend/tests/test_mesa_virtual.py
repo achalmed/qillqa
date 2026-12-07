@@ -130,6 +130,15 @@ PUBLICAS_CONOCIDAS = {
     # Y los textos del perfil de marca con que sus piezas llenan {{titular}}, {{cargo}}, {{lema}}… (Wayra, 2026-11-14): solo
     # lo que la transmisión muestra, nunca las rutas del perfil (`wayra/config.py::textos_del_perfil`).
     "/api/obs/perfil",
+    # Y la cabina en vivo (Wayra, 2026-12-07, decisión del autor): las páginas que corren DENTRO de OBS son locales
+    # (`file://`, origen nulo) y consultan sin cabeceras ni cookies, así que estas cuatro leen sin sesión y responden con
+    # `Access-Control-Allow-Origin: *`. ESCRIBIR sí pide `solo_administrador` (`PUT /api/obs/cabina/{fuente}`,
+    # `PUT /api/obs/textos-al-aire`). `marca/{ruta:path}` sirve solo imágenes y no sale de su carpeta (`_dentro`);
+    # `cabina/{fuente}` vacía los campos cuando el rótulo no está visible. Queda UNA brecha, abierta a sabiendas y no
+    # perdonada: `al-aire` entrega los textos de TODAS las páginas sin filtrar por visibilidad
+    # (`wayra/escenas.py::al_aire`), de modo que un rótulo preparado y aún no emitido es legible por quien sepa la URL;
+    # se cierra en wayra filtrándolo como ya hace `cabina`, no aflojando esta lista.
+    "/api/obs/al-aire", "/api/obs/marca-al-aire", "/api/obs/cabina/{fuente}", "/api/obs/marca/{ruta:path}",
     # El editor de fotos (Tullpu, editores E2a, 2026-10-20): sus páginas y su API las protege la cookie del editor, que da
     # `POST /api/fotos/sesion` con la ficha (el marco no manda cabeceras), como antes /estudio/; borrarla no pide nada.
     "/api/fotos", "/api/fotos/{ruta:path}", "/api/fotos/sesion",

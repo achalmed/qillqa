@@ -84,7 +84,7 @@ def test_el_bloque_se_lee_con_sus_sinonimos():
 def test_sin_sumilla_ni_pedido_no_se_aplica():
     le = pegado.interpretar("tipo: proyecto-ley-recibido\nversion: 1\norigen: diputado\n", ("proyecto-ley-recibido",))
     assert not le.valido
-    assert any("Sumilla" in e for e in le.errores) and any("pide al despacho" in e for e in le.errores)
+    assert any("Sumilla" in e for e in le.errores) and any("pide a la entidad" in e for e in le.errores)
 
 
 def test_el_ejemplo_del_prompt_se_lee_sin_avisos():
@@ -112,7 +112,7 @@ def test_el_mensaje_tiene_los_rotulos_del_prompt():
     texto = r.proyecto_recibido(d, date(2026, 11, 3))
     for rotulo in ("⚖️ *PROYECTO DE LEY RECIBIDO*", "📌 *Ley que promueve las ferias de productores agrarios*",
                    "👤 Propone: Asociación de Productores de Valle Alto", "🔢 N.°: sin presentar", "📥 Llegó: 01/11/2026 por WhatsApp",
-                   "🔖 Registro STD: N.° 2437652", "🙋 Pide al despacho: patrocinarlo", "📝 QUÉ PROPONE:",
+                   "🔖 Registro STD: N.° 2437652", "🙋 Pide a la entidad: patrocinarlo", "📝 QUÉ PROPONE:",
                    "📚 Normas: Ley 27972 (art. 83)", "⚠️ Alertas: Sin análisis costo-beneficio (art. 106 f)",
                    "⏳ PLAZO: 05/11/2026 (2 días)", "🚦 PRIORIDAD: MEDIA"):
         assert rotulo in texto, rotulo
