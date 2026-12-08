@@ -475,3 +475,113 @@ def test_reenviar_un_recibido_citando_un_aviso_anterior(monkeypatch):
     lista = asyncio.run(avisos_chat._avisos_de_recibido("entrada:7"))
     assert [x["id"] for x in lista] == [850, 800] and lista[1]["resumen"] == "📌 NUEVO DOCUMENTO RECIBIDO"
     assert lista[0]["tema"] == "Recibidos · Nacional"
+
+
+def test_quitar_de_telegram_no_toca_nada_de_qillqa(monkeypatch):
+    """2026-12-07: desde la ficha se saca del grupo la copia de un aviso; el aviso sigue en el chat y el documento, igual."""
+    import asyncio
+
+    quitados = []
+
+    class Chat:
+        """El chat con `quitar_copia`: solo retira la copia del grupo y dice qué hizo."""
+        def telegram_activo(self):
+            return True
+
+        async def quitar_copia(self, mensaje_id):
+            quitados.append(mensaje_id)
+            return {"quitado": True, "motivo": ""}
+
+    monkeypatch.setattr(avisos_chat, "opcional", lambda nombre: Chat() if nombre == "conversaciones.v1" else None)
+    assert avisos_chat._telegram_gobernable() == {"puede": True, "motivo": ""}
+    assert asyncio.run(avisos_chat._quitar_de_telegram(901)) == {"quitado": True, "motivo": ""}
+    assert quitados == [901]
+    # El chat no borra el mensaje ni avisa a nadie más: lo único que se le pidió fue la copia.
+    assert not hasattr(Chat, "borrar") and not hasattr(Chat, "actualizar")
+
+
+def test_quitar_de_telegram_apagado_con_su_motivo(monkeypatch):
+    """Sin chat, con un chat de antes de `quitar_copia` o con el puente apagado: la acción se apaga y dice por qué."""
+    import asyncio
+
+    class Viejo:
+        """El chat de antes del 2026-12-07: publica avisos pero no sabe quitar su copia."""
+        async def del_sistema(self, entidad):
+            return []
+
+    class Apagado(Viejo):
+        def telegram_activo(self):
+            return False
+
+        async def quitar_copia(self, mensaje_id):
+            raise AssertionError("con el puente apagado no se le pide nada al chat")
+
+    class Rota(Viejo):
+        def telegram_activo(self):
+            return True
+
+        async def quitar_copia(self, mensaje_id):
+            raise RuntimeError("el grupo no responde")
+
+    for chat, trozo in ((None, "no está montado"), (Viejo(), "todavía no sabe"), (Apagado(), "está apagado")):
+        monkeypatch.setattr(avisos_chat, "opcional", lambda nombre, c=chat: c if nombre == "conversaciones.v1" else None)
+        estado = avisos_chat._telegram_gobernable()
+        assert estado["puede"] is False and trozo in estado["motivo"]
+        quitado = asyncio.run(avisos_chat._quitar_de_telegram(901))
+        assert quitado["quitado"] is False and quitado["motivo"] == estado["motivo"]
+    # Lo que el chat no pudo hacer tampoco levanta: la ficha lo dice y nada más.
+    monkeypatch.setattr(avisos_chat, "opcional", lambda nombre: Rota() if nombre == "conversaciones.v1" else None)
+    assert asyncio.run(avisos_chat._quitar_de_telegram(901)) == {"quitado": False, "motivo": "El chat no pudo quitarla (RuntimeError)."}
+
+
+def test_la_superficie_de_redaccion_ofrece_gobernar_telegram():
+    """Punku (la Mesa de Partes) no habla con el chat: pide por «redaccion.v1» quitar la copia y saber si se puede."""
+    assert "quitar_de_telegram" in dir(avisos_chat.REDACCION_V1) and "telegram_gobernable" in dir(avisos_chat.REDACCION_V1)
+    assert avisos_chat.REDACCION_V1.quitar_de_telegram is avisos_chat._quitar_de_telegram
+
+
+def test_los_avisos_dicen_que_fue_de_su_copia_en_telegram(monkeypatch):
+    """2026-12-07: la línea de la ficha distingue la copia que sigue, la que se quitó y el aviso que nunca salió."""
+    import asyncio
+
+    pedidas = []
+
+    class Chat:
+        async def del_sistema(self, entidad):
+            return [{"id": 800, "canal_id": 33, "texto": "📌 *NUEVO DOCUMENTO RECIBIDO*", "creado_en": "2026-12-07T09:00:00"},
+                    {"id": 850, "canal_id": 33, "texto": "👤 *RECIBIDO ASIGNADO*", "creado_en": "2026-12-07T12:00:00"},
+                    {"id": 900, "canal_id": 33, "texto": "🔁 *AVISO REENVIADO*", "creado_en": "2026-12-07T13:00:00"}]
+
+        async def canal(self, destino):
+            return {"id": 33, "nombre": "Recibidos · Nacional", "archivado": False}
+
+        async def copias_telegram(self, entidades):
+            pedidas.append(list(entidades))
+            return [{"entidad": "entrada:7", "mensaje_id": 800, "quitado_en": "2026-12-07T14:00:00"},
+                    {"entidad": "entrada:7", "mensaje_id": 900, "quitado_en": None}]
+
+    monkeypatch.setattr(avisos_chat, "opcional", lambda nombre: Chat() if nombre == "conversaciones.v1" else None)
+    lista = asyncio.run(avisos_chat._avisos_de_recibido("entrada:7"))
+    assert {x["id"]: x["copia"] for x in lista} == {900: "si", 850: "nunca", 800: "quitada"}
+    # Una sola consulta para todos los avisos: esto pinta fichas y listas.
+    assert pedidas == [["entrada:7"]]
+
+
+def test_sin_copias_telegram_la_ficha_no_afirma_nada_de_la_copia(monkeypatch):
+    """Un chat de antes del 2026-12-07, o que falla al responder: `copia` es None y la línea solo dice dónde está el aviso."""
+    import asyncio
+
+    class Viejo:
+        async def del_sistema(self, entidad):
+            return [{"id": 800, "canal_id": 33, "texto": "📌 *NUEVO DOCUMENTO RECIBIDO*", "creado_en": "2026-12-07T09:00:00"}]
+
+        async def canal(self, destino):
+            return {"id": 33, "nombre": "Recibidos · Nacional", "archivado": False}
+
+    class Rota(Viejo):
+        async def copias_telegram(self, entidades):
+            raise RuntimeError("el chat no responde")
+
+    for chat in (Viejo(), Rota()):
+        monkeypatch.setattr(avisos_chat, "opcional", lambda nombre, c=chat: c if nombre == "conversaciones.v1" else None)
+        assert [x["copia"] for x in asyncio.run(avisos_chat._avisos_de_recibido("entrada:7"))] == [None]

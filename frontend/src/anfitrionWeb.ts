@@ -30,6 +30,7 @@ import { EVENTO_RELACIONES } from './extensiones/consultaReferencias'
 import { configOP } from './openproject'
 import { configuracionAUrl, type Configuracion } from './consolidados'
 import { moduloActivo } from './modulos'
+import { llevarAHojas } from './llevarAHojas'
 import { esInstanciaPrueba } from './entornoPrueba'
 import { esSuDueno } from './fondo'
 import { DESDE_MENU } from './navegacion'
@@ -136,6 +137,10 @@ activarAnfitrionWeb({
     },
     'consolidados.vincular': (datos: { documento: string; nombre: string; configuracion: unknown; origen: string; tema: string; tabla?: unknown }) =>
       api('/api/consolidados/documentos', { method: 'POST', body: JSON.stringify(datos) }),
+    // «Llevar a Hojas» (2026-12-07, Edison: «el mejor lugar para el formato de tablas y figuras, del Observatorio y de
+    // Consolidados, va a ser el módulo Hojas»): una figura o un cuadro, con sus datos, nace como hoja (la figura se edita
+    // con todas sus herramientas). Devuelve la ruta; quien llama navega con su enrutador.
+    'hojas.llevar': llevarAHojas,
     'recibidos.ficha': (id: number | string) => api(`/api/entradas/${id}`),
     'pegado.registrar': async (datos: Parameters<typeof import('./pegar').registrarPegado>[0]) =>
       (await import('./pegar')).registrarPegado(datos),

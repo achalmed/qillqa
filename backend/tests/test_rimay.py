@@ -133,7 +133,8 @@ def test_el_registro_de_qillqa_solo_ofrece_lo_suyo():
     from app.servicios import registro_chat
 
     r = registro_chat.REGISTRO_V1
-    assert sorted(dir(r)) == ["archivo", "bloque_recibido", "clasificar", "de_telegram", "ofrecer_archivo", "reconocer_mensaje", "registrar"]
+    assert sorted(dir(r)) == ["actualizar_recibido", "archivo", "bloque_recibido", "clasificar", "de_telegram",
+                              "ofrecer_archivo", "reconocer_mensaje", "registrar"]
     assert r.reconocer_mensaje("hola", 1, False) is None
     contestacion = r.reconocer_mensaje("tipo: plan-de-tareas\nversion: 1\ntareas:\n  - titulo: Llamar\n", 9, False)
     assert contestacion["acciones"] == [{"texto": "Registrar en Tareas", "accion": "pegar_tareas", "mensaje_id": 9}]

@@ -53,6 +53,14 @@ PAQUETES = {
 # wip/2026-11-12-integraciones, 2026-11-12): un módulo que declare tarde va aquí mientras tanto.
 SIN_DECLARAR_PENDIENTE: dict[str, set[str]] = {}
 
+# Funciones que Qillqa YA PIDE y el proyecto que las ofrecerá todavía no tiene. Solo para lo que se programa a la vez en
+# los dos repositorios: aquí el código las pide con `opcional(...)`, comprueba que estén y, mientras no lleguen, ofrece su
+# acción apagada con el motivo (no da error). Cada línea se borra cuando la Superficie la ofrece, y
+# `test_lo_por_llegar_sigue_sin_llegar` avisa si alguien la deja de más.
+# Vacío desde el 2026-12-07: Rimay ya ofrece «conversaciones.v1».quitar_copia y .copias_telegram, que la ficha del
+# recibido, la de un documento y la de una actividad usan para gobernar desde Qillqa la copia de sus avisos en Telegram.
+POR_LLEGAR: set[tuple[str, str]] = set()
+
 
 def _carpeta(paquete: str) -> Path:
     spec = importlib.util.find_spec(paquete)
@@ -192,7 +200,7 @@ def test_cada_funcion_pedida_existe_y_se_llama_con_su_firma(paquete):
             continue
         if funcion not in SUPERFICIES[c]:
             # Los métodos de un dict o de None no son del contrato: la variable se reutilizó (no debería, pero no rompe).
-            if funcion not in ("get", "items", "keys", "values", "update", "pop", "setdefault"):
+            if funcion not in ("get", "items", "keys", "values", "update", "pop", "setdefault") and (c, funcion) not in POR_LLEGAR:
                 faltas.append(f"{donde}: «{c}».{funcion} no existe (ofrece: {', '.join(sorted(SUPERFICIES[c]))})")
             continue
         if llamada is not None:
@@ -200,6 +208,12 @@ def test_cada_funcion_pedida_existe_y_se_llama_con_su_firma(paquete):
             if motivo:
                 faltas.append(f"{donde}: «{c}».{funcion}(…) no cuadra con su firma: {motivo}")
     assert not faltas, "\n".join(faltas)
+
+
+def test_lo_por_llegar_sigue_sin_llegar():
+    """Lo que ya llegó no se queda en la lista de espera: si la Superficie lo ofrece, la línea de POR_LLEGAR se borra."""
+    ya = sorted(f"«{c}».{f}" for c, f in POR_LLEGAR if f in SUPERFICIES.get(c, {}))
+    assert not ya, f"{ya} ya existe: bórrelo de POR_LLEGAR, en esta prueba"
 
 
 @pytest.mark.parametrize("paquete", sorted(CARPETAS))

@@ -9,6 +9,9 @@ Agenda, Prensa y el seguimiento. El chat lo pide por «registro.v1»:
 - `bloque_recibido(texto)`: ¿trae un bloque `documento-recibido` válido? (sus imágenes son el documento);
 - `ofrecer_archivo(nombre, con_bloque_recibido)`: qué ofrecer con un archivo subido (Mesa de Partes o la Mediateca);
 - `registrar(...)`: «Registrar» el bloque de un mensaje en su módulo (con su constancia y el evento «chat.reconocido»);
+- `actualizar_recibido(texto, usuario_id, confirmar)`: un bloque `documento-recibido` que dice a qué recibido YA
+  REGISTRADO corrige (clave `recibido`) lo ACTUALIZA en su sitio en vez de crear otro (2026-12-07): sin `confirmar`
+  devuelve el antes y el después campo por campo y no escribe nada; con `confirmar` lo aplica y lo deja anotado;
 - `archivo(...)`: un archivo del chat entra por la puerta que le toca (Recibidos o la Mediateca);
 - `clasificar(nombre, como_foto)` y `de_telegram(...)`: lo que trae el puente de Telegram del chat (Rimay R2).
 
@@ -21,7 +24,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from urllib.parse import quote
+
 from app.servicios.contratos_plataforma import Superficie
+from app.servicios.pegado import actualizar
 
 # --- el chat reconoce un resultado de prompt pegado (2026-10-12, fase 9.3) ----------------------
 
@@ -76,6 +82,10 @@ RUTA_MODULO = {
     # La noticia o el comunicado que se comparte (2026-11-14, prompt 30): se registra aquí mismo y va al tema de su ámbito.
     "noticia": ("Noticias", "/chat"),
 }
+# Adónde lleva un bloque que CORRIGE un recibido ya registrado (2026-12-07): a su ficha de la Mesa de Partes, con el
+# mensaje para pegar y el recibido que el bloque nombra.
+RUTA_CORREGIR = "/recibidos?pegar={mid}&corrige={ident}"
+
 # Lo que el chat puede registrar solo (sin abrir el módulo), con un toque en «Registrar».
 REGISTRABLES = ("agenda-actividades", "pieza-de-prensa", "seguimiento-documento", "documento-recibido", "aporte-externo", "noticia")
 # Lo que se registra revisándolo en un diálogo DENTRO del chat (fase 9.6): el plan de tareas pide casar
@@ -117,6 +127,15 @@ def respuesta_reconocido(lectura, mensaje_id: int, con_pdf: bool) -> tuple[str, 
     if lectura.tipo in EN_EL_CHAT:
         # Una sola acción: revisar y registrar en el mismo chat (no además «Abrir en … y revisar»).
         return texto, [{"texto": f"Registrar en {modulo}", "accion": EN_EL_CHAT[lectura.tipo], "mensaje_id": mensaje_id}]
+    # Un resultado que CORRIGE un recibido ya registrado (2026-12-07, clave `recibido`): no se registra desde el chat,
+    # porque no hay nada que crear. Se dice a cuál corrige y se lleva a su ficha, donde se ve el antes y el después y
+    # una persona lo confirma; el número de registro, el trámite y los vínculos no se tocan nunca.
+    corrige = actualizar.identificador(v, lectura.tipo)
+    if corrige:
+        texto = (f"Reconocí un formato «{lectura.esquema.titulo if lectura.esquema else lectura.tipo}» que CORRIGE"
+                 f" el recibido {corrige}" + (f": {resumen}." if resumen else ".")
+                 + " No voy a registrarlo otra vez: ábralo para ver qué cambiaría y confirmarlo.")
+        return texto, [{"texto": f"Revisar el cambio en {corrige}", "ruta": RUTA_CORREGIR.format(mid=mensaje_id, ident=quote(corrige))}]
     if lectura.tipo in REGISTRABLES and (lectura.tipo != "documento-recibido" or con_pdf):
         acciones.append({"texto": f"Registrar en {modulo}", "accion": "registrar", "mensaje_id": mensaje_id})
     elif lectura.tipo == "documento-recibido":
@@ -302,6 +321,80 @@ async def registrar(texto_mensaje: str, archivos: list[dict], usuario_id: int, m
     return {"texto": texto, "entidad": entidad}
 
 
+# --- un bloque que CORRIGE un recibido ya registrado (2026-12-07) -------------------------------------------------
+
+async def actualizar_recibido(texto_mensaje: str, usuario_id: int, confirmar: bool = False,
+                              de_donde: str = "un resultado de prompt pegado") -> dict:
+    """Un bloque `documento-recibido` que dice a qué recibido YA REGISTRADO corrige (clave `recibido`) actualiza ESE
+    recibido en vez de crear otro (2026-12-07, Edison: «actualizar la información de documentos recibidos con prompts
+    para no eliminar un registro y subir de nuevo»). Dos pasos, y el primero no escribe nada:
+
+    - sin `confirmar`: → {recibido, titulo, cambios (el antes y el después campo por campo), texto, sin_cambios,
+      aplicado: False}. Nada se toca: es lo que la persona mira antes de decidir;
+    - con `confirmar`: lo aplica por «recibidos.v1».`actualizar_por_pegado` (la misma puerta de la web al volver a
+      pegar), deja la constancia en `pegados` y el evento «recibido.corregido_por_pegado». → lo mismo con
+      `aplicado: True`.
+
+    Lo que asignó el sistema (el número de registro, la serie, el estado del trámite, el expediente, los vínculos) no se
+    toca nunca: si el bloque lo contradice se rechaza ENTERO con el motivo, sin aplicar nada a medias
+    (`pegado/actualizar.INTOCABLES`). Un bloque que no cambia nada lo dice y no escribe.
+    `ValueError` con el motivo en español si no se puede. Su propia sesión; hace commit solo al confirmar."""
+    from app.db import SesionAsincrona
+    from app.modelos import Pegado, Usuario
+    from app.servicios import eventos_sistema
+    from app.servicios import pegado as svc_pegado
+    from app.servicios.pegado.asignar import con_anexos
+    from tiqsi.modulo import opcional
+
+    le = reconocer(texto_mensaje)
+    if le is None or not le.valido:
+        raise ValueError("El mensaje no trae un bloque válido.")
+    if le.tipo != "documento-recibido":
+        raise ValueError("Solo un resultado «documento recibido» corrige un recibido ya registrado.")
+    ident = actualizar.identificador(le.valores, le.tipo)
+    if not ident:
+        raise ValueError("El bloque no dice a qué recibido corrige: añada la clave «recibido» con su número de registro "
+                         "(REC-AAAA-NNNNN) o registre el documento como nuevo.")
+    recibidos = opcional("recibidos.v1")
+    if recibidos is None or "actualizar_por_pegado" not in dir(recibidos):
+        raise ValueError("La Mesa de Partes de esta versión no sabe actualizar un recibido desde un resultado pegado.")
+    como_registro = actualizar.como_registro(ident)
+    hallada = await recibidos.buscar(registro=ident) if como_registro else await recibidos.buscar(documento=ident)
+    if not hallada:
+        raise ValueError(f"No encontré «{ident}» en la Mesa de Partes: revise el número o registre el documento como nuevo.")
+    ficha = await recibidos.ficha_completa(hallada["id"])
+    if not ficha:
+        raise ValueError(f"No pude leer la ficha de «{ident}».")
+    campos, anexos, _ = svc_pegado.asignar(le)
+    campos = con_anexos(campos, anexos, ficha)
+    plan = actualizar.plan(campos, ficha, le.esquema, ident, f"entrada:{ficha['id']}",
+                           ficha.get("registro") or ident)
+    if plan.conflictos:
+        raise ValueError(actualizar.texto_plan(plan))
+    salida = {"recibido": ficha["id"], "registro": ficha.get("registro") or "", "titulo": plan.titulo,
+              "entidad": plan.entidad, "cambios": plan.filas, "sin_cambios": plan.sin_cambios,
+              "aplicado": False, "texto": actualizar.texto_plan(plan)}
+    if plan.sin_cambios or not confirmar:
+        return salida
+    await recibidos.actualizar_por_pegado(ficha["id"], plan.campos, usuario_id, pegado=None, de_donde=de_donde)
+    async with SesionAsincrona() as sesion:
+        usuario = await sesion.get(Usuario, usuario_id)
+        if usuario is None:
+            raise ValueError("La cuenta no existe.")
+        constancia = Pegado(usuario_id=usuario.id, tipo=le.tipo, version=le.version or 1, fuente=le.fuente,
+                            texto=texto_mensaje, campos_propuestos=campos, campos_aplicados=plan.campos,
+                            rechazados=[], entidad=plan.entidad)
+        sesion.add(constancia)
+        await sesion.flush()
+        await eventos_sistema.emitir_seguro(
+            sesion, "recibido.corregido_por_pegado", plan.entidad,
+            {"registro": salida["registro"], "campos": sorted(plan.campos), "de_donde": de_donde,
+             "usuario_id": usuario.id},
+            clave=f"recibido:{ficha['id']}:pegado:{constancia.id}", usuario=usuario)
+        await sesion.commit()
+    return {**salida, "aplicado": True, "texto": actualizar.texto_plan(plan, confirmado=True)}
+
+
 AMBITOS_NOTICIA = ("internacional", "nacional", "regional", "local")
 
 
@@ -438,4 +531,6 @@ REGISTRO_V1 = Superficie("registro.v1", {
     "reconocer_mensaje": lambda: reconocer_mensaje, "bloque_recibido": lambda: trae_bloque_recibido,
     "ofrecer_archivo": lambda: ofrecer_archivo, "registrar": lambda: registrar, "archivo": lambda: archivo,
     "clasificar": lambda: clasificar, "de_telegram": lambda: de_telegram,
+    # Un bloque que CORRIGE un recibido ya registrado (2026-12-07): el antes y el después, y su aplicación al confirmar.
+    "actualizar_recibido": lambda: actualizar_recibido,
 })

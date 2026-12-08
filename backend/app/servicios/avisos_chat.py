@@ -11,7 +11,10 @@ avisos viejos. Todo llega al chat por su contrato, «conversaciones.v1»:
 - lo vinculado cambió: se recomponen sus mensajes y se envían como «conversaciones.actualizar», también tras el
   commit (si quien cambió la entidad deshace, el mensaje no cambia);
 - lo que el chat pide para escribir (el anuncio de una tarea o una actividad, la tarjeta de un aviso viejo) Qillqa
-  lo ofrece como «redaccion.v1».
+  lo ofrece como «redaccion.v1»;
+- y por esa misma puerta cada módulo gobierna desde la ficha de su registro lo que ya salió al grupo de Telegram
+  (2026-12-07): ver qué copia tiene y en qué tema, quitarla del grupo sin tocar nada en Qillqa y volver a enviar el
+  aviso con los datos de hoy, citando el anterior.
 
 Las reglas puras (tarjetas, texto automático, la regla de un mensaje) se prueban en tests/test_chat_avisos.py,
 test_chat.py y test_redaccion_chat.py.
@@ -998,22 +1001,215 @@ async def _reenviar_recibido(ficha: dict, tema: str = "", texto: str = "", respo
     return {"mensaje_id": mid, "canal": canal["nombre"]}
 
 
+async def _copias_en_telegram(conversaciones, entidad: str) -> dict[int, str] | None:
+    """Qué fue de la copia de cada aviso de `entidad` en el grupo: {mensaje_id: «si» | «quitada»}; «nunca» no se guarda
+    (es no estar). None si el chat no sabe decirlo: entonces la ficha no afirma nada sobre la copia. Una sola consulta,
+    porque esto pinta fichas y listas (2026-12-07)."""
+    if "copias_telegram" not in dir(conversaciones):
+        return None
+    try:
+        filas = await conversaciones.copias_telegram([entidad]) or []
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudo preguntar al chat por las copias de %s en Telegram", entidad)
+        return None
+    return {int(c["mensaje_id"]): ("quitada" if c.get("quitado_en") else "si") for c in filas}
+
+
 async def _avisos_de_recibido(entidad: str, limite: int = 10) -> list[dict]:
-    """Los avisos vigentes del chat sobre un recibido, del más nuevo al más viejo, para elegir cuál citar al volver a
-    enviarlo: [{id, tema, creado_en, resumen}]."""
+    """Los avisos vigentes del chat sobre un recibido, del más nuevo al más viejo, para la línea de Telegram de la ficha
+    y para elegir cuál citar al volver a enviarlo: [{id, tema, creado_en, resumen, copia}]. `copia` dice qué fue de su
+    copia en el grupo —«si» (sigue), «quitada» (se quitó desde la ficha), «nunca» (no salió)— o None si el chat no lo
+    sabe decir: lo que no se sabe no se afirma."""
     conversaciones = opcional("conversaciones.v1")
     if conversaciones is None:
         return []
     salida_: list[dict] = []
     temas: dict[int, str] = {}
+    copias = await _copias_en_telegram(conversaciones, entidad)
     for m in list(reversed(await conversaciones.del_sistema(entidad)))[:limite]:
         cid = int(m["canal_id"])
         if cid not in temas:
             temas[cid] = ((await conversaciones.canal(str(cid))) or {}).get("nombre", "")
         primera = next((x for x in str(m.get("texto") or "").splitlines() if x.strip()), "")
         salida_.append({"id": m["id"], "tema": temas[cid], "creado_en": m.get("creado_en"),
-                        "resumen": re.sub(r"[*_]", "", primera).strip()[:120]})
+                        "resumen": re.sub(r"[*_]", "", primera).strip()[:120],
+                        "copia": None if copias is None else copias.get(int(m["id"]), "nunca")})
     return salida_
+
+
+# --- gobernar desde Qillqa lo que el sistema puso en Telegram (2026-12-07) ----------------------------------------------
+# El 2026-12-07, en Telegram Desktop, al querer borrar UN aviso del bot se marcó «Delete all from Qillqa», la casilla de
+# moderación que borra TODOS los mensajes del bot en TODOS los temas. Ese menú es de Telegram y no se puede cambiar: la
+# decisión de Edison es que lo que Qillqa manda al grupo se gobierne DESDE QILLQA (la ficha del registro), para que nadie
+# tenga que abrir ese menú. Quitar la copia no toca nada de Qillqa: el aviso sigue en el chat y el documento, igual. Lo
+# hace el chat («conversaciones.v1».quitar_copia); mientras no exista, la acción se ofrece apagada con su motivo.
+
+
+def _telegram_gobernable() -> dict:
+    """¿Se puede quitar desde aquí la copia que un aviso tiene en el grupo de Telegram? → {puede, motivo}. El motivo es
+    para decirlo en la pantalla: la acción se muestra apagada, nunca da error."""
+    conversaciones = opcional("conversaciones.v1")
+    if conversaciones is None:
+        return {"puede": False, "motivo": "El chat no está montado: desde aquí no se puede tocar Telegram."}
+    if "quitar_copia" not in dir(conversaciones):
+        return {"puede": False, "motivo": "Esta versión del chat todavía no sabe quitar la copia de un aviso en Telegram."}
+    try:
+        if "telegram_activo" in dir(conversaciones) and not conversaciones.telegram_activo():
+            return {"puede": False, "motivo": "El puente con Telegram está apagado: no hay copia en el grupo que quitar."}
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudo preguntar al chat si el puente con Telegram está puesto")
+    return {"puede": True, "motivo": ""}
+
+
+async def _quitar_de_telegram(mensaje_id: int) -> dict:
+    """Saca del grupo de Telegram la copia del aviso `mensaje_id` y NO TOCA NADA DE QILLQA: el aviso sigue en el chat y el
+    documento, igual. → {quitado, motivo}; nunca levanta: lo que no se pudo viene como `quitado` falso con su motivo."""
+    estado = _telegram_gobernable()
+    if not estado["puede"]:
+        return {"quitado": False, "motivo": estado["motivo"]}
+    conversaciones = opcional("conversaciones.v1")
+    try:
+        r = conversaciones.quitar_copia(int(mensaje_id))
+        if inspect.isawaitable(r):
+            r = await r
+    except Exception as e:  # noqa: BLE001
+        log.exception("No se pudo quitar de Telegram la copia del mensaje %s del chat", mensaje_id)
+        return {"quitado": False, "motivo": f"El chat no pudo quitarla ({type(e).__name__})."}
+    r = dict(r or {})
+    return {"quitado": bool(r.get("quitado")), "motivo": str(r.get("motivo") or "")}
+
+
+# Lo mismo, para Gestión documental («doc:<id>») y la Agenda («evento:<id>»), que comparten este camino: qué copia
+# tiene hoy cada registro, y volver a enviar su aviso con los datos de hoy citando el anterior (2026-12-07).
+
+
+async def _copias_telegram(entidades: list[str]) -> list[dict]:
+    """Qué copia tiene hoy en el grupo cada uno de esos registros («doc:12», «evento:9», «entrada:7»), por
+    «conversaciones.v1».copias_telegram: [{entidad, mensaje_id, canal_id, tema, copia_id, enviado_en, quitado_en}].
+    Sin chat (o con una versión que aún no lo sabe), [] y la ficha deja sus acciones apagadas; nunca falla."""
+    conversaciones = opcional("conversaciones.v1")
+    if conversaciones is None or not hasattr(conversaciones, "copias_telegram"):
+        return []
+    try:
+        return [dict(c) for c in await conversaciones.copias_telegram(list(entidades))]
+    except Exception:  # noqa: BLE001 — sin el estado, la ficha se abre igual
+        log.warning("No se pudieron leer las copias de Telegram de %s.", entidades, exc_info=True)
+        return []
+
+
+async def _avisos_de(entidad: str, limite: int = 10) -> list[dict]:
+    """Los avisos vigentes del chat sobre CUALQUIER registro («doc:12», «evento:9»), del más nuevo al más viejo, para
+    elegir cuál citar al volver a enviarlo (2026-12-07): el mismo listado que la Mesa de Partes, que nunca mira de qué
+    clase es la entidad."""
+    return await _avisos_de_recibido(entidad, limite)
+
+
+async def _tema_vigente(sesion: AsyncSession, nombre: str, datos: dict) -> str:
+    """El tema que las reglas vigentes le dan HOY a este aviso: el destino de la ÚNICA regla `publicar` de ese evento
+    que se cumple con estos datos; si ninguna o varias, "" (entonces el tema lo elige quien reenvía). Así una solicitud
+    por confirmar vuelve a «Solicitudes de reunión» y una actividad confirmada a «Agenda», «Pleno» o «Comisiones», sin
+    repetir aquí lo que ya saben las reglas (el automatismo que mueve el aviso viejo, `_mover_si_cambio_de_tema`, no se
+    toca: esto es volver a enviar a mano)."""
+    from app.modelos import ReglaEvento
+    from app.servicios.eventos_sistema import cumple
+
+    reglas = (await sesion.execute(select(ReglaEvento).where(
+        ReglaEvento.activa.is_(True), ReglaEvento.accion == "publicar"))).scalars()
+    destinos = {d for r in reglas if r.evento == nombre and cumple(r.condicion, datos) and (d := _destino(r, datos))}
+    return destinos.pop() if len(destinos) == 1 else ""
+
+
+async def _publicar_otra_vez(nombre: str, entidad: str, datos: dict, cuerpo: str, tema: str,
+                             responde_a_id: int | None) -> dict:
+    """El aviso otra vez en el chat y, por el puente de Rimay, en el grupo de Telegram, con sus archivos de hoy y
+    citando el anterior si se pide: el mismo camino de `_reenviar_recibido`. → {mensaje_id, canal}. LookupError si no
+    hay chat o el tema no existe."""
+    from app.servicios import redaccion_chat
+
+    conversaciones = opcional("conversaciones.v1")
+    if conversaciones is None:
+        raise LookupError("El chat no está disponible.")
+    canal = await conversaciones.canal(tema) if tema else None
+    if canal is None or canal["archivado"]:
+        raise LookupError("El tema del chat no existe.")
+    tarjeta = {**tarjeta_de(nombre, datos, cuerpo), "estilo": "mensaje", "firma": redaccion_chat.firma_de(nombre)}
+    mid = await conversaciones.publicar_sistema({
+        "canal_id": canal["id"], "texto": cuerpo, "entidad": entidad, "acciones": [{"texto": "Abrir", "entidad": entidad}],
+        "tarjeta": tarjeta, "adjuntos": await adjuntos_de(nombre, entidad, datos), "responde_a_id": responde_a_id})
+    return {"mensaje_id": mid, "canal": canal["nombre"]}
+
+
+async def _datos_del_documento(doc_id: int) -> dict:
+    """Lo que las reglas y la tarjeta necesitan de un documento para su aviso ({estado, tipo, numero, asunto}), por
+    «documentos.v1». LookupError si Gestión documental no está o el documento ya no está."""
+    documentos = opcional("documentos.v1")
+    if documentos is None:
+        raise LookupError("Gestión documental no está disponible.")
+    desc = (await documentos.descripciones([int(doc_id)])).get(int(doc_id))
+    if desc is None:
+        raise LookupError("Ese documento ya no está.")
+    return {"estado": str(desc.get("estado") or "").upper(), "tipo": str(desc.get("tipo") or ""),
+            "numero": str(desc.get("mostrado") or ""), "asunto": str(desc.get("asunto") or "")}
+
+
+async def _reenviar_documento(doc_id: int, tema: str = "", texto: str = "", responde_a_id: int | None = None) -> dict:
+    """«Volver a enviar» desde la ficha de un documento (2026-12-07): el aviso de su estado de HOY (o el `texto` que
+    escribió la persona), en el tema que le dan las reglas (o el que se elija), citando un aviso anterior con
+    `responde_a_id`. No cambia el estado ni toca el documento. → {mensaje_id, canal}."""
+    from app.db import SesionAsincrona
+    from app.servicios import redaccion_chat
+
+    datos = await _datos_del_documento(doc_id)
+    cuerpo = (texto or "").strip() or await redaccion_chat.vista_previa_documento(int(doc_id), datos["estado"])
+    if not cuerpo:
+        raise LookupError("No se pudo escribir el aviso de ese documento.")
+    async with SesionAsincrona() as sesion:
+        destino = tema or await _tema_vigente(sesion, "documento.estado", datos)
+    return await _publicar_otra_vez("documento.estado", f"doc:{int(doc_id)}", datos, cuerpo, destino, responde_a_id)
+
+
+async def _actividad_para_el_aviso(sesion: AsyncSession, evento_id: int) -> tuple[str, dict, str]:
+    """(nombre del hecho, datos, texto) del aviso de una actividad tal como saldría hoy. Una solicitud por confirmar se
+    anuncia como solicitud («evento.solicitado», tema «Solicitudes de reunión»); lo confirmado, como lo agendado
+    («evento.creado», tema «Agenda», «Pleno» o «Comisiones»): el nombre del hecho decide el texto Y, por las reglas, el
+    tema. LookupError si la Agenda no está o la actividad ya no está."""
+    from app.servicios import redaccion_chat
+
+    agenda = opcional("agenda.v1")
+    if agenda is None:
+        raise LookupError("La Agenda no está disponible.")
+    e = await agenda.evento(int(evento_id))
+    if e is None:
+        raise LookupError("Esa actividad ya no está.")
+    nombre = "evento.solicitado" if str(e.get("estado") or "") == "propuesto" else "evento.creado"
+    datos = {k: e.get(k) or "" for k in ("tipo", "estado", "titulo", "inicio", "lugar")}
+    if nombre == "evento.solicitado":
+        datos["tipo_nombre"] = (agenda.tipos() or {}).get(datos["tipo"], "")
+    return nombre, datos, await redaccion_chat.componer(sesion, nombre, f"evento:{int(evento_id)}", dict(datos))
+
+
+async def _vista_previa_actividad(evento_id: int) -> str:
+    """El aviso de una actividad tal como saldrá al volver a enviarlo (2026-12-07; lo que `vista_previa_documento` hace
+    con un documento). No escribe nada; "" si no se pudo escribir."""
+    from app.db import SesionAsincrona
+
+    async with SesionAsincrona() as sesion:
+        return (await _actividad_para_el_aviso(sesion, evento_id))[2]
+
+
+async def _reenviar_actividad(evento_id: int, tema: str = "", texto: str = "", responde_a_id: int | None = None) -> dict:
+    """«Volver a enviar» desde la ficha de una actividad (2026-12-07): su aviso con los datos de HOY (o el `texto` que
+    escribió la persona), en el tema que le dan las reglas según cómo está (por confirmar o confirmada) y de qué tipo es
+    (o el que se elija), citando un aviso anterior con `responde_a_id`. No cambia la actividad. → {mensaje_id, canal}."""
+    from app.db import SesionAsincrona
+
+    async with SesionAsincrona() as sesion:
+        nombre, datos, automatico = await _actividad_para_el_aviso(sesion, evento_id)
+        destino = tema or await _tema_vigente(sesion, nombre, datos)
+    cuerpo = (texto or "").strip() or automatico
+    if not cuerpo:
+        raise LookupError("No se pudo escribir el aviso de esa actividad.")
+    return await _publicar_otra_vez(nombre, f"evento:{int(evento_id)}", datos, cuerpo, destino, responde_a_id)
 
 
 REDACCION_V1 = Superficie("redaccion.v1", {"anuncio": lambda: _anuncio, "tarjetas_viejas": lambda: _tarjetas_viejas,
@@ -1023,4 +1219,13 @@ REDACCION_V1 = Superficie("redaccion.v1", {"anuncio": lambda: _anuncio, "tarjeta
                                            "vista_previa_documento": lambda: _vista_previa_documento,
                                            # Volver a enviar el aviso de un recibido, citando uno anterior (2026-11-15).
                                            "reenviar_recibido": lambda: _reenviar_recibido,
-                                           "avisos_de_recibido": lambda: _avisos_de_recibido})
+                                           "avisos_de_recibido": lambda: _avisos_de_recibido,
+                                           # Gobernar desde la ficha lo que salió al grupo de Telegram (2026-12-07):
+                                           # Gestión documental («doc:<id>») y la Agenda («evento:<id>»).
+                                           "copias_telegram": lambda: _copias_telegram,
+                                           "telegram_gobernable": lambda: _telegram_gobernable,
+                                           "quitar_de_telegram": lambda: _quitar_de_telegram,
+                                           "avisos_de": lambda: _avisos_de,
+                                           "vista_previa_actividad": lambda: _vista_previa_actividad,
+                                           "reenviar_documento": lambda: _reenviar_documento,
+                                           "reenviar_actividad": lambda: _reenviar_actividad})

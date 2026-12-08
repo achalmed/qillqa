@@ -15,6 +15,8 @@ Módulos (todos puros, probados en `backend/tests/test_pegado.py`):
 - `validar`: tipos, vocabularios, obligatorios, `null`.
 - `asignar`: de las claves del esquema a los campos del formulario (`destino`, `anexar_a`).
 - `comparar`: diferencias campo a campo (`nuevo`, `igual`, `distinto`, `dudoso`).
+- `actualizar`: el bloque que CORRIGE un registro que ya existe (2026-12-07): a qué registro va, qué no se deja
+  cambiar y el antes y el después que la persona confirma.
 
 Uso típico desde un endpoint `POST /api/<modulo>/pegar`:
 
@@ -24,12 +26,13 @@ Uso típico desde un endpoint `POST /api/<modulo>/pegar`:
     … cruces con la base (directorio, duplicados, agenda) …
     diferencias = comparar(lectura.esquema, campos, actual)
 """
+from .actualizar import Plan, identificador, plan, texto_plan
 from .asignar import asignar
 from .comparar import comparar
 from .esquemas import cargar, esquema_de, formatos, Esquema
 from .lector import Lectura, interpretar, extraer_bloque
 
 __all__ = [
-    "asignar", "comparar", "cargar", "esquema_de", "formatos", "Esquema",
+    "asignar", "comparar", "Plan", "identificador", "plan", "texto_plan", "cargar", "esquema_de", "formatos", "Esquema",
     "Lectura", "interpretar", "extraer_bloque",
 ]

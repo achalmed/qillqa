@@ -54,9 +54,24 @@
 # encargo de la Sra. Decana», no de quien firma): `enviado_por`, la persona o la oficina que ENVÍA el correo o el mensaje
 # (va a la evidencia del canal), separada de `remitente`, que es siempre quien firma. Qillqa comprueba que el remitente esté
 # en el texto del documento. La 14 se lee sin aviso.
+# version 16 (2026-12-07, Edison: «actualizar la información de documentos recibidos con prompts para no eliminar un
+# registro y subir de nuevo»): `recibido`, el recibido YA REGISTRADO al que el resultado corrige. Con esa clave el bloque
+# NO crea otro registro: Qillqa busca ese recibido, enseña campo por campo lo que quedaría distinto y lo actualiza cuando
+# una persona lo confirma, conservando su número de registro, su trámite y su historia. La forma es la de
+# `seguimiento-recibido.recibido` (el número de la Mesa de Partes o el del documento), no una nueva. Sin la clave, el
+# bloque crea como siempre. La 15 se lee sin aviso.
+# version 17 (2026-12-07, Edison, mirando la ficha de dos informes del MEF que llegaron como anexos: «mira el resultado
+# del prompt, no está siendo completo, no está dando la información completa de los anexos, debería dar toda la
+# información»): `ficha_anexo` pide ahora los MISMOS campos que la ficha de un archivo del recibido
+# (punku/entradas.py::CAMPOS_FICHA_ARCHIVO), no seis. Quién lo firma (`remitente`, `remitente_cargo`,
+# `remitente_institucion`), a quién va (`dirigido_a`), qué cita (`referencia`), qué pide y para cuándo
+# (`accion_requerida`, `plazo`) y las dudas (`observaciones`) salían SIEMPRE vacíos en la pantalla, no porque la IA no
+# los leyera, sino porque el contrato no los pedía y el validador los descartaba. Un anexo que el bloque reportaba en
+# `documentos` sí traía los quince (`entradas.ficha_de_documento`): eran dos caminos con distinta riqueza para el mismo
+# dato (menos `categoria`, que es del envío). La 16 se lee sin aviso: un `fichas_anexos` de seis claves sigue valiendo, solo que las otras faltan.
 tipo: documento-recibido
-version: 15
-compatibles: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+version: 17
+compatibles: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 titulo: Documento recibido
 modulo: entradas
 prompt: "prompts/06 legislativo/prompt_13_registro_de_recibido.md"
@@ -64,6 +79,12 @@ prompt: "prompts/06 legislativo/prompt_13_registro_de_recibido.md"
 # registrar el documento (2026-11-09).
 incompletos: omitir
 campos:
+  recibido:
+    etiqueta: Recibido que se corrige
+    tipo: texto
+    destino: null
+    ejemplo: "REC-2026-00224"
+    ayuda: "solo si este resultado CORRIGE un documento que el despacho ya registró y se quiere actualizar su ficha en vez de registrarlo otra vez: el número de registro de la Mesa de Partes (REC-AAAA-NNNNN) o el número completo del documento recibido. Qillqa enseña lo que cambiaría y lo aplica cuando una persona lo confirma; nunca toca el número de registro, la serie, el estado del trámite, el expediente ni los vínculos. null cuando el documento llega por primera vez"
   documento:
     etiqueta: Documento
     tipo: texto
@@ -429,7 +450,7 @@ campos:
     tipo: lista_bloques
     esquema: ficha_anexo
     destino: null
-    ayuda: "un elemento por anexo que es un documento en sí (un informe técnico, una resolución, un cuadro): su archivo, documento, tipo, fecha, asunto y resumen"
+    ayuda: "un elemento por anexo que es un documento en sí (un informe técnico, una resolución, un cuadro, un acta): su archivo y TODO lo que el anexo dice de sí mismo —documento, clase, tipo documental, categoría, fecha, quién lo firma con su cargo y su entidad, a quién va dirigido, asunto, referencia, resumen, qué pide, el plazo que dice y las observaciones—, leído en el anexo mismo y nunca copiado del documento principal; lo que el anexo no diga, null"
   pedido_presupuesto:
     etiqueta: Pedido para la Ley de Presupuesto
     tipo: bloque
@@ -698,6 +719,10 @@ bloques:
       etiqueta: Plazo
       tipo: fecha
   ficha_anexo:
+    # Lo que la ficha de un anexo MUESTRA (punku/.../FichaAnexo.tsx), que son los campos de la ficha de un archivo del
+    # recibido (punku/entradas.py::CAMPOS_FICHA_ARCHIVO) menos `categoria`: la categoría es la relación del ENVÍO con el
+    # despacho, y la de un anexo es ser anexo. Así un anexo leído por aquí trae tanto como uno que el bloque reportó en
+    # `documentos` y que `entradas.ficha_de_documento` convierte (2026-12-07, versión 17).
     archivo:
       etiqueta: Archivo
       tipo: texto
@@ -705,15 +730,44 @@ bloques:
     documento:
       etiqueta: Documento
       tipo: texto
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      valores: [oficio, memorando, carta, solicitud, invitacion, citacion, comunicado, informe, informe_tecnico, acta, resolucion, expediente_tecnico, proyecto_ley, hoja_calculo, presentacion, fotografia, otro]
+      sinonimos: {invitacion: [invitación], citacion: [citación, convocatoria], solicitud: [memorial, pedido], carta: [carta simple, carta notarial], oficio: [oficio múltiple, oficio multiple], memorando: [memorándum, memorandum, memo], comunicado: [pronunciamiento], informe_tecnico: [informe técnico], resolucion: [resolución, resolución directoral, resolución ministerial], expediente_tecnico: [expediente técnico], proyecto_ley: [proyecto de ley, propuesta de ley], hoja_calculo: [hoja de cálculo, cuadro], presentacion: [presentación], fotografia: [fotografía, panel fotográfico]}
     tipo_documental:
       etiqueta: Tipo documental
       tipo: texto
     fecha_documento:
       etiqueta: Fecha
       tipo: fecha
+    remitente:
+      etiqueta: Quién lo firma
+      tipo: texto
+    remitente_cargo:
+      etiqueta: Cargo de quien lo firma
+      tipo: texto
+    remitente_institucion:
+      etiqueta: Entidad de quien lo firma
+      tipo: texto
+    dirigido_a:
+      etiqueta: Dirigido a
+      tipo: texto
     asunto:
       etiqueta: Asunto
       tipo: texto
+    referencia:
+      etiqueta: Referencia
+      tipo: texto
     resumen:
       etiqueta: Resumen
+      tipo: texto
+    accion_requerida:
+      etiqueta: Qué pide
+      tipo: texto
+    plazo:
+      etiqueta: Plazo que dice
+      tipo: texto
+    observaciones:
+      etiqueta: Observaciones
       tipo: texto

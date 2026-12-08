@@ -250,7 +250,9 @@ async def grafico(pedido: PedidoGrafico, usuario: Usuario = Depends(usuario_actu
         r = await svc.ejecutar(_capacidades(), pedido.configuracion.model_dump())
     except svc.FuenteDesconocida as e:
         raise HTTPException(404, str(e)) from e
-    return {"graficos": [{"titulo": g["titulo"], "svg": gr.svg(g, float(pedido.ancho))} for g in svc.graficos_del_resultado(r["resultado"])]}
+    # Con su ESPECIFICACIÓN (2026-12-07): «Llevar a Hojas» la vuelve una figura que se edita con sus datos, no una imagen.
+    return {"graficos": [{"titulo": g["titulo"], "svg": gr.svg(g, float(pedido.ancho)), "especificacion": g}
+                         for g in svc.graficos_del_resultado(r["resultado"])]}
 
 
 # --- el puente con Data Studio (2026-11-18) ---------------------------------------------------------------------------------
@@ -346,7 +348,18 @@ _ESTADOS_ESCRITURA = {"actualizado": "La tabla del documento ya está al día.",
                       "congelado": "El documento ya se firmó: su tabla no cambia.", "sin_tabla": "La tabla ya no está en el documento.",
                       "no_editable": "El documento no lo redacta el sistema: su tabla no se toca.", "no_existe": "El documento ya no existe.",
                       "sin_modulo": "Gestión documental no está montada: la tabla se pondrá al día al abrir el documento.",
-                      "en_curso": "La tabla del documento se pone al día en unos segundos."}
+                      "en_curso": "La tabla del documento se pone al día en unos segundos.",
+                      "al_abrir": "La hoja pondrá su tabla al día al abrirla."}
+
+
+# Una HOJA (módulo Hojas, «hoja:N») también lleva tablas vinculadas desde el 2026-12-07 (Edison: «el mejor lugar para el
+# formato de tablas y figuras, del Observatorio y de Consolidados, va a ser el módulo Hojas»). La hoja no tiene trámite ni
+# PDF firmado: no se congela, y su tabla la pone al día su editor al abrirla (useTablasVinculadas), no el servidor.
+RE_REFERENCIA = r"^(doc|hoja):\d+$"
+
+
+def _es_hoja(ref: str) -> bool:
+    return bool(re.fullmatch(r"hoja:\d+", ref or ""))
 
 
 def _doc_id(ref: str) -> int | None:
@@ -439,7 +452,9 @@ async def _respuesta(c: ConsolidadoDocumento, usuario: Usuario, tareas: Backgrou
                          "agregar": fuente.get("agregar")}}
     if tareas is not None:
         doc_id = _doc_id(c.documento)
-        if c.congelado:
+        if _es_hoja(c.documento):
+            estado = "al_abrir"
+        elif c.congelado:
             estado = "congelado"
         elif doc_id is not None and _abierto_por_alguien(doc_id):
             estado = "en_edicion"
@@ -479,14 +494,16 @@ async def vinculados(documento: str = Query("", max_length=40), tema: str = Quer
     for c in filas:
         d = descr.get(_doc_id(c.documento) or 0) or {}
         congelado = c.congelado or d.get("estado") in ("FIRMADO", "ENVIADO", "OBSERVADO_ENVIADO", "ARCHIVADO")
+        hoja = _es_hoja(c.documento)
         salida.append({**vinc.resumen(c), "tema": tema_de[c.id], "congelado": congelado, "actualizado_por_nombre": nombres.get(c.actualizado_por or c.creado_por or 0, ""),
-                       "documento_numero": d.get("vigente") or "", "documento_asunto": d.get("asunto") or "", "documento_estado": d.get("estado") or "",
-                       "documento_existe": bool(d) or docs is None})
+                       "documento_numero": d.get("vigente") or (f"Hoja {c.documento.split(':')[1]}" if hoja else ""),
+                       "documento_asunto": d.get("asunto") or "", "documento_estado": d.get("estado") or "",
+                       "documento_existe": bool(d) or docs is None or hoja})
     return {"consolidados": salida}
 
 
 class NuevoVinculado(BaseModel):
-    documento: str = Field(pattern=r"^doc:\d+$", max_length=40)
+    documento: str = Field(pattern=RE_REFERENCIA, max_length=40)
     nombre: str = Field(min_length=1, max_length=200)
     configuracion: Configuracion
     tabla: dict = Field(default_factory=dict)
@@ -529,7 +546,7 @@ async def vincular(datos: NuevoVinculado, usuario: Usuario = Depends(usuario_act
     await sesion.commit()
     await sesion.refresh(c)
     salida = await _respuesta(c, usuario)
-    if datos.adoptar:
+    if datos.adoptar and not _es_hoja(c.documento):
         from tiqsi.modulo import opcional
 
         docs = opcional("documentos.v1")

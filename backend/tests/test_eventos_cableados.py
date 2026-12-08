@@ -46,7 +46,9 @@ EMISOR_AL_FUSIONAR: set[str] = set()
 # Lo que Qillqa misma emite con `eventos_sistema.emitir` (no viaja por el bus de entrada: ya pasó por las reglas).
 DE_QILLQA = {"aporte.registrado", "chat.reconocido", "anuncio.publicado", "qillqa.novedades",
              "pegado.aplicado",   # api/pegar.py::registrar (2026-11-12)
-             "noticia.registrada"}   # servicios/registro_chat.py::registrar (2026-11-14, prompt 30)
+             "noticia.registrada",   # servicios/registro_chat.py::registrar (2026-11-14, prompt 30)
+             # servicios/registro_chat.py::actualizar_recibido (2026-12-07): un bloque que corrige un recibido registrado.
+             "recibido.corregido_por_pegado"}
 
 
 def _carpeta(paquete: str) -> Path:

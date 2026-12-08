@@ -617,3 +617,22 @@ def test_una_unidad_hecha_de_signos_no_es_vacia():
          '      - valor: "84,5"\n        unidad: "%"\n        fuente: F\n      - valor: "2"\n        unidad: "-"\n        fuente: F\n')
     cifras = pegado.interpretar(b, ("laminas",)).valores["laminas"][0]["cifras"]
     assert cifras[0]["unidad"] == "%" and "unidad" not in cifras[1]
+
+
+def test_la_ficha_de_un_anexo_pide_todo_lo_que_la_pantalla_muestra():
+    """2026-12-07, Edison, mirando dos informes del MEF que llegaron como anexos: «no está dando la información completa
+    de los anexos, debería dar toda la información».
+
+    No era que la IA no leyera: `ficha_anexo` solo declaraba seis claves, así que quién firma el anexo, su cargo, su
+    entidad, a quién va, su referencia, lo que pide, su plazo y sus dudas los descartaba el validador y la ficha los
+    mostraba siempre vacíos. Ahora el bloque pide lo MISMO que la ficha de un archivo del recibido
+    (punku/entradas.py::CAMPOS_FICHA_ARCHIVO), menos `categoria`, que es la relación del ENVÍO con el despacho."""
+    from punku.entradas import CAMPOS_FICHA_ARCHIVO
+
+    from app.servicios.pegado.esquemas import esquema_de
+
+    bloque = esquema_de("documento-recibido").bloque("ficha_anexo")
+    assert set(bloque) == {"archivo", *CAMPOS_FICHA_ARCHIVO} - {"categoria"}
+    assert bloque["archivo"]["obligatorio"] is True
+    # La clase se elige de una lista en la pantalla: el bloque la valida con el mismo vocabulario del principal.
+    assert bloque["clase"]["tipo"] == "opcion"

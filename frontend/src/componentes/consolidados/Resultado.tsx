@@ -41,6 +41,7 @@ import LibraryAddOutlinedIcon from '@mui/icons-material/LibraryAddOutlined'
 import PostAddOutlinedIcon from '@mui/icons-material/PostAddOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
+import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined'
 import { GraficoBarras, GraficoTemporal, MenuTabla, TablaDesplazable, type TablaExportable } from '@qillqa/tiqsi'
 import { EstadoTerritorio, LaboratorioPresupuesto, OficioCui, OficioVariosCui, TableroCuis, TableroRegistros } from '@qillqa/punku/publico'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
@@ -48,6 +49,7 @@ import { api } from '../../api'
 import { esAdmin } from '../../navegacion'
 import { copiarTexto, descargarMd } from '../../pegar'
 import { descargarPost } from './descargas'
+import { fuenteDeConsolidado, llevarAHojas, type PiezaParaHojas } from '../../llevarAHojas'
 import { FranjaCifras } from './piezas'
 import Agregar from './Agregar'
 import { casoDeEnlace, colorSemaforo, columnaCui, conAgregado, consolidadoDelOficio, cuisDeResultado, columnasFundidas, cortesDeBloque, enOrden, esFaltante, formatear, indicadoresDe, moverFila,
@@ -77,6 +79,24 @@ type Vista = 'tabla' | 'tablero' | 'grupos' | 'cruce' | 'informe'
 export function anchoCabecera(rotulo: string): number | undefined {
   if (rotulo.length <= 16) return undefined
   return Math.min(320, Math.ceil((rotulo.length / 3) * 1.25) * 7.6 + 32)
+}
+
+/** «Llevar a Hojas» (2026-12-07): la tabla o el gráfico, con sus datos, nace como hoja (figura y cuadro que se editan ahí) y
+ *  se abre. */
+export function BotonLlevarAHojas({ pieza, alAvisar, etiqueta = 'Llevar a Hojas' }: { pieza: () => PiezaParaHojas; alAvisar: (t: string, error?: boolean) => void; etiqueta?: string }) {
+  const navegar = useNavigate()
+  const [ocupado, setOcupado] = useState(false)
+  return (
+    <Tooltip title="Abrirla en Hojas con sus datos: la figura y el cuadro se editan ahí y salen en PDF en papel de la Cámara.">
+      <span>
+        <Button size="small" disabled={ocupado} startIcon={<NoteAddOutlinedIcon fontSize="small" />}
+          onClick={() => {
+            setOcupado(true)
+            llevarAHojas(pieza()).then((r) => navegar(r.ruta), (e) => { setOcupado(false); alAvisar(e instanceof Error ? e.message : 'No se pudo llevar a Hojas.', true) })
+          }}>{etiqueta}</Button>
+      </span>
+    </Tooltip>
+  )
 }
 
 /** Una tabla del consolidado: cabecera fija, celdas por tipo, el guion de lo faltante, el enlace del registro en la primera columna. */
@@ -109,6 +129,7 @@ export function TablaConsolidado({ tabla, tipos, claves, enlaces, procedencias, 
         {!titulo && <Box sx={{ flex: 1 }} />}
         <Typography variant="caption" color="text.secondary">{tabla.filas.length} filas</Typography>
         <MenuTabla tabla={() => tabla} alAvisar={alAvisar} />
+        <BotonLlevarAHojas alAvisar={alAvisar} pieza={() => ({ titulo: titulo || tabla.titulo || tabla.nombre, fuente: fuenteDeConsolidado(tabla.nombre || titulo || tabla.titulo || ''), nota: tabla.nota ?? '', tabla: { columnas: visibles.map((j) => tabla.cabecera[j]), filas: tabla.filas.map((f) => visibles.map((j) => f[j])) } })} />
         {!sinPdf && <Tooltip title="Descargar esta tabla en PDF">
           <Button size="small" startIcon={<PictureAsPdfOutlinedIcon fontSize="small" />} onClick={() => void descargarPost('/api/consolidados/pdf', { nombre: tabla.nombre, titulo: tabla.titulo ?? '', nota: tabla.nota ?? '', tablas: [{ titulo: '', cabecera: tabla.cabecera, filas: tabla.filas }] }, `${tabla.nombre}.pdf`).catch((e) => alAvisar(e instanceof Error ? e.message : 'No se pudo armar el PDF.', true))}>PDF</Button>
         </Tooltip>}
@@ -180,7 +201,7 @@ const CON_TABLERO = ['casos', 'enviados_seguimiento', 'recibidos']
 
 /** Los gráficos que dibuja el servidor (2026-11-18; servicios/graficos.py): el mismo dibujo que el PDF, cada uno con su título y
  *  su descarga en SVG. */
-function GraficosServidor({ graficos, cargando }: { graficos: { titulo: string; svg: string }[]; cargando: boolean }) {
+function GraficosServidor({ graficos, cargando, alAvisar }: { graficos: { titulo: string; svg: string; especificacion?: unknown }[]; cargando: boolean; alAvisar: (t: string, error?: boolean) => void }) {
   if (!graficos.length) return <Typography variant="body2" color="text.secondary">{cargando ? 'Dibujando el gráfico…' : 'Nada que dibujar con esta configuración.'}</Typography>
   const bajar = (g: { titulo: string; svg: string }) => {
     const url = URL.createObjectURL(new Blob([g.svg], { type: 'image/svg+xml' }))
@@ -197,7 +218,10 @@ function GraficosServidor({ graficos, cargando }: { graficos: { titulo: string; 
           <Typography component="figcaption" sx={{ fontWeight: 600, fontSize: 14, mb: 0.75 }}>{g.titulo}</Typography>
           <Box component="img" alt={g.titulo} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(g.svg)}`}
             sx={{ width: '100%', maxWidth: 900, height: 'auto', display: 'block', bgcolor: '#fff', borderRadius: 1.5 }} />
-          <Button size="small" startIcon={<DownloadOutlinedIcon fontSize="small" />} onClick={() => bajar(g)} sx={{ mt: 0.5 }}>Descargar SVG</Button>
+          <Box sx={{ display: 'flex', gap: 1, mt: 0.5 }}>
+            <Button size="small" startIcon={<DownloadOutlinedIcon fontSize="small" />} onClick={() => bajar(g)}>Descargar SVG</Button>
+            {g.especificacion != null && <BotonLlevarAHojas alAvisar={alAvisar} pieza={() => ({ titulo: g.titulo, fuente: fuenteDeConsolidado(g.titulo), grafico: g.especificacion })} />}
+          </Box>
         </Box>
       ))}
     </Box>
@@ -221,7 +245,7 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
   // Con gráfico propio, se abre en el gráfico; con cruce, en el cruce (2026-11-18: lo que el consolidado quiere mostrar).
   const [vista, setVista] = useState<Vista>(config?.grafico ? 'grupos' : config?.cruce && config?.presentacion === 'cruce' ? 'cruce' : 'tabla')
   // Los gráficos del servidor (servicios/graficos.py): el mismo dibujo que el PDF.
-  const [svgs, setSvgs] = useState<{ titulo: string; svg: string }[]>([])
+  const [svgs, setSvgs] = useState<{ titulo: string; svg: string; especificacion?: unknown }[]>([])
   const [informe, setInforme] = useState<{ markdown: string; nombre: string } | null>(null)
   // «Generar oficio» de un CUI (2026-11-08): la ficha de caso de la fila elegida.
   const [oficioCaso, setOficioCaso] = useState<number | null>(null)
@@ -258,7 +282,7 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
   useEffect(() => {
     if (!claveGrafico) { setSvgs([]); return }
     let vivo = true
-    api<{ graficos: { titulo: string; svg: string }[] }>('/api/consolidados/grafico', { method: 'POST', body: JSON.stringify({ configuracion: JSON.parse(claveGrafico), ancho: 760 }) })
+    api<{ graficos: { titulo: string; svg: string; especificacion?: unknown }[] }>('/api/consolidados/grafico', { method: 'POST', body: JSON.stringify({ configuracion: JSON.parse(claveGrafico), ancho: 760 }) })
       .then((d) => { if (vivo) setSvgs(d.graficos) })
       .catch(() => { if (vivo) setSvgs([]) })
     return () => { vivo = false }
@@ -432,7 +456,7 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
         alCrear={(id: number, ruta: string | null, cuadro?: { ids: number[]; columnas: string[] }) => { setOficioVarios(false); void vincularOficio(id, cuadro).finally(() => { if (ruta) navegar(ruta) }) }} />}
       <OficioCui casoId={oficioCaso} abierto={oficioCaso !== null} alCerrar={() => setOficioCaso(null)} alAvisar={alAvisar}
         alCrear={(_, ruta) => { setOficioCaso(null); if (ruta) navegar(ruta) }} />
-      {vista === 'grupos' && conGraficoPropio && <GraficosServidor graficos={svgs} cargando={!svgs.length} />}
+      {vista === 'grupos' && conGraficoPropio && <GraficosServidor graficos={svgs} cargando={!svgs.length} alAvisar={alAvisar} />}
       {vista === 'grupos' && !conGraficoPropio && r.grupos && grupos && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {campoGrupo?.tipo === 'fecha'
@@ -442,7 +466,7 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
           <TablaConsolidado tabla={grupos} tipos={['texto', 'numero', ...r.grupos.sumar.flatMap((s) => { const t = ej.fuente.campos.find((c) => c.clave === s)?.tipo ?? 'numero'; return [t, t, 'numero'] })]} alAvisar={alAvisar} compacta />
         </Box>
       )}
-      {vista === 'cruce' && conGraficoPropio && <GraficosServidor graficos={svgs} cargando={!svgs.length} />}
+      {vista === 'cruce' && conGraficoPropio && <GraficosServidor graficos={svgs} cargando={!svgs.length} alAvisar={alAvisar} />}
       {vista === 'cruce' && cruce && (
         // Con suma, las celdas son montos (o números) del campo sumado; sin ella, cuántos registros.
         <TablaConsolidado tabla={cruce} alAvisar={alAvisar}

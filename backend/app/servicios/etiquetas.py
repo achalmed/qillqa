@@ -64,9 +64,13 @@ def remitente_vigente(texto: str, cargo: str, persona: tuple[str, str] | None = 
 
 
 async def _documentos(ids) -> dict[int, dict]:
-    """La descripción de cada documento, por «documentos.v1» (sin Gestión documental, ninguna)."""
+    """La descripción de cada documento, por «documentos.v1» (sin Gestión documental, ninguna).
+
+    `con_papelera`: lo ELIMINADO también se nombra (2026-12-07, igual que lo recibido). Un evento de la Agenda ligado a
+    un documento que se fue a la papelera dibujaba «doc:386» en crudo. Aquí NO se lista nada: solo se le pone nombre a
+    un vínculo que ya existe."""
     documentos = opcional("documentos.v1") if ids else None
-    return await documentos.descripciones(list(ids)) if documentos is not None else {}
+    return await documentos.descripciones(list(ids), con_papelera=True) if documentos is not None else {}
 
 
 async def _proyectos(ids) -> dict[int, dict]:
@@ -104,7 +108,8 @@ async def etiquetas_de(sesion: AsyncSession, destinos: set[str] | list[str]) -> 
 
     # Los documentos, los proyectos, las semanas y sus pedidos son de Qillqasqa: por su contrato (Q3b, 2026-10-21).
     for d in (await _documentos(por_tipo.get("doc"))).values():
-        poner("doc", d["id"], etiqueta_documento(d["vigente"], d["asunto"]))
+        donde = {"papelera": " (en la papelera)", "eliminado": " (eliminado)"}.get(d.get("estado") or "", "")
+        poner("doc", d["id"], etiqueta_documento(d["vigente"], d["asunto"]) + donde)
     for pid, p in (await _proyectos(por_tipo.get("pl"))).items():
         poner("pl", pid, f"{p['codigo']} — {p['titulo'][:80]}" if p["codigo"] else p["titulo"][:100])
     for sid, codigo in (await _semanas("etiquetas", por_tipo.get("sr"))).items():
@@ -129,9 +134,19 @@ async def etiquetas_de(sesion: AsyncSession, destinos: set[str] | list[str]) -> 
     # Lo recibido es de la Mesa de Partes: por «recibidos.v1» (Punku P2).
     if por_tipo.get("entrada"):
         recibidos = opcional("recibidos.v1")
-        for en in (await recibidos.fichas(list(por_tipo["entrada"]))).values() if recibidos is not None else ():
+        # `con_papelera`: lo ELIMINADO también se nombra (2026-12-07). Un evento de la Agenda ligado a un recibido que
+        # se fue a la papelera dibujaba «entrada:268» en crudo —el identificador interno, que no dice nada y no lleva a
+        # ninguna parte—. Aquí NO se lista nada: solo se le pone nombre a un vínculo que ya existe, y de la papelera se
+        # vuelve, así que mientras el recibido pueda restaurarse quien lo cita merece leer qué es.
+        for en in (await recibidos.fichas(list(por_tipo["entrada"]), con_papelera=True)).values() if recibidos is not None else ():
+            # El nombre lo decide la Mesa de Partes, que es su dueña, y lo trae la ficha (`titulo`). Aquí estuvo
+            # escrito a mano hasta el 2026-12-07, carácter por carácter igual que allá: el día que una de las dos
+            # copias cambiara, el mismo recibido se llamaría de dos maneras según desde dónde se mirara. El respaldo
+            # de abajo es para un Punku anterior a `titulo`, que aún no lo trae.
             nombre = en["documento"] or en["nombre_original"] or f"Recibido {en['id']}"
-            poner("entrada", en["id"], f"Recibido: {nombre}" + (f" — {en['asunto'][:80]}" if en["asunto"] else ""))
+            donde = " (en la papelera)" if en.get("estado") == "papelera" else ""
+            poner("entrada", en["id"], en.get("titulo")
+                  or (f"Recibido: {nombre}" + (f" — {en['asunto'][:80]}" if en["asunto"] else "") + donde))
     # Las tareas y los eventos son de Tareas y Agenda (fase 10.2b): por referencia («tareas:tarea:<id>»).
     if por_tipo.get("tarea") or por_tipo.get("evento"):
         from tiqsi.modulo import resolver

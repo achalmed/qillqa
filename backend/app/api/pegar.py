@@ -9,7 +9,9 @@ de cada cuenta en él (`PUT /favoritos/{clave}`, tabla `prompts_favoritos`, 2026
 agregan desde la pantalla (`/propios`, tabla `prompts_propios`, 2026-11-10). Lo que exige cruzar con la
 base de un módulo (directorio, duplicados, agenda) vive en el módulo: `POST
 /api/entradas/pegar`, `POST /api/agenda/pegar`, `POST /api/documentos/{id}/pegar-seguimiento`.
-Nada de aquí escribe en las entidades: el guardado es del endpoint de cada módulo.
+Nada de aquí escribe en las entidades: el guardado es del endpoint de cada módulo, con una excepción declarada
+(`POST /corregir-recibido`, 2026-12-07): un bloque que CORRIGE un recibido ya registrado se aplica por «recibidos.v1»,
+la misma puerta de la Mesa de Partes, tras enseñar el antes y el después y con la confirmación de una persona.
 """
 from __future__ import annotations
 
@@ -204,6 +206,36 @@ async def registrar(datos: Registro, peticion: Request, usuario: Usuario = Depen
                         clave=f"pegado:{p.id}", usuario=usuario)
     await sesion.commit()
     return {"id": p.id}
+
+
+class Correccion(BaseModel):
+    """Un resultado de prompt que corrige un recibido ya registrado. `confirmar` lo aplica; sin él solo se mira."""
+
+    texto: str = Field(min_length=1, max_length=60000)
+    confirmar: bool = False
+
+
+@router.post("/corregir-recibido")
+async def corregir_recibido(datos: Correccion, peticion: Request, usuario: Usuario = Depends(usuario_actual)) -> dict:
+    """Un bloque `documento-recibido` que dice a qué recibido YA REGISTRADO corrige (clave `recibido`, esquema 16) lo
+    ACTUALIZA en su sitio en vez de crear otro (2026-12-07, Edison: «actualizar la información de documentos recibidos
+    con prompts para no eliminar un registro y subir de nuevo»).
+
+    Dos pasos por la misma puerta, para que nada se aplique a ciegas: **sin `confirmar`** devuelve el antes y el después
+    campo por campo (`cambios`) y NO escribe nada; **con `confirmar`** lo aplica por «recibidos.v1» y deja su constancia
+    en `pegados` y el evento «recibido.corregido_por_pegado». Un bloque que no cambia nada responde `sin_cambios` y no
+    escribe. Si el bloque contradice algo que asignó el sistema (el número de registro, la serie, el estado del trámite,
+    el expediente, los vínculos), se rechaza entero con 422 y su motivo: nunca a medias."""
+    _puede_escribir(usuario)
+    if _espacio_personal(peticion, usuario):
+        raise HTTPException(422, "Un documento del espacio personal no se corrige por aquí.")
+    from app.servicios import registro_chat
+
+    try:
+        return await registro_chat.actualizar_recibido(datos.texto, usuario.id, datos.confirmar,
+                                                       de_donde="un resultado de prompt pegado")
+    except ValueError as e:
+        raise HTTPException(422, {"codigo": "correccion_rechazada", "errores": [str(e)]}) from None
 
 
 @router.get("/historial")

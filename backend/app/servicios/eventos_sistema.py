@@ -52,6 +52,11 @@ VOCABULARIO: dict[str, dict] = {
     # Mesa de partes virtual (2026-10-12): el remitente subió lo que subsana una observación.
     "entrada.subsanada": {"que": "Llegó una subsanación por la mesa de partes virtual", "campos": ["asunto", "remitente", "responsable_id", "expediente", "fuera_de_plazo"]},
     "entrada.asignada": {"que": "Se asignó un recibido a alguien", "campos": ["asunto", "responsable_id", "atencion", "plazo"]},
+    # Un resultado de prompt que CORRIGE un recibido ya registrado (2026-12-07): se actualizó en su sitio, sin borrar el
+    # registro ni subirlo de nuevo. `campos` dice qué datos cambiaron; el número de registro, el trámite y los vínculos
+    # nunca están entre ellos (app/servicios/pegado/actualizar.py::INTOCABLES).
+    "recibido.corregido_por_pegado": {"que": "Se corrigió la ficha de un recibido con un resultado de prompt pegado",
+                                      "campos": ["registro", "campos", "de_donde", "usuario_id"]},
     # `aparte` (2026-12-03): «si» cuando en la pasada vencieron pocos (menos de 5) y cada uno sale en su propio aviso;
     # «no» cuando van juntos en «entrada.vencidas». Lo decide la Mesa de Partes y lo lee la condición de la regla.
     "entrada.vencida": {"que": "Venció el plazo de un recibido sin respuesta", "campos": ["asunto", "responsable_id", "plazo", "aparte"]},
