@@ -35,6 +35,7 @@
  * fuera y junto al número de hoja va la página que se cita. Sin `lectura`, el visor de siempre.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { recordado, recordar } from '../recuerdoVisor'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from 'pdfjs-dist'
 import Dialog from '@mui/material/Dialog'
 import Box from '@mui/material/Box'
@@ -50,7 +51,7 @@ import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import PanelArchivosVisor, { type ArchivoVisor } from './PanelArchivosVisor'
-import { useTheme } from '@mui/material/styles'
+import { useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import CloseIcon from '@mui/icons-material/Close'
 import NavigateBeforeIcon from '@mui/icons-material/NavigateBefore'
 import NavigateNextIcon from '@mui/icons-material/NavigateNext'
@@ -64,11 +65,13 @@ import PrintIcon from '@mui/icons-material/Print'
 import DownloadIcon from '@mui/icons-material/Download'
 import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
+import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
 import { PALETA } from '../paleta'
+import { usePanelRecogido } from '@qillqa/tiqsi'
 import {
   MARGEN,
   PT_A_PX,
@@ -121,13 +124,19 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
   // Archivo elegido en la lista (Outlook): mientras no se elija otro, el que trae el padre.
   const [elegido, setElegido] = useState<{ clave: string; url: string; nombre: string; descargar?: () => void } | null>(null)
   const [cargando, setCargando] = useState('')
-  const [conLista, setConLista] = useState(true)
+  // Se recoge (2026-12-11, Edison: «ocultar y mostrar secciones» en todos los módulos): la elección se recuerda.
+  const [listaOculta, , ponerListaOculta] = usePanelRecogido('visor_lista')
+  const conLista = !listaOculta
+  const setConLista = (v: boolean) => ponerListaOculta(!v)
   const [listaMovil, setListaMovil] = useState(false)
   const [error, setError] = useState('')
   // El panel de la lectura: a la derecha en la computadora (se oculta y vuelve); en el celular se alterna con el PDF.
   const lectura = props.lectura
   const hayPanel = !!lectura?.panel
-  const [conPanel, setConPanel] = useState(true)
+  // Se recoge (2026-12-11, Edison: «ocultar y mostrar secciones» en todos los módulos): la elección se recuerda.
+  const [panelOculto, , ponerPanelOculto] = usePanelRecogido('visor_panel')
+  const conPanel = !panelOculto
+  const setConPanel = (v: boolean) => ponerPanelOculto(!v)
   const [panelMovil, setPanelMovil] = useState(false)
   useEffect(() => {
     if (!abierto) {
@@ -180,7 +189,7 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
       }}
     >
       <Box sx={{ flex: 1, minWidth: 0, display: enLista || enPanel ? 'none' : 'flex', flexDirection: 'column', position: 'relative' }}>
-        {abierto && url ? <Cuerpo key={url} {...props} url={url} nombre={nombre} alDescargar={alDescargar} /> : null}
+        {abierto && url ? <Cuerpo key={url} {...props} url={url} nombre={nombre} alDescargar={alDescargar} recuerdo={nombre} /> : null}
         {error && <Box sx={{ position: 'absolute', top: 60, left: '50%', transform: 'translateX(-50%)', bgcolor: PALETA.superficie, color: PALETA.error, px: 2, py: 1, borderRadius: 1, boxShadow: 3, fontSize: 14 }}>{error}</Box>}
         {/* Con la lista oculta (o en el celular), un botón la trae de vuelta. */}
         {hayLista && (celular || !conLista) && (
@@ -234,6 +243,61 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
         </Box>
       )}
     </Dialog>
+  )
+}
+
+/** Lo que cambia cuando el visor va INCRUSTADO en una ficha (`VisorIncrustado`): ni ventana ni nombre ni cerrar, y los
+ *  botones de quien lo usa en la misma barra. `marco` es su caja: el teclado solo le pertenece con el foco dentro. */
+interface Incrustado {
+  acciones?: ReactNode
+  final?: ReactNode
+  alAmpliar?: () => void
+  marco: React.RefObject<HTMLElement>
+}
+
+export interface VisorIncrustadoProps {
+  /** blob URL (apiPdf) o URL del PDF o la imagen. */
+  url: string
+  nombre: string
+  /** Qué archivo es. Mientras no cambie, una `url` nueva es el MISMO archivo vuelto a armar (la vista previa tras guardar):
+   *  releva al anterior sin parpadeo y conserva la hoja, el zoom y por dónde se iba. Sin ella, el nombre. */
+  clave?: string
+  /** Descarga propia de quien lo usa (la que avisa dónde quedó el archivo). Sin ella se descarga el blob con `nombre`. */
+  alDescargar?: () => void
+  /** Los botones de quien lo usa (copiar, tarea, agenda…): van en la MISMA barra, antes de imprimir y descargar. */
+  acciones?: ReactNode
+  /** Lo último de la barra, después de ampliar: cerrar u ocultar el panel que lo contiene. */
+  final?: ReactNode
+  /** Abre el visor completo (la ventana con la lista de archivos). */
+  alAmpliar?: () => void
+  sx?: SxProps<Theme>
+}
+
+const NADA = () => undefined
+
+/**
+ * EL VISOR DENTRO DE LA FICHA, con UNA sola barra (2026-12-11, Edison: «fusionemos en una sola barra horizontal todas las
+ * funcionalidades de PDF, sin perder funciones y evitando duplicidad»). Antes la vista previa era el `<object>` del
+ * navegador: Chrome lo mostraba pelado y Firefox le ponía su propia barra (buscar, hojas, zoom, imprimir, guardar) DEBAJO
+ * de la nuestra (copiar, tarea, agenda, visor completo, descargar), dos filas para lo mismo. Aquí el PDF lo dibuja pdf.js,
+ * el mismo motor del visor completo, y todo va en una fila: miniaturas, buscar, hoja, zoom, girar, los botones de quien lo
+ * usa, imprimir, descargar y ampliar. Igual en todos los navegadores.
+ *
+ * El teclado (←/→, +/−, Ctrl+F, Ctrl+P) solo es suyo con el foco dentro: al lado hay un editor y no se le quitan sus teclas.
+ */
+export function VisorIncrustado({ url, nombre, clave, alDescargar, acciones, final, alAmpliar, sx }: VisorIncrustadoProps) {
+  const marco = useRef<HTMLDivElement>(null)
+  return (
+    // La caja toma el alto que le deja la ficha y lo de dentro va en posición absoluta: las hojas (altas) no cuentan para el
+    // alto mínimo de la columna. Con ellas en el flujo, una columna flexible sin `min-height: 0` crecía hasta el alto del
+    // PDF y la vista previa se salía de la pantalla (el `<object>` no tenía ese problema: no tiene alto propio).
+    <Box ref={marco} role="group" aria-label={`Visor: ${nombre}`}
+      sx={[{ flex: '1 1 0px', minWidth: 0, minHeight: 240, position: 'relative', overflow: 'hidden',
+        borderRadius: 1, border: `1px solid ${PALETA.borde}`, bgcolor: PALETA.borde }, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}>
+      <Box sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
+        {url ? <Cuerpo key={clave ?? nombre} recuerdo={clave ? `${clave}|${nombre}` : nombre} url={url} nombre={nombre} abierto alCerrar={NADA} alDescargar={alDescargar} incrustado={{ acciones, final, alAmpliar, marco }} /> : null}
+      </Box>
+    </Box>
   )
 }
 
@@ -384,7 +448,12 @@ function Hoja({
       Object.assign(canvas.style, { width: '100%', height: '100%', display: 'block' })
       const ctx = canvas.getContext('2d', { alpha: false })
       if (!ctx) return
-      tarea = pagina.render({ canvasContext: ctx, viewport: vp, transform: r !== 1 ? [r, 0, 0, r, 0, 0] : undefined })
+      // Un documento ya cerrado (el relevo de la vista previa llegó entre el aviso y el dibujo) no se dibuja: lo hará su relevo.
+      try {
+        tarea = pagina.render({ canvasContext: ctx, viewport: vp, transform: r !== 1 ? [r, 0, 0, r, 0, 0] : undefined })
+      } catch {
+        return
+      }
       tarea.promise
         .then(async () => {
           if (cancelado) return
@@ -479,12 +548,14 @@ function Miniatura({
   const lienzo = useRef<HTMLDivElement>(null)
   const visible = useVisible(caja, raiz, '400px 0px')
   const [dibujada, setDibujada] = useState('')
+  // De qué hoja es lo dibujado: el relevo de la vista previa trae otra hoja con el mismo número y se vuelve a dibujar.
+  const dibujadaDe = useRef<PDFPageProxy | null>(null)
   const m = girar(medida, giro)
   const escala = ANCHO_MINIATURA / m.ancho
 
   useEffect(() => {
     const clave = `${giro}`
-    if (!visible || dibujada === clave) return
+    if (!visible || (dibujada === clave && dibujadaDe.current === pagina)) return
     let cancelado = false
     const vp = pagina.getViewport({ scale: escala * PT_A_PX, rotation: (pagina.rotate + giro) % 360 })
     const r = Math.min(window.devicePixelRatio || 1, 2)
@@ -500,6 +571,7 @@ function Miniatura({
         if (cancelado) return
         vaciar(lienzo.current)
         lienzo.current?.appendChild(canvas)
+        dibujadaDe.current = pagina
         setDibujada(clave)
       })
       .catch(() => {})
@@ -575,21 +647,25 @@ function Boton({ titulo, onClick, children, disabled, activo }: { titulo: string
 }
 
 // --- El visor ---------------------------------------------------------------------
-function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura }: VisorAvanzadoProps) {
+function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, incrustado, recuerdo }: VisorAvanzadoProps & { incrustado?: Incrustado; recuerdo?: string }) {
+  // Dónde se quedó este archivo la última vez (recuerdoVisor.ts): la hoja y el zoom vuelven al recargar o al volver a entrar.
+  const [guardado] = useState(() => recordado(recuerdo))
   const tema = useTheme()
-  const celular = useMediaQuery(tema.breakpoints.down('md'))
+  const angosta = useMediaQuery(tema.breakpoints.down('md'))
+  // Incrustado se acomoda al ancho de su columna, no al de la pantalla: nunca toma la disposición del celular.
+  const celular = angosta && !incrustado
   const enLinea = useMemo(() => pdfEnLinea(), [])
 
   const [estado, setEstado] = useState<Estado>({ fase: 'cargando' })
   const [pdfjs, setPdfjs] = useState<ModuloPdfJs | null>(null)
   const [paginas, setPaginas] = useState<PDFPageProxy[]>([])
   const [medidas, setMedidas] = useState<Medida[]>([])
-  const [modo, setModo] = useState<Modo>('auto')
-  const [zoomLibre, setZoomLibre] = useState(1)
+  const [modo, setModo] = useState<Modo>((guardado?.modo as Modo | undefined) ?? 'auto')
+  const [zoomLibre, setZoomLibre] = useState(guardado?.zoom ?? 1)
   const [giro, setGiro] = useState(0)
   const [pagina, setPagina] = useState(1)
   const [campo, setCampo] = useState('1')
-  const [conMiniaturas, setConMiniaturas] = useState(true)
+  const [conMiniaturas, setConMiniaturas] = useState(!incrustado)
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null)
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
   const [caja, setCaja] = useState({ ancho: 0, alto: 0 })
@@ -607,7 +683,8 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
 
   const paginaRef = useRef(pagina)
   paginaRef.current = pagina
-  const inicialRef = useRef(paginaInicial)
+  // Quien abre el visor en una hoja concreta manda; si no, la hoja en la que se quedó.
+  const inicialRef = useRef(paginaInicial ?? guardado?.hoja ?? 1)
   const total = estado.fase === 'imagen' ? 1 : paginas.length
   // --- La lectura: marcas por hoja y la selección con su barra ------------------------------------------------------------
   const porHoja = useMemo(() => marcasPorHoja(lectura?.marcas ?? []), [lectura?.marcas])
@@ -619,10 +696,20 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
   const enBarra = useRef(false)
 
   // --- Carga del archivo ----------------------------------------------------
+  // Incrustado, el archivo vuelto a armar RELEVA al que se ve: el anterior sigue en pantalla hasta que el nuevo está listo
+  // (sin «Abriendo…» ni salto al principio a cada guardado) y solo entonces se suelta.
+  const viejo = useRef<PDFDocumentProxy | null>(null)
+  const aLaVista = useRef(false)
+  const soltarViejo = () => {
+    const v = viejo.current
+    viejo.current = null
+    void v?.destroy()
+  }
   useEffect(() => {
     let vivo = true
     let doc: PDFDocumentProxy | null = null
-    setEstado({ fase: 'cargando' })
+    let puesto = false
+    if (!(incrustado && aLaVista.current)) setEstado({ fase: 'cargando' })
     textos.current = new Map()
     ;(async () => {
       try {
@@ -637,12 +724,17 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
           setMedidas([{ ancho: img.naturalWidth, alto: img.naturalHeight }])
           setPaginas([])
           setEstado({ fase: 'imagen' })
+          aLaVista.current = true
+          soltarViejo()
           return
         }
         const datos = await blob.arrayBuffer()
         if (!blob.type.includes('pdf') && !esPdfPorFirma(datos)) throw new Error('formato')
         const mod = await cargarPdfJs()
-        doc = await mod.getDocument({ data: new Uint8Array(datos), isEvalSupported: false }).promise
+        const abierto = await mod.getDocument({ data: new Uint8Array(datos), isEvalSupported: false }).promise
+        // Si ya se pidió otro archivo, este no lo recoge nadie: se suelta aquí.
+        if (!vivo) { void abierto.destroy(); return }
+        doc = abierto
         const lista = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc!.getPage(i + 1)))
         if (!vivo) return
         setPdfjs(() => mod)
@@ -654,8 +746,13 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
           }),
         )
         setEstado({ fase: 'pdf' })
+        puesto = true
+        aLaVista.current = true
+        soltarViejo()
       } catch (e) {
         if (!vivo) return
+        aLaVista.current = false
+        soltarViejo()
         const texto =
           e instanceof Error && e.message === 'formato'
             ? 'Este archivo no es un PDF ni una imagen.'
@@ -668,10 +765,17 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
     return () => {
       vivo = false
       // La hoja que se veía se conserva si el archivo cambia (vista previa nueva).
-      inicialRef.current = paginaRef.current
-      void doc?.destroy()
+      // Solo si ya se había colocado: antes, la hoja 1 del arranque pisaría la hoja recordada.
+      if (posicionado.current !== '') inicialRef.current = paginaRef.current
+      if (incrustado && puesto && doc) {
+        soltarViejo()
+        viejo.current = doc
+      } else void doc?.destroy()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, nombre])
+  // Al desmontar (después de la limpieza de arriba, que deja aquí el que se veía).
+  useEffect(() => soltarViejo, [])
 
   // --- Tamaño del área central --------------------------------------------------
   useEffect(() => {
@@ -747,9 +851,25 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
   listoRef.current = estado.fase === 'pdf' && !!raiz && caja.ancho > 0
   useLayoutEffect(() => {
     if ((estado.fase !== 'pdf' && estado.fase !== 'imagen') || !raiz || !caja.ancho || posicionado.current === url) return
+    // El relevo del incrustado no mueve nada: se sigue leyendo donde se estaba.
+    const relevo = !!incrustado && posicionado.current !== ''
     posicionado.current = url
-    irA(inicialRef.current || 1)
+    if (!relevo) irA(inicialRef.current || 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [estado.fase, raiz, caja.ancho, url, irA])
+  // Se recuerda dónde se está, ya colocado el archivo (antes, la hoja 1 del arranque pisaría lo guardado).
+  useEffect(() => {
+    if (estado.fase !== 'pdf' || posicionado.current === '') return
+    const t = window.setTimeout(() => recordar(recuerdo, pagina, modo, zoomLibre), 400)
+    return () => window.clearTimeout(t)
+  }, [recuerdo, pagina, modo, zoomLibre, estado.fase])
+  // Si el archivo vuelto a armar trae menos hojas, la hoja actual no puede quedar fuera.
+  useEffect(() => {
+    if (total && paginaRef.current > total) {
+      setPagina(total)
+      setCampo(String(total))
+    }
+  }, [total])
 
   // Ir a una hoja desde fuera (el panel de la lectura) y avisar en qué hoja se está.
   const vezIrA = lectura?.irA?.vez
@@ -939,6 +1059,8 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
   // --- Teclado ---------------------------------------------------------------------------
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      // Incrustado comparte la pantalla con un editor: las teclas son suyas solo con el foco dentro de su caja.
+      if (incrustado && !incrustado.marco.current?.contains(e.target as Node)) return
       const ctrl = e.ctrlKey || e.metaKey
       const enCampo = (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')
       if (ctrl && e.key.toLowerCase() === 'f' && estado.fase === 'pdf') {
@@ -983,6 +1105,12 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
 
   // --- Barra -------------------------------------------------------------------------------
   const verMiniaturas = !celular && conMiniaturas && estado.fase === 'pdf' && total > 1
+  // Incrustado en una columna angosta, girar e imprimir pasan al menú «Más opciones» (ahí están también los ajustes del zoom).
+  const estrecho = !!incrustado && caja.ancho > 0 && caja.ancho < 600
+  // Más angosta todavía (un panel lateral): sin las flechas de hoja ni los botones − / +; quedan el campo de la hoja y el
+  // porcentaje, que abre el menú del zoom. Las teclas y Ctrl+rueda siguen valiendo. El corte sale de medir: con tres
+  // acciones de quien lo usa, la barra completa pide 575 px; sin flechas ni − / +, 447.
+  const minimo = !!incrustado && caja.ancho > 0 && caja.ancho < 580
   const confirmarCampo = () => {
     const n = parseInt(campo, 10)
     if (Number.isFinite(n)) irA(n)
@@ -993,9 +1121,11 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
 
   const navegacion = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
-      <Boton titulo="Hoja anterior (←)" onClick={() => irA(pagina - 1)} disabled={!listo || pagina <= 1}>
-        <NavigateBeforeIcon fontSize="small" />
-      </Boton>
+      {!minimo && (
+        <Boton titulo="Hoja anterior (←)" onClick={() => irA(pagina - 1)} disabled={!listo || pagina <= 1}>
+          <NavigateBeforeIcon fontSize="small" />
+        </Boton>
+      )}
       <InputBase
         value={campo}
         onChange={(e) => setCampo(e.target.value.replace(/\D/g, ''))}
@@ -1023,17 +1153,21 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
           · {lectura.rotuloHoja(pagina)}
         </Typography>
       )}
-      <Boton titulo="Hoja siguiente (→)" onClick={() => irA(pagina + 1)} disabled={!listo || pagina >= total}>
-        <NavigateNextIcon fontSize="small" />
-      </Boton>
+      {!minimo && (
+        <Boton titulo="Hoja siguiente (→)" onClick={() => irA(pagina + 1)} disabled={!listo || pagina >= total}>
+          <NavigateNextIcon fontSize="small" />
+        </Boton>
+      )}
     </Box>
   )
 
   const controlesZoom = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
-      <Boton titulo="Alejar (−)" onClick={() => cambiarZoom(pasoZoom(zoom, -1))} disabled={!listo}>
-        <ZoomOutIcon fontSize="small" />
-      </Boton>
+      {!minimo && (
+        <Boton titulo="Alejar (−)" onClick={() => cambiarZoom(pasoZoom(zoom, -1))} disabled={!listo}>
+          <ZoomOutIcon fontSize="small" />
+        </Boton>
+      )}
       <Tooltip title="Elegir el zoom">
         <span>
         <Button
@@ -1046,9 +1180,11 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
         </Button>
         </span>
       </Tooltip>
-      <Boton titulo="Acercar (+)" onClick={() => cambiarZoom(pasoZoom(zoom, 1))} disabled={!listo}>
-        <ZoomInIcon fontSize="small" />
-      </Boton>
+      {!minimo && (
+        <Boton titulo="Acercar (+)" onClick={() => cambiarZoom(pasoZoom(zoom, 1))} disabled={!listo}>
+          <ZoomInIcon fontSize="small" />
+        </Boton>
+      )}
     </Box>
   )
 
@@ -1056,7 +1192,67 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
 
   return (
     <>
-      {/* Barra superior */}
+      {/* Barra superior. Incrustado: UNA fila con todo, sin nombre ni cerrar (lo dice la ficha que lo contiene); ajustar al
+          ancho y página completa quedan en el menú del zoom, donde ya estaban, para no repetirlos. */}
+      {incrustado ? (
+        <Box
+          role="toolbar"
+          aria-label="Herramientas del archivo"
+          sx={{
+            display: 'flex', alignItems: 'center', gap: 0.25, px: 0.5, minHeight: 40, flexShrink: 0,
+            bgcolor: PALETA.superficie, borderBottom: `1px solid ${PALETA.borde}`,
+            overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' },
+            // Los botones de quien lo usa, con la misma tinta que los del visor: es una sola barra.
+            '& .MuiIconButton-root:not(.Mui-disabled)': { color: PALETA.textoSecundario },
+            '& .MuiIconButton-root[aria-pressed="true"]': { color: PALETA.guinda },
+          }}
+        >
+          {estado.fase === 'pdf' && total > 1 && (
+            <Boton titulo={conMiniaturas ? 'Ocultar miniaturas' : 'Mostrar miniaturas'} onClick={() => setConMiniaturas((v) => !v)} activo={conMiniaturas}>
+              <ViewSidebarOutlinedIcon fontSize="small" sx={{ transform: 'scaleX(-1)' }} />
+            </Boton>
+          )}
+          {estado.fase === 'pdf' && (
+            <Boton titulo="Buscar en el documento (Ctrl+F)" onClick={() => (buscando ? cerrarBusqueda() : abrirBusqueda())} activo={buscando}>
+              <SearchIcon fontSize="small" />
+            </Boton>
+          )}
+          {estado.fase === 'pdf' && (
+            <>
+              {separador}
+              {navegacion}
+              {separador}
+            </>
+          )}
+          {controlesZoom}
+          <Box sx={{ flex: 1, minWidth: 0 }} />
+          {!estrecho && (
+            <Boton titulo="Girar" onClick={rotar} disabled={!listo}>
+              <RotateRightIcon fontSize="small" />
+            </Boton>
+          )}
+          {incrustado.acciones}
+          {!estrecho && (
+            <Boton titulo="Imprimir (Ctrl+P)" onClick={imprimirArchivo} disabled={!listo}>
+              <PrintIcon fontSize="small" />
+            </Boton>
+          )}
+          <Boton titulo="Descargar" onClick={descargar}>
+            <DownloadIcon fontSize="small" />
+          </Boton>
+          {incrustado.alAmpliar && (
+            <Boton titulo="Abrir en el visor completo" onClick={incrustado.alAmpliar}>
+              <OpenInFullIcon fontSize="small" />
+            </Boton>
+          )}
+          {estrecho && (
+            <Boton titulo="Más opciones" onClick={(e) => setMenuMas(e.currentTarget)} disabled={!listo}>
+              <MoreVertIcon fontSize="small" />
+            </Boton>
+          )}
+          {incrustado.final}
+        </Box>
+      ) : (
       <Box
         sx={{
           display: 'flex',
@@ -1138,6 +1334,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial = 1, alDescargar, lectura
           </>
         )}
       </Box>
+      )}
 
       {/* Barra de búsqueda */}
       {buscando && estado.fase === 'pdf' && (

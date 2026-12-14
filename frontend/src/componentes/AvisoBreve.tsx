@@ -1,7 +1,9 @@
-/** El aviso breve del momento (avisoBreve.ts): abajo, cuatro segundos, sin ícono de alarma. */
+/** El aviso breve del momento (avisoBreve.ts): abajo, cuatro segundos, sin ícono de alarma. Con una acción
+ *  («Deshacer»), siete segundos y su botón. */
 import { useEffect, useState } from 'react'
 import Snackbar, { type SnackbarOrigin } from '@mui/material/Snackbar'
-import { EVENTO_AVISO_BREVE } from '../avisoBreve'
+import ButtonBase from '@mui/material/ButtonBase'
+import { EVENTO_AVISO_BREVE, type AccionAviso, type DetalleAviso } from '../avisoBreve'
 
 // Dónde puede ir el aviso, en orden de preferencia, y sus márgenes en el escritorio (los de `sx` abajo).
 const LUGARES: SnackbarOrigin[] = [
@@ -74,10 +76,13 @@ function elegirLugar(): SnackbarOrigin {
 export default function AvisoBreve() {
   const [texto, setTexto] = useState('')
   const [abierto, setAbierto] = useState(false)
+  const [accion, setAccion] = useState<AccionAviso | undefined>()
   const [lugar, setLugar] = useState<SnackbarOrigin>(LUGARES[0])
   useEffect(() => {
     const oir = (e: Event) => {
-      setTexto((e as CustomEvent<string>).detail)
+      const d = (e as CustomEvent<DetalleAviso | string>).detail
+      setTexto(typeof d === 'string' ? d : d.texto)
+      setAccion(typeof d === 'string' ? undefined : d.accion)
       setLugar(elegirLugar())
       setAbierto(true)
     }
@@ -87,7 +92,13 @@ export default function AvisoBreve() {
   return (
     <Snackbar
       open={abierto}
-      autoHideDuration={4000}
+      autoHideDuration={accion ? 7000 : 4000}
+      action={accion && (
+        <ButtonBase onClick={() => { setAbierto(false); accion.alHacer() }}
+          sx={{ px: 1.25, height: 28, borderRadius: '14px', fontSize: 13, fontWeight: 600, color: 'inherit', bgcolor: 'rgba(255,255,255,.16)', transition: 'background-color .15s', '&:hover': { bgcolor: 'rgba(255,255,255,.26)' } }}>
+          {accion.etiqueta}
+        </ButtonBase>
+      )}
       onClose={(_, motivo) => motivo !== 'clickaway' && setAbierto(false)}
       message={texto}
       anchorOrigin={lugar}
@@ -96,7 +107,7 @@ export default function AvisoBreve() {
         pointerEvents: 'none',
         ...(lugar.vertical === 'top'
           ? { top: { xs: 'calc(64px + env(safe-area-inset-top))', sm: ARRIBA } }
-          : { bottom: { xs: 'calc(76px + env(safe-area-inset-bottom))', sm: ABAJO } }),
+          : { bottom: { xs: 'max(calc(76px + env(safe-area-inset-bottom, 0px)), calc(var(--qillqa-barra-inferior, 0px) + 8px))', sm: ABAJO } }),
         ...(lugar.horizontal === 'right' ? { right: { sm: LADO } } : lugar.horizontal === 'left' ? { left: { sm: LADO } } : {}),
         '& .MuiSnackbarContent-root': { maxWidth: { sm: ANCHO }, pointerEvents: 'auto' },
       }}

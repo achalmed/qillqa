@@ -29,6 +29,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import ExtensionOutlinedIcon from '@mui/icons-material/ExtensionOutlined'
 import Marco from '../componentes/Marco'
+import { FICHA_MENOR, FranjaTitulo, VacioFicha, filaElegida, filaVelo } from '@qillqa/tiqsi'
 import { api, subirArchivo } from '../api'
 import { esAdmin } from '../navegacion'
 import { confirmar } from '../componentes/Dialogos'
@@ -220,13 +221,9 @@ export default function Contrasenas() {
 
   // --- La lista ---
   const panelLista = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', bgcolor: PALETA.superficie, borderRight: celular ? 0 : `1px solid ${PALETA.borde}` }}>
+    <Box sx={{ ...FICHA_MENOR, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', overflow: 'hidden' }}>
       <Box sx={{ p: 1.5, pb: 1 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 0.5, borderRadius: 5, bgcolor: PALETA.superficieMedia }}>
-          <SearchIcon sx={{ fontSize: 20, color: PALETA.textoTenue }} />
-          <InputBase autoFocus={!celular} placeholder="Buscar sitio, usuario o institución" value={filtro} onChange={(e) => setFiltro(e.target.value)} sx={{ flex: 1, fontSize: 14 }} />
-        </Box>
-        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mt: 1 }}>
+        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
           {[['', 'Todas'], ['★', 'Favoritas'], ...categorias.map((c) => [c, c])].map(([v, t]) => (
             <Chip key={v || 'todas'} size="small" label={t} onClick={() => setCategoria(v)} color={categoria === v ? 'primary' : 'default'} variant={categoria === v ? 'filled' : 'outlined'} />
           ))}
@@ -235,9 +232,10 @@ export default function Contrasenas() {
       <Desplazable sx={{ flex: 1 }} sxContenido={{ px: 0.75, pb: 2 }}>
         {!lista && <LinearProgress sx={{ mx: 1 }} />}
         {lista && !filtradas.length && (
-          <Typography sx={{ p: 2, color: PALETA.textoTenue, fontSize: 14 }}>
-            {lista.length ? 'Ninguna cuenta coincide.' : admin ? 'Aún no hay cuentas. Agréguelas o importe el CSV de Google o KeePassXC.' : equipo ? 'Aún no hay cuentas. Agréguelas con «Agregar».' : 'Aún no hay cuentas guardadas.'}
-          </Typography>
+          <VacioFicha icono={<KeyOutlinedIcon />} sx={{ py: 4 }}
+            titulo={lista.length ? 'Ninguna cuenta coincide.' : 'Aún no hay cuentas guardadas.'}
+            texto={lista.length ? undefined : admin ? 'Agréguelas o importe el CSV de Google o KeePassXC.' : equipo ? 'Agréguelas con «Agregar».' : undefined}
+            accion={lista.length && (filtro || categoria) ? <Button size="small" onClick={() => { setFiltro(''); setCategoria('') }}>Ver todas</Button> : undefined} />
         )}
         {filtradas.map((c) => {
           const elegida = actual?.id === c.id
@@ -248,13 +246,13 @@ export default function Contrasenas() {
               tabIndex={0}
               onClick={() => setSel(c.id)}
               onKeyDown={(e) => { if (e.key === 'Enter') setSel(c.id) }}
-              sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.25, py: 1, borderRadius: 2, cursor: 'pointer', bgcolor: elegida ? PALETA.guindaSuave : 'transparent', '&:hover': { bgcolor: elegida ? PALETA.guindaSuave : PALETA.superficieTenue } }}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.25, py: 1, borderRadius: '12px', cursor: 'pointer', ...filaVelo, ...(elegida ? { ...filaElegida, '& .MuiAvatar-root': { bgcolor: 'background.paper', color: 'text.primary' } } : {}), '&:focus-visible': { outline: '2px solid', outlineOffset: -2 } }}
             >
               <Inicial c={c} />
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 {/* El nombre entero, en dos líneas (no «Ministerio de Ener…»); debajo, el servicio. */}
                 <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{c.nombre}</Typography>
-                <Typography noWrap sx={{ fontSize: 13, color: PALETA.textoTenue }}>
+                <Typography noWrap className="fila-tenue" sx={{ fontSize: 13, color: PALETA.textoTenue }}>
                   {[servicio(c), c.ingresos.length > 1 ? `${c.ingresos.length} formas de ingreso` : c.usuario].filter(Boolean).join(' · ')}
                 </Typography>
               </Box>
@@ -281,7 +279,7 @@ export default function Contrasenas() {
           <IconButton onClick={() => void favorita(c)}>{c.favorita ? <StarIcon sx={{ color: PALETA.dorado }} /> : <StarBorderIcon />}</IconButton>
         </Tooltip>
       </Box>
-      <Box sx={{ border: `1px solid ${PALETA.borde}`, borderRadius: 3, px: 2, bgcolor: PALETA.superficie }}>
+      <Box sx={{ ...FICHA_MENOR, px: 2 }}>
         <Campo etiqueta="Sitio">
           <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-all', fontSize: 14 }}>{c.url || '—'}</Typography>
           {c.url && <Button size="small" endIcon={<OpenInNewIcon />} href={c.url} target="_blank" rel="noopener noreferrer">Abrir</Button>}
@@ -348,10 +346,7 @@ export default function Contrasenas() {
       )}
     </Box>
   ) : (
-    <Box sx={{ m: 'auto', textAlign: 'center', color: PALETA.textoTenue, p: 4 }}>
-      <KeyOutlinedIcon sx={{ fontSize: 48, opacity: 0.4 }} />
-      <Typography>Elija una cuenta.</Typography>
-    </Box>
+    <VacioFicha icono={<KeyOutlinedIcon />} titulo="Elija una cuenta." sx={{ m: 'auto' }} />
   )
 
   const acciones = equipo ? (
@@ -391,7 +386,23 @@ export default function Contrasenas() {
           </Box>
         </Alert>
       )}
-      <Box sx={{ flex: '1 1 0', minHeight: 0, display: 'flex', bgcolor: PALETA.fondo, height: { xs: 'auto', md: '100%' } }}>
+      {/* La franja: el nombre, cuántas cuentas hay (las favoritas filtran) y el buscador. En el celular, con una ficha
+          abierta, se calla: la ficha ocupa la pantalla. */}
+      {(!celular || !c) && (
+        <FranjaTitulo titulo="Contraseñas" sx={{ m: { xs: 1.5, md: 2 }, mb: 0, flexShrink: 0 }}
+          contexto={lista ? [
+            { n: lista.length, texto: 'cuentas', uno: 'cuenta', siempre: true, alPulsar: () => setCategoria('') },
+            { n: lista.filter((x) => x.favorita).length, texto: 'favoritas', uno: 'favorita', alPulsar: () => setCategoria('★') },
+            Boolean(filtro || categoria) && { n: filtradas.length, texto: 'a la vista' },
+          ] : 'Las cuentas de la entidad en los sitios donde ingresa.'}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: { xs: '100%', md: 340 }, height: 44, px: 2, borderRadius: '22px', bgcolor: PALETA.fondo, border: '1px solid', borderColor: 'transparent',
+            '&:focus-within': { borderColor: 'text.primary', bgcolor: 'background.paper' } }}>
+            <SearchIcon sx={{ fontSize: 20, color: PALETA.textoTenue }} />
+            <InputBase autoFocus={!celular} placeholder="Buscar sitio, usuario o institución" value={filtro} onChange={(e) => setFiltro(e.target.value)} sx={{ flex: 1, fontSize: 14 }} inputProps={{ 'aria-label': 'Buscar una cuenta' }} />
+          </Box>
+        </FranjaTitulo>
+      )}
+      <Box sx={{ flex: '1 1 0', minHeight: 0, display: 'flex', gap: { md: 2 }, p: { xs: 1.5, md: 2 }, bgcolor: PALETA.fondo, height: { xs: 'auto', md: '100%' } }}>
         {(!celular || !c) && <Box sx={{ width: { xs: '100%', md: 380 }, flexShrink: 0, minHeight: 0 }}>{panelLista}</Box>}
         {(!celular || c) && <Desplazable sx={{ flex: 1, minWidth: 0 }} sxContenido={{ display: 'flex', minHeight: '100%' }}>{ficha}</Desplazable>}
       </Box>

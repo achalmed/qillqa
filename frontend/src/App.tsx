@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { iniciarUso, registrarVista } from './uso'
 import Fondo from './componentes/Fondo'
 import PantallaCarga from './componentes/PantallaCarga'
@@ -21,6 +21,9 @@ import Ir from './paginas/Ir'
 import { veGeneradorPrompts, type IdModulo } from './navegacion'
 import { api, sesionVigente } from './api'
 import { enMarco } from './vista'
+import { enPanel } from './division'
+import { instalarEntrePaneles } from './entrePaneles'
+import { instalarBuscar } from './buscarModulo'
 import { recordarVisible, veEspacioPersonal } from './contextoEmisor.ts'
 
 // Cada página es un trozo propio (2026-10-13, «carga muy lento»): el primer acceso baja solo lo
@@ -130,7 +133,8 @@ function RegistrarUso() {
 function SeguirRuta() {
   const { pathname, search, hash } = useLocation()
   useEffect(() => {
-    if (!enMarco()) return
+    // En un panel de la vista dividida la dirección de afuera la lleva el marco (componentes/MarcoDividido.tsx).
+    if (!enMarco() || enPanel()) return
     try {
       window.parent.history.replaceState(null, '', pathname + search + hash)
       const t = window.setTimeout(() => { window.parent.document.title = document.title }, 300)
@@ -139,6 +143,15 @@ function SeguirRuta() {
       /* otro origen: no se toca */
     }
   }, [pathname, search, hash])
+  return null
+}
+
+/** Arrastrar a otro panel, abrir al lado y los paneles enlazados (src/entrePaneles.ts): con el enrutador, sin recargar. */
+function EntrePaneles() {
+  const navegar = useNavigate()
+  useEffect(() => instalarEntrePaneles((ruta) => navegar(ruta)), [navegar])
+  // Ctrl+F enfoca el buscador de la pantalla, si lo tiene (buscarModulo.ts).
+  useEffect(() => instalarBuscar(), [])
   return null
 }
 
@@ -157,6 +170,7 @@ export default function App() {
       {/* Mientras llega el trozo de la primera página, la pantalla de carga de index.html. */}
       <Fondo />
       <SeguirRuta />
+      <EntrePaneles />
       <RegistrarUso />
       {/* La compañera: una sola para todas las páginas (2026-11-24). */}
       <Qinti />

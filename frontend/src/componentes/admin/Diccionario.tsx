@@ -163,7 +163,7 @@ export default function Diccionario({ alAvisar }: { alAvisar: (tipo: 'success' |
         </Alert>
       )}
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: '16px' }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
           <TextField size="small" label="Agregar una palabra" value={nueva} sx={{ flex: 1 }}
                      onChange={(e) => setNueva(e.target.value)}
@@ -179,7 +179,7 @@ export default function Diccionario({ alAvisar }: { alAvisar: (tipo: 'success' |
       </Paper>
 
       {fuentes.length > 0 && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+        <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: '16px' }}>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Vocabularios publicados</Typography>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
             Listas de términos que publican instituciones con licencia libre. No se copia el vocabulario: solo entran
@@ -207,7 +207,7 @@ export default function Diccionario({ alAvisar }: { alAvisar: (tipo: 'success' |
         </Paper>
       )}
 
-      <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: '16px' }}>
         <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Una sola base de diccionarios</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
           Los programas de la computadora usan el mismo español ({estado?.idioma ?? 'es_PE'}) y guardan aparte las
@@ -253,7 +253,7 @@ export default function Diccionario({ alAvisar }: { alAvisar: (tipo: 'success' |
         </TextField>
       </Stack>
 
-      <Paper variant="outlined">
+      <Paper variant="outlined" sx={{ borderRadius: '16px' }}>
         {!lista?.palabras.length && (
           <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
             {lista ? 'No hay ninguna palabra con ese filtro.' : 'Cargando…'}

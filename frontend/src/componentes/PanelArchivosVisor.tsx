@@ -12,6 +12,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import { PALETA } from '../paleta'
+import { BotonRecoger } from '@qillqa/tiqsi'
 
 export interface ArchivoVisor {
   /** Identidad estable en la lista. */
@@ -75,9 +76,7 @@ export default function PanelArchivosVisor({
           Archivos <Box component="span" sx={{ color: PALETA.textoTenue, fontWeight: 400 }}>({archivos.length})</Box>
         </Typography>
         {alCerrar && (
-          <Tooltip title="Ocultar la lista">
-            <IconButton size="small" onClick={alCerrar} aria-label="Ocultar la lista de archivos"><CloseIcon fontSize="small" /></IconButton>
-          </Tooltip>
+          <BotonRecoger lado="derecha" rotulo="Ocultar la lista de archivos" alPulsar={alCerrar} />
         )}
         {alCerrarVisor && (
           <Tooltip title="Cerrar (Esc)">

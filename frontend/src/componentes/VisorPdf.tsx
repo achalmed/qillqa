@@ -11,6 +11,9 @@
  * 2026-10-08 (Edison: «lo que se mejora en Documentos aplica a Semana de representación y
  * Proyectos de ley»): la misma barra que VisorDocumento —Copiar como imagen, visor completo y
  * Descargar— y, con `archivos`, la lista de archivos del visor completo al estilo de Outlook.
+ *
+ * 2026-12-11 (Edison: «fusionemos en una sola barra todas las funcionalidades de PDF»): el PDF ya no va en el `<object>` del
+ * navegador sino en `VisorIncrustado` (pdf.js), con buscar, hojas, zoom, girar, copiar, imprimir, descargar y ampliar en una fila.
  */
 import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
@@ -26,7 +29,7 @@ import CircularProgress from '@mui/material/CircularProgress'
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
 import { apiPdf, descargarArchivo } from '../api'
 import { copiarPdfLocalComoImagen, puedeCopiarImagenes } from '../copiar'
-import VisorAvanzado from './VisorAvanzado'
+import VisorAvanzado, { VisorIncrustado } from './VisorAvanzado'
 import type { ArchivoVisor } from './PanelArchivosVisor'
 import { pdfEnLinea } from './visorPdfjs'
 import { PALETA } from '../paleta'
@@ -113,32 +116,26 @@ export default function VisorPdf({
           </Box>
         </Box>
       ) : url ? (
-        <>
-          {/* La barra de VisorDocumento: copiar, visor completo y descargar. */}
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.25, px: 0.75, py: 0.25, bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider' }}>
-            <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0, pl: 0.5 }}>{nombre}</Typography>
-            {puedeCopiarImagenes() && (
-              <Tooltip title={copia === 'copiado' ? 'Copiado: pegue con Ctrl+V' : copia && copia !== 'copiando' ? copia : 'Copiar la primera página como imagen (WhatsApp, Word, correo…)'} open={copia !== '' && copia !== 'copiando' ? true : undefined}>
-                <span>
-                  <IconButton size="small" onClick={copiar} disabled={copia === 'copiando'} aria-label="Copiar como imagen">
-                    {copia === 'copiando' ? <CircularProgress size={16} /> : <ContentCopyOutlinedIcon fontSize="small" />}
-                  </IconButton>
-                </span>
-              </Tooltip>
-            )}
-            <Tooltip title="Abrir en el visor completo">
-              <IconButton size="small" onClick={() => setCompleto(true)} aria-label="Abrir en el visor completo">
-                <OpenInFullIcon fontSize="small" />
-              </IconButton>
+        // Una sola barra (2026-12-11, como la ficha de un documento): antes iban la nuestra (copiar, visor completo, descargar) y,
+        // debajo, la del lector de PDF del navegador. El visor propio lo trae todo en una fila, igual en cualquier navegador;
+        // una `version` nueva de la misma ruta releva al PDF sin parpadeo y conserva la hoja y el zoom.
+        <VisorIncrustado
+          url={url}
+          nombre={nombre}
+          clave={ruta}
+          alDescargar={() => void descargarArchivo(rutaDescarga || ruta, nombre || '').catch(() => undefined)}
+          alAmpliar={() => setCompleto(true)}
+          acciones={puedeCopiarImagenes() ? (
+            <Tooltip title={copia === 'copiado' ? 'Copiado: pegue con Ctrl+V' : copia && copia !== 'copiando' ? copia : 'Copiar la primera página como imagen (WhatsApp, Word, correo…)'} open={copia !== '' && copia !== 'copiando' ? true : undefined}>
+              <span>
+                <IconButton size="small" onClick={copiar} disabled={copia === 'copiando'} aria-label="Copiar como imagen">
+                  {copia === 'copiando' ? <CircularProgress size={16} /> : <ContentCopyOutlinedIcon fontSize="small" />}
+                </IconButton>
+              </span>
             </Tooltip>
-            <Tooltip title="Descargar">
-              <IconButton size="small" onClick={() => void descargarArchivo(rutaDescarga || ruta, nombre || '').catch(() => undefined)} aria-label="Descargar">
-                <DownloadIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Box>
-          <Box component="object" data={`${url}#toolbar=0&navpanes=0&pagemode=none`} type="application/pdf" sx={{ flex: 1, width: '100%', border: 'none', opacity: cargando ? 0.55 : 1, transition: 'opacity .2s' }} />
-        </>
+          ) : undefined}
+          sx={{ border: 'none', borderRadius: 0, minHeight: 0, opacity: cargando ? 0.55 : 1, transition: 'opacity .2s' }}
+        />
       ) : (
         <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3, textAlign: 'center' }}>
           {fallo ? (

@@ -20,7 +20,10 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogActions from '@mui/material/DialogActions'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import EnlaceMui from '@mui/material/Link'
+import { sinRepetir } from './directorio/contactos'
 import IconButton from '@mui/material/IconButton'
+import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import TextField from '@mui/material/TextField'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
@@ -64,6 +67,41 @@ async function copiar(texto: string): Promise<void> {
 
 const buscarEnLaWeb = (nombre: string) =>
   `https://www.google.com/search?q=${encodeURIComponent(`mesa de partes virtual ${nombre}`)}`
+
+// Un enlace o un correo dentro de un texto del directorio (la nota de recepción, los contactos). El enlace termina antes
+// del separador « · », la coma o el punto final; el correo, antes del punto que cierra la frase.
+const PATRON_ENLACE = /(https?:\/\/[^\s·,;]*[^\s·,;.)]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/
+
+/** Los enlaces y correos de un texto, a un clic (2026-12-10, Edison: copiándolos se pierde la ayuda de la extensión).
+ * Un enlace se abre con `alAbrir` (la mesa de partes con el panel de la extensión, si hay documento) y, sin él, en otra
+ * pestaña; un correo, en el programa de correo. */
+function TextoConEnlaces({ texto, alAbrir }: { texto: string; alAbrir?: (url: string) => void }) {
+  return (
+    <>
+      {texto.split(PATRON_ENLACE).map((parte, i) => {
+        if (i % 2 === 0) return <Fragment key={i}>{parte}</Fragment>
+        const esCorreo = !/^https?:/.test(parte)
+        return (
+          <EnlaceMui
+            key={i}
+            href={esCorreo ? `mailto:${parte}` : parte}
+            target={esCorreo ? undefined : '_blank'}
+            rel={esCorreo ? undefined : 'noopener noreferrer'}
+            color="inherit"
+            underline="always"
+            onClick={(e: React.MouseEvent) => {
+              if (esCorreo || !alAbrir) return
+              e.preventDefault()
+              alAbrir(parte)
+            }}
+          >
+            {parte}
+          </EnlaceMui>
+        )
+      })}
+    </>
+  )
+}
 
 /** Cuando el texto del destinatario nombra unidades homónimas de entidades distintas (la «Dirección
  * Ejecutiva» de PRONABEC, la del CEC, la de una Red de Salud…), el servidor no adivina (2026-11-10,
@@ -126,7 +164,12 @@ function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLec
   const CANALES: Record<string, string> = { virtual: 'Mesa de partes virtual', correo: 'Por correo electrónico', whatsapp: 'Por WhatsApp', presencial: 'Presencial (en su sede)', otro: 'Otro canal' }
   const canalVigente = inst?.recepcion_canal && inst.recepcion_canal !== 'virtual' ? inst.recepcion_canal : ''
   const quien = inst ? (inst.siglas ? `${inst.siglas} · ${inst.nombre}` : inst.nombre) : [r.destino.nombre, r.destino.cargo].filter(Boolean).join(' · ')
-  const contactos = [inst?.email, inst?.telefono, r.persona?.email, r.persona?.celular].filter(Boolean).join(' · ')
+  // Sin repetir (2026-12-13, Edison: «¿por qué hay duplicidad aquí?»): el correo de la persona suele ser el de su entidad.
+  const contactos = sinRepetir([inst?.email, inst?.telefono, r.persona?.email, r.persona?.celular]).join(' · ')
+  // Un enlace de la nota o de los contactos se abre como «Abrir mesa de partes»: con documento, con el panel de la extensión.
+  const abrirEnlace = documentoId
+    ? (enlace: string) => void abrirMesaDePartes(documentoId, enlace).then((m) => setSinExtension(m === 'sin-extension'))
+    : undefined
 
   const guardar = async () => {
     setError('')
@@ -203,7 +246,7 @@ function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLec
       </Box>
       {canalVigente && inst?.recepcion_dato && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
-          <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>{inst.recepcion_dato}</Typography>
+          <Typography variant="body2" sx={{ wordBreak: 'break-word' }}><TextoConEnlaces texto={inst.recepcion_dato} alAbrir={abrirEnlace} /></Typography>
           <Tooltip title={copiado ? 'Copiado' : 'Copiar'}>
             <IconButton size="small" aria-label="Copiar el dato de recepción" onClick={() => void copiar(inst.recepcion_dato ?? '').then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 1500) })}>
               <ContentCopyIcon fontSize="small" />
@@ -215,8 +258,16 @@ function Fila({ r, soloLectura, alGuardado, documentoId }: { r: Destino; soloLec
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>{r.ruta}</Typography>
       )}
       {!inst && r.candidatas && r.candidatas.length > 0 && <Candidatas lista={r.candidatas} documentoId={documentoId} />}
-      {inst?.recepcion_nota && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{inst.recepcion_nota}</Typography>}
-      {contactos && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>{contactos}</Typography>}
+      {inst?.recepcion_nota && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>
+          <TextoConEnlaces texto={inst.recepcion_nota} alAbrir={abrirEnlace} />
+        </Typography>
+      )}
+      {contactos && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-word' }}>
+          <TextoConEnlaces texto={contactos} alAbrir={abrirEnlace} />
+        </Typography>
+      )}
       {r.mesa_partes && !soloLectura && !anadiendo && (
         <Button size="small" sx={{ px: 0.5, minWidth: 0, color: 'text.secondary' }} onClick={() => { setCanal('virtual'); setAnadiendo(true) }}>Cambiar el enlace</Button>
       )}
@@ -279,16 +330,21 @@ export default function MesaDePartes({
   // Se consulta con una pausa: mientras se escribe el destinatario no se pregunta a cada tecla.
   const listaClave = JSON.stringify(lista ?? null)
   useEffect(() => {
-    if (!lista?.length && !nombre.trim() && !institucion.trim()) {
+    if (!lista?.length && !nombre.trim() && !institucion.trim() && !cargo.trim()) {
       setDestinos([])
       return
     }
+    // Dirigido solo al cargo («Director de la Dirección Regional Agraria de…»): el cargo nombra a la entidad, y viaja
+    // como destino dado para que el servidor lo reconozca (2026-12-11).
+    const soloCargo = !lista?.length && !nombre.trim() && !institucion.trim()
+      ? [{ nombre: '', cargo: cargo.trim(), institucion: '', rol: 'destinatario' as const, clave: cargo.trim() }]
+      : null
     const t = setTimeout(() => {
       api<Destino[]>('/api/directorio/destinos', {
         method: 'POST',
         body: JSON.stringify({
           campos: { destinatario_nombre: nombre, destinatario_cargo: cargo, destinatario_institucion: institucion },
-          ...(lista?.length ? { destinos: lista } : {}),
+          ...(lista?.length ? { destinos: lista } : soloCargo ? { destinos: soloCargo } : {}),
         }),
       }).then(setDestinos).catch(() => setDestinos([]))
     }, pausa)
@@ -318,7 +374,12 @@ export default function MesaDePartes({
 
 /** La misma ayuda desde la lista de documentos (sin abrir el documento): para enviar varios
  * oficios seguidos a sus mesas de partes. */
-export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: number | null; alCerrar: () => void }) {
+export function DialogoMesaDePartes({ documentoId, alCerrar, alVolver }: {
+  documentoId: number | null
+  alCerrar: () => void
+  /** Con él, una flecha vuelve a la ventana «Enviar» (las otras vías y sus cargos). */
+  alVolver?: () => void
+}) {
   const [doc, setDoc] = useState<{ numero_completo?: string; campos: Record<string, string> } | null>(null)
   // null = aún leyendo (así la consulta sale una sola vez, ya con las copias)
   const [lista, setLista] = useState<DestinoDado[] | undefined | null>(null)
@@ -336,12 +397,19 @@ export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: nu
       .catch(() => setLista(undefined))
   }, [documentoId])
   const c = doc?.campos ?? {}
-  const sinDestino = doc && !(c.destinatario_nombre ?? '').trim() && !(c.destinatario_institucion ?? '').trim()
+  const sinDestino = doc && !(c.destinatario_nombre ?? '').trim() && !(c.destinatario_institucion ?? '').trim() && !(c.destinatario_cargo ?? '').trim()
   return (
     <Dialog open={documentoId !== null} onClose={alCerrar} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ pb: 0.5 }}>
-        Mesa de partes
-        {doc?.numero_completo && <Typography variant="body2" color="text.secondary">{doc.numero_completo}</Typography>}
+      <DialogTitle sx={{ pb: 0.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+        {alVolver && (
+          <Tooltip title="Volver a las vías de envío">
+            <IconButton size="small" onClick={alVolver} aria-label="Volver a las vías de envío"><ArrowBackIcon fontSize="small" /></IconButton>
+          </Tooltip>
+        )}
+        <Box sx={{ minWidth: 0 }}>
+          Mesa de partes
+          {doc?.numero_completo && <Typography variant="body2" color="text.secondary">{doc.numero_completo}</Typography>}
+        </Box>
       </DialogTitle>
       <DialogContent>
         {!extensionInstalada() && localStorage.getItem('qillqa_rol') !== 'invitado' && (
@@ -380,6 +448,7 @@ export function DialogoMesaDePartes({ documentoId, alCerrar }: { documentoId: nu
         )}
         <Button size="small" color="inherit" sx={{ color: 'text.secondary', fontWeight: 400 }} component={RouterLink} to="/contrasenas" onClick={alCerrar}>Contraseñas</Button>
         <Box sx={{ flex: 1 }} />
+        {alVolver && <Button onClick={alVolver}>Otras vías y cargos</Button>}
         <Button onClick={alCerrar}>Cerrar</Button>
       </DialogActions>
       {error && <Typography variant="body2" color="error" sx={{ px: 3, pb: 2 }}>{error}</Typography>}

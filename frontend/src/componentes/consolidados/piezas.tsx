@@ -1,7 +1,9 @@
 /**
  * Piezas comunes de la página Consolidados (rediseño del 2026-11-08; Edison: «más agradables, intuitivos, interactivos y
  * fáciles de manejar… elegantes y modernos»): el encabezado de un grupo con su icono, la fila de un consolidado que se abre
- * de un clic, la franja de cifras y los textos breves de la interfaz. La descripción larga de cada predefinido sigue en
+ * de un clic, la franja de cifras y los textos breves de la interfaz. Desde el 2026-12-13 hablan el lenguaje del mosaico
+ * (`@qillqa/tiqsi`): los íconos en un cuadro neutro (antes, en círculos azules), el índice en fichas que pasan a tinta al
+ * acercar el cursor y las cifras en teselas, la primera en tinta. La descripción larga de cada predefinido sigue en
  * `esquemas/consolidados.yml` y se ve en el tooltip; aquí va la línea corta que se lee de un vistazo (90 caracteres como mucho).
  */
 import type { ReactNode } from 'react'
@@ -20,7 +22,7 @@ import PendingActionsOutlinedIcon from '@mui/icons-material/PendingActionsOutlin
 import QuestionAnswerOutlinedIcon from '@mui/icons-material/QuestionAnswerOutlined'
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined'
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined'
-import { PALETA } from '@qillqa/tiqsi'
+import { FICHA, FilaTeselas, PALETA, Tesela, aTinta, entrada, filaVelo } from '@qillqa/tiqsi'
 
 /** El icono de cada grupo de predefinidos (el caso de uso del encargo). */
 export const ICONO_CASO: Record<string, ReactNode> = {
@@ -68,25 +70,90 @@ export function breve(texto: string, tope = 90): string {
   return `${corte.slice(0, Math.max(corte.lastIndexOf(' '), tope - 20)).replace(/[,;:\s]+$/, '')}…`
 }
 
-/** El encabezado de un grupo: el icono en un círculo tenue, el nombre y la cuenta. Nunca en mayúsculas sostenidas. */
+/** El cuadro neutro del ícono de una ficha o de un grupo (sin color: el ícono dice el tema, no lo decora). Se arma al
+ *  pintar: la paleta cambia con la apariencia clara u oscura. */
+const cuadroIcono = () => ({ borderRadius: '12px', display: 'grid', placeItems: 'center', flexShrink: 0, bgcolor: PALETA.superficieMedia, color: 'text.primary' }) as const
+
+/** El encabezado de un grupo: el icono en su cuadro neutro, el nombre y la cuenta. Nunca en mayúsculas sostenidas. */
 export function EncabezadoGrupo({ icono, titulo, cuenta, accion }: { icono?: ReactNode; titulo: string; cuenta?: number; accion?: ReactNode }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 2, py: 1.5 }}>
-      {icono && (
-        <Box sx={{ width: 32, height: 32, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, color: PALETA.acento, bgcolor: `${PALETA.acento}14` }}>{icono}</Box>
-      )}
-      <Typography sx={{ fontWeight: 600, fontSize: 16, flex: 1, minWidth: 0, textTransform: 'none' }}>{titulo}</Typography>
+      {icono && <Box sx={{ ...cuadroIcono(), width: 32, height: 32, borderRadius: '10px' }}>{icono}</Box>}
+      <Typography sx={{ fontWeight: 600, fontSize: 16, flex: 1, minWidth: 0, textTransform: 'none', letterSpacing: '-0.01em' }}>{titulo}</Typography>
       {cuenta !== undefined && <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>{cuenta}</Typography>}
       {accion}
     </Box>
   )
 }
 
-/** Una tarjeta de grupo: borde fino, esquinas suaves, filas separadas por una línea. */
+/** Una tarjeta de grupo: la ficha del mosaico, con sus filas separadas por una línea. */
 export function TarjetaGrupo({ children }: { children: ReactNode }) {
   return (
-    <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2.5, bgcolor: 'background.paper', overflow: 'hidden', breakInside: 'avoid', mb: 2 }}>
+    <Box sx={{ ...FICHA, overflow: 'hidden', breakInside: 'avoid', mb: 2 }}>
       {children}
+    </Box>
+  )
+}
+
+/** El título de una sección del índice: el nombre del tema y cuántos tiene, sobre el fondo de la página. */
+export function TituloSeccion({ titulo, cuenta }: { titulo: string; cuenta?: number }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, px: 0.5 }}>
+      <Typography component="h3" sx={{ m: 0, fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em' }}>{titulo}</Typography>
+      {cuenta !== undefined && <Typography component="span" sx={{ fontSize: 13, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>{cuenta}</Typography>}
+    </Box>
+  )
+}
+
+/** La rejilla de fichas de una sección del índice: de dos en dos en el celular, las que quepan en lo ancho. */
+export function RejillaFichas({ children }: { children: ReactNode }) {
+  return <Box sx={{ display: 'grid', gap: { xs: 1.25, sm: 1.5 }, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(232px, 1fr))' } }}>{children}</Box>
+}
+
+/**
+ * LA FICHA DE UN CONSOLIDADO en el índice (2026-12-13): el ícono de su tema en un cuadro neutro, su nombre, una línea de
+ * qué cuenta y, si la tiene, su cifra. La ficha entera lo abre y pasa a tinta al acercar el cursor; lo que no lo abre
+ * (`extra`: quitar un guardado) asoma arriba a la derecha.
+ */
+export function FichaConsolidado({ icono, rotulo, titulo, linea, detalle, meta, cifra, alAbrir, deshabilitado, extra, orden = 0 }: {
+  icono?: ReactNode
+  /** El tema al que pertenece, en una línea tenue sobre el nombre. */
+  rotulo?: string
+  titulo: string
+  linea?: string
+  detalle?: string
+  meta?: string
+  cifra?: number
+  alAbrir: () => void
+  deshabilitado?: boolean
+  extra?: ReactNode
+  orden?: number
+}) {
+  return (
+    // La entrada va en la caja de fuera y el paso a tinta en la de dentro: una animación acabada deja fijo su `transform`.
+    <Box sx={{ minWidth: 0, display: 'flex', ...entrada(orden) }}>
+      <Box sx={{ ...FICHA, position: 'relative', flex: 1, display: 'flex', opacity: deshabilitado ? 0.5 : 1, ...(deshabilitado ? {} : aTinta) }}>
+        <Tooltip title={detalle && detalle !== linea ? detalle : ''} placement="top-start" enterDelay={600} disableInteractive>
+          <ButtonBase onClick={alAbrir} disabled={deshabilitado} focusRipple aria-label={`Abrir ${titulo}`}
+            sx={{ flex: 1, minWidth: 0, borderRadius: 'inherit', display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, p: { xs: 1.5, sm: 2 }, color: 'inherit', minHeight: { xs: 132, sm: 148 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+              <Box className="ficha-icono" sx={{ ...cuadroIcono(), width: 40, height: 40, '& svg': { fontSize: 22 } }}>{icono}</Box>
+              {cifra !== undefined && (
+                <Box component="span" sx={{ ml: 'auto', mr: extra ? 4.5 : 0, fontSize: 26, fontWeight: 600, lineHeight: '40px', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>{cifra.toLocaleString('es-PE')}</Box>
+              )}
+            </Box>
+            <Box sx={{ minWidth: 0, mt: 'auto' }}>
+              {rotulo && <Typography className="ficha-nota" sx={{ mb: 0.25, fontSize: 12, lineHeight: 1.35, color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rotulo}</Typography>}
+              <Typography sx={{ fontWeight: 600, fontSize: 15, lineHeight: 1.3, letterSpacing: '-0.01em', overflowWrap: 'anywhere' }}>{titulo}</Typography>
+              {linea && (
+                <Typography className="ficha-nota" sx={{ mt: 0.25, fontSize: 12.5, lineHeight: 1.4, color: 'text.secondary', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{linea}</Typography>
+              )}
+              {meta && <Typography className="ficha-nota" sx={{ mt: 0.5, fontSize: 12, lineHeight: 1.35, color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</Typography>}
+            </Box>
+          </ButtonBase>
+        </Tooltip>
+        {extra && <Box className="ficha-accesos" sx={{ position: 'absolute', top: 12, right: 12, display: 'flex', '& .MuiIconButton-root': { color: 'inherit' } }}>{extra}</Box>}
+      </Box>
     </Box>
   )
 }
@@ -102,7 +169,7 @@ export function FilaConsolidado({ titulo, linea, detalle, meta, alAbrir, deshabi
   extra?: ReactNode
 }) {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', borderTop: '1px solid', borderColor: 'divider', '&:hover': { bgcolor: deshabilitado ? undefined : 'action.hover' } }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', borderTop: '1px solid', borderColor: 'divider', ...(deshabilitado ? {} : filaVelo) }}>
       <Tooltip title={detalle && detalle !== linea ? detalle : ''} placement="top-start" enterDelay={500}>
         <ButtonBase onClick={alAbrir} disabled={deshabilitado} focusRipple
           sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', textAlign: 'left', px: 2, py: 1.25, gap: 1.5, opacity: deshabilitado ? 0.5 : 1 }}>
@@ -123,19 +190,21 @@ export function FilaConsolidado({ titulo, linea, detalle, meta, alAbrir, deshabi
   )
 }
 
-/** La franja de cifras: la primera grande; las demás, a su lado; separadas por una línea fina, sin cajas. */
-export function FranjaCifras({ cifras, nota }: { cifras: { etiqueta: string; valor: string | number; detalle?: string }[]; nota?: ReactNode }) {
+/** La franja de cifras, en teselas (2026-12-13): la primera, la que manda, en tinta; las demás, en su ficha pequeña. Un
+ *  número llega contando hasta su valor; con `formato`, la cuenta va en enteros (céntimos, si es dinero) y `formato` los
+ *  escribe. Cada tesela es tan ancha como su cifra pida (una suma en soles no se corta) sin pasar de un tercio del ancho
+ *  (una sola cifra no hace una banda de tinta); en el celular se deslizan. */
+export function FranjaCifras({ cifras, nota }: { cifras: { etiqueta: string; valor: string | number; detalle?: string; formato?: (v: number) => string }[]; nota?: ReactNode }) {
   return (
-    <Box>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 3, rowGap: 1.5, alignItems: 'flex-end' }}>
+    <Box sx={{ minWidth: 0 }}>
+      <FilaTeselas etiqueta="Cifras del consolidado"
+        sx={{ display: { xs: 'grid', md: 'flex' }, flexWrap: { md: 'wrap' }, gridAutoColumns: { xs: 'minmax(max-content, 1fr)' }, '&& > *': { flex: { md: '1 1 auto' }, minWidth: { xs: 148, md: 168 }, maxWidth: { xs: 'none', md: 'max(320px, 34%)' }, overflow: 'visible' } }}>
         {cifras.map((c, i) => (
-          <Box key={i} title={c.detalle} sx={{ minWidth: 0, pl: { xs: 0, sm: i ? 3 : 0 }, borderLeft: { xs: 'none', sm: i ? '1px solid' : 'none' }, borderColor: 'divider' }}>
-            <Typography sx={{ fontWeight: 700, fontSize: i ? 20 : 26, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{c.valor}</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', maxWidth: 220 }}>{c.etiqueta}</Typography>
-          </Box>
+          <Tesela key={i} etiqueta={c.etiqueta} titulo={c.detalle ?? c.etiqueta} tinta={i === 0} orden={i}
+            n={typeof c.valor === 'number' ? c.valor : undefined} valor={typeof c.valor === 'number' ? undefined : c.valor} formato={c.formato} />
         ))}
-      </Box>
-      {nota && <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>{nota}</Typography>}
+      </FilaTeselas>
+      {nota && <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1, px: 0.5 }}>{nota}</Typography>}
     </Box>
   )
 }

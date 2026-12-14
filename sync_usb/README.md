@@ -2,7 +2,7 @@
 tipo: readme
 estado: activo
 ---
-# sync_usb/ — sincronización bidireccional de la carpeta SGDP por un USB compartido, con papelera y detección de conflictos
+# sync_usb/ — sincronización bidireccional de la carpeta del despacho por un USB compartido, con papelera y detección de conflictos
 <!-- suite:inicio -->
 **Suite `sync_usb`** · objetivo *sistema* · estado *activo* · python · interfaz cli
 
@@ -10,7 +10,7 @@ Sincroniza en ambas direcciones una carpeta local con su copia en un USB compart
 
 - Escribe en: archivos · simula por defecto: no
 - Depende de: python3
-- Nota: Fija la carpeta SGDP en el USB y aplica la convención de nombres del SGDP: los PDF gemelos de nombre antiguo pasan a la papelera (.sgdp-papelera).
+- Nota: Fija la carpeta del despacho en el USB y aplica la convención de nombres de Qillqa: los PDF gemelos de nombre antiguo pasan a la papelera.
 
 Comandos:
 
@@ -32,8 +32,8 @@ hace `waqaychay` y la limpieza de disco, `pichay`; esta herramienta no se mete c
 (`docs/decisiones.md` §3.8).
 
 Sincroniza en ambas direcciones la carpeta local `SGDP` de un equipo con su copia en un USB que va y viene entre
-dos equipos. No es una herramienta genérica de carpetas: está atada a la carpeta `SGDP` y a la convención de
-nombres del archivo documental del SGDP.
+dos equipos. No es una herramienta genérica de carpetas: está atada a esa carpeta y a la convención de
+nombres del archivo documental de Qillqa.
 
 - **Cómo decide:** un archivo que está en un solo lado se copia al otro; si está en los dos y el contenido (tamaño y
   SHA-256) es igual, se omite; si difiere, gana el de fecha de modificación más reciente. Si las dos fechas distan
@@ -43,7 +43,7 @@ nombres del archivo documental del SGDP.
 - **Qué escribe:** las copias en el otro lado (con `shutil.copy2`, que conserva la fecha) y, antes de sobrescribir un
   archivo, lo mueve a `.sgdp-papelera/<AAAAMMDD-HHMMSS>/` en la raíz de su lado. Crea la carpeta del USB si no existe.
 - **Qué mueve sin que se lo pidan:** antes de comparar, en cada lado busca PDF gemelos en una misma carpeta (mismo
-  SHA-256) en los que uno sigue la convención de nombres vigente del SGDP (empieza por un prefijo de serie como
+  SHA-256) en los que uno sigue la convención de nombres vigente de Qillqa (empieza por un prefijo de serie como
   `OF-`, `MEM-`, `INF-`…) y otro no; el de nombre antiguo se mueve a la papelera `.sgdp-papelera`. Un PDF sin gemelo exacto no
   se toca.
 - **Qué no hace:** no propaga borrados (lo que falta en un lado se vuelve a copiar desde el otro; borrar exige
@@ -61,7 +61,7 @@ python3 main.py --local "$HOME/Documentos/SGDP" --usb "/media/<usuario>/<USB>" -
 ```
 
 Pide una clave de autorización antes de hacer nada, también con `--dry-run`. La clave esperada no está en el
-código: se lee de `~/.config/scripts_for_linux/sgdp_usb_clave` (nombre histórico del repo: la clave no se mueve) (una línea, `chmod 600`) o de la variable
+código: se lee de `$HOME/.config/scripts_for_linux/sgdp_usb_clave` (nombre histórico del repo: la clave no se mueve) (una línea, `chmod 600`) o de la variable
 `SGDP_USB_CLAVE_ESPERADA`; sin ninguna de las dos, el script se niega y dice dónde escribirla. La que se da en
 cada uso llega por `--clave` o por `SGDP_USB_CLAVE` (uso no interactivo).
 
@@ -97,9 +97,13 @@ Requisitos: Python 3, solo biblioteca estándar.
 - **El lanzador de Windows no funciona**: `sincronizar_usb.bat` llama a `sincronizar_usb.py`, que no existe (el
   archivo es `main.py`). En Windows hay que ejecutar `python main.py` desde la carpeta (ver `estado.md`
   §Por hacer).
-- **La clave vive fuera del repo** (`~/.config/scripts_for_linux/sgdp_usb_clave` (nombre histórico del repo: la clave no se mueve)); cambiarla es editar ese archivo
+- **La clave vive fuera del repo** (`$HOME/.config/scripts_for_linux/sgdp_usb_clave` (nombre histórico del repo: la clave no se mueve)); cambiarla es editar ese archivo
   en cada máquina que sincroniza. La anterior estuvo publicada y debe darse por expuesta (`docs/decisiones.md`).
-- **Atada al SGDP**: el nombre `SGDP`, la papelera `.sgdp-papelera`, la excepción `Oficios` y el patrón de nombres
+> Los nombres de carpeta, archivo y variable que se citan abajo son los de la plataforma ANTES del corte del
+> 2026-10-22, y se quedan (2026-12-08): ya existen en los USB que van y vienen y en las laptops que sincronizan.
+> Renombrarlos partiría la sincronización en dos, así que es un cambio que se decide con esas máquinas delante.
+
+- **Atada a Qillqa**: el nombre `SGDP`, la papelera `.sgdp-papelera`, la excepción `Oficios` y el patrón de nombres
   vigentes viven en `main.py`. Para otra carpeta habría que editarlos.
 - **El retiro de PDF de nombre antiguo mueve archivos del usuario** en los dos lados, en cada corrida; en `--dry-run`
   el aviso «apartada(s)» se imprime aunque no se mueva nada.

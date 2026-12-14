@@ -8,8 +8,38 @@ import { api } from './api'
 
 /** La extensión marca la página de Qillqa con su versión en data-qillqa-extension al cargar; la instalada antes del
  * 2026-10-22, con data-sgdp-extension (se deja de leer en la fase 7). null si no hay extensión. */
-export const versionInstalada = (): string | null =>
-  document.documentElement.dataset.qillqaExtension || document.documentElement.dataset.sgdpExtension || null
+const marca = (d: Document): string | null => d.documentElement.dataset.qillqaExtension || d.documentElement.dataset.sgdpExtension || null
+
+/** La ventana de afuera cuando esta página va dentro de un panel de la vista dividida (mismo sitio); si no, null. */
+function ventanaDeAfuera(): Window | null {
+  try {
+    return window.top && window.top !== window.self && window.top.location.origin === location.origin ? window.top : null
+  } catch {
+    return null
+  }
+}
+
+// La extensión solo marca y escucha la ventana de AFUERA (no entra a los marcos): dentro de un panel de la vista
+// dividida se la daba por no instalada y la mesa se abría sin el documento (2026-12-13, Edison: «no está funcionando la
+// extensión»). Un panel mira la marca de afuera y le pide a esa ventana que hable con la extensión.
+export const versionInstalada = (): string | null => {
+  const propia = marca(document)
+  if (propia) return propia
+  const afuera = ventanaDeAfuera()
+  try {
+    return afuera ? marca(afuera.document) : null
+  } catch {
+    return null
+  }
+}
+
+const PEDIDO = 'qillqa:mesa-extension'
+// Toda ventana de Qillqa atiende el pedido de sus paneles: el mensaje a la extensión tiene que salir de la propia
+// ventana que ella escucha (la extensión descarta lo que viene de otro marco).
+window.addEventListener(PEDIDO, (e) => {
+  const datos = (e as CustomEvent).detail
+  if (datos && datos.qillqa === 'mesa') window.postMessage(datos, location.origin)
+})
 
 export const extensionInstalada = (): boolean => versionInstalada() !== null
 
@@ -20,10 +50,10 @@ export async function abrirMesaDePartes(documentoId: number, url: string): Promi
   if (pestana) pestana.opener = null
   if (!extensionInstalada()) return 'sin-extension'
   const paquete = await api(`/api/mesa/documentos/${documentoId}`)
-  window.postMessage(
-    { qillqa: 'mesa', url, paquete, token: localStorage.getItem('qillqa_token') ?? '', api: location.origin },
-    location.origin,
-  )
+  const datos = { qillqa: 'mesa', url, paquete, token: localStorage.getItem('qillqa_token') ?? '', api: location.origin }
+  const afuera = marca(document) ? null : ventanaDeAfuera()
+  if (afuera) afuera.dispatchEvent(new CustomEvent(PEDIDO, { detail: datos }))
+  else window.postMessage(datos, location.origin)
   return 'extension'
 }
 

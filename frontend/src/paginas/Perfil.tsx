@@ -55,6 +55,7 @@ import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline'
 import { api, borrarDatosDeEsteEquipo, subirArchivo } from '../api'
 import Marco from '../componentes/Marco'
+import { FranjaTitulo } from '@qillqa/tiqsi'
 import AvatarPersona from '../componentes/perfil/AvatarPersona'
 import AvisosYSonidos from '../componentes/perfil/AvisosYSonidos'
 import TokensStudios from '../componentes/perfil/TokensStudios'
@@ -179,7 +180,7 @@ function ComoAbrir({ alAviso }: { alAviso: (t: string) => void }) {
 function Tarjeta({ children }: { children: React.ReactNode }) {
   // En el celular, de borde a borde (como los ajustes de Android); en pantalla ancha, una tarjeta.
   return (
-    <Box sx={(t) => ({ bgcolor: 'background.paper', borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider', overflow: 'hidden', [t.breakpoints.up('sm')]: { border: '1px solid', borderColor: 'divider', borderRadius: 2 } })}>
+    <Box sx={(t) => ({ bgcolor: 'background.paper', borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider', overflow: 'hidden', [t.breakpoints.up('sm')]: { border: '1px solid', borderColor: 'divider', borderRadius: '20px' } })}>
       {children}
     </Box>
   )
@@ -383,6 +384,7 @@ export default function Perfil() {
       {error && <Alert severity="error" onClose={() => setError('')} sx={{ m: 2 }}>{error}</Alert>}
       {perfil && (
         <Box sx={{ width: '100%', maxWidth: 560, mx: 'auto', py: { xs: 0, sm: 3 }, display: 'flex', flexDirection: 'column', gap: { xs: 1.25, sm: 2 } }}>
+          <FranjaTitulo titulo="Mi perfil" contexto="Su foto y sus datos, como los ve el equipo; y cómo le avisa Qillqa." sx={{ mx: { xs: 1.5, sm: 0 }, mt: { xs: 1.5, sm: 0 } }} />
           <Tarjeta>
           <Box sx={{ px: 2, pt: 3, pb: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
             <Box sx={{ position: 'relative', mb: 1.5 }}>
@@ -410,7 +412,7 @@ export default function Perfil() {
             </Box>
             <Typography component="h2" sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.25 }}>{perfil.nombre}</Typography>
             <Typography variant="body2" color="text.secondary">{perfil.cargo && perfil.cargo !== rol ? `${perfil.cargo} · ${rol}` : rol}</Typography>
-            <ButtonBase onClick={() => setCampo('acerca')} sx={{ mt: 1, px: 1.5, py: 0.75, borderRadius: 2, maxWidth: '100%', '&:hover': { bgcolor: PALETA.superficieTenue } }}>
+            <ButtonBase onClick={() => setCampo('acerca')} sx={{ mt: 1, px: 1.5, py: 0.75, borderRadius: '12px', maxWidth: '100%', '&:hover': { bgcolor: PALETA.superficieTenue } }}>
               <Typography variant="body2" sx={{ color: perfil.acerca ? 'text.primary' : 'primary.main', overflowWrap: 'anywhere' }}>{perfil.acerca || 'Añadir Info'}</Typography>
             </ButtonBase>
           </Box>

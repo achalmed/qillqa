@@ -26,10 +26,10 @@ import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Container from '@mui/material/Container'
 import Snackbar from '@mui/material/Snackbar'
-import Typography from '@mui/material/Typography'
 import { api } from '../api'
 import { recordarModulos, type EstadoModulo } from '../modulos'
 import Marco from '../componentes/Marco'
+import { FranjaTitulo } from '@qillqa/tiqsi'
 import AdminAnuncio from '../componentes/AdminAnuncio'
 import AdminEnlaceStd from '../componentes/AdminEnlaceStd'
 import AdminReglas from '../componentes/AdminReglas'
@@ -111,12 +111,19 @@ export default function PanelAdmin() {
   return (
     <Marco modulo="admin">
       <Container maxWidth="lg" sx={{ mt: { xs: 2, sm: 3 }, mb: 6, px: { xs: 1.5, sm: 3 } }}>
-        {/* La sección ya la dicen la pestaña (escritorio) y la barra (celular): aquí, solo qué es. */}
-        <Typography component="h2" variant="body2" color="text.secondary" sx={{ mb: 2 }} aria-label={titulo}>{texto}</Typography>
-
-        {seccion === 'resumen' && !esInstanciaPrueba && (
-          <Button onClick={() => ir('prueba')} variant="outlined" sx={{ mb: 2 }}>Entorno de prueba</Button>
-        )}
+        {/* La franja de la sección: su nombre en grande, qué es y, donde ya se sabe, sus cifras (cuentas, pedidos de
+            contraseña, módulos encendidos). */}
+        <FranjaTitulo key={seccion} titulo={titulo} nota={texto.replace(/\.$/, '')} sx={{ mb: 2 }}
+          contexto={seccion === 'cuentas' || seccion === 'resumen' ? [
+            { n: usuarios.filter((u) => u.activo).length, texto: 'cuentas activas', uno: 'cuenta activa', alPulsar: seccion === 'resumen' ? () => ir('cuentas') : undefined },
+            { n: solicitudes.length, texto: 'pedidos de contraseña', uno: 'pedido de contraseña', alerta: true, alPulsar: seccion === 'resumen' ? () => ir('cuentas') : undefined },
+          ] : seccion === 'modulos' && modulos ? [
+            { n: modulos.filter((m) => m.efectivo).length, texto: `de ${modulos.length} módulos encendidos` },
+          ] : undefined}>
+          {seccion === 'resumen' && !esInstanciaPrueba && (
+            <Button onClick={() => ir('prueba')} variant="outlined">Entorno de prueba</Button>
+          )}
+        </FranjaTitulo>
         {seccion === 'prueba' && <EntornoPrueba alAvisar={avisar} />}
         {seccion === 'resumen' && <Resumen usuarios={usuarios} solicitudes={solicitudes} modulos={modulos} alCambiarModulos={setModulos} alIr={ir} alAvisar={avisar} />}
         {seccion === 'cuentas' && (

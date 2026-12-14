@@ -67,6 +67,14 @@ def test_director_regional():
     assert r["institucion"]["id"] == 6 and r["mesa_partes"] == "https://mesa.dre.example/" and r["mesa_de"] == ""
 
 
+def test_dirigido_solo_al_cargo_tambien_tiene_destinatario():
+    """Un oficio sin nombre ni institución, con el cargo que nombra a la entidad (2026-12-11)."""
+    campos = {"destinatario_cargo": "Director de la Dirección Regional de Educación de Ejemplo"}
+    assert mp.destinos_de(campos) == [{"nombre": "", "cargo": campos["destinatario_cargo"], "institucion": ""}]
+    r = mp.resolver(campos, _dir())[0]
+    assert r["institucion"]["id"] == 6 and r["mesa_partes"] == "https://mesa.dre.example/"
+
+
 def test_administrador_local_de_agua_usa_la_mesa_de_su_autoridad():
     r = mp.resolver({"destinatario_nombre": "Pedro Gil", "destinatario_cargo": "Administrador Local de Agua Río Ejemplo ",
                      "destinatario_institucion": "ADMINISTRACIÓN LOCAL DE AGUA (ALA)"}, _dir())[0]

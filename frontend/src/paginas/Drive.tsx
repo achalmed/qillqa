@@ -40,9 +40,10 @@ import MoreVertIcon from '@mui/icons-material/MoreVert'
 import SearchIcon from '@mui/icons-material/Search'
 import CloseIcon from '@mui/icons-material/Close'
 import Marco from '../componentes/Marco'
+import { FICHA_MENOR, FranjaTitulo, VacioFicha, aTinta } from '@qillqa/tiqsi'
 import { api, subirArchivo } from '../api'
 import { PALETA } from '../paleta'
-import { ESCALA, OBJETIVO, PESO, RADIO } from '../diseno'
+import { ESCALA, OBJETIVO, PESO } from '../diseno'
 
 interface Entrada {
   nombre: string
@@ -164,7 +165,7 @@ const abrirArchivo = async (e: Entrada) =>
   abrirBlob(await traer(`/api/personal/archivo/abrir?ruta=${encodeURIComponent(e.ruta)}`), e.nombre, e.extension)
 
 const Tarjeta = ({ children }: { children: React.ReactNode }) => (
-  <Box sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: `${RADIO.tarjeta}px`, overflow: 'hidden' }}>{children}</Box>
+  <Box sx={{ ...FICHA_MENOR, overflow: 'hidden' }}>{children}</Box>
 )
 
 const Subtitulo = ({ children }: { children: React.ReactNode }) => (
@@ -332,10 +333,10 @@ function MisArchivos({ aviso }: { aviso: (t: string) => void }) {
             const Icono = ICONO_CATEGORIA[c.nombre.slice(0, 2)] ?? FolderOutlinedIcon
             return (
               <ListItemButton key={c.ruta} onClick={() => ir(c.ruta)}
-                sx={{ bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: `${RADIO.tarjeta}px`, minHeight: 72, alignItems: 'center' }}>
-                <ListItemIcon sx={{ minWidth: 44, color: 'text.secondary' }}><Icono /></ListItemIcon>
+                sx={{ ...FICHA_MENOR, ...aTinta, minHeight: 72, alignItems: 'center' }}>
+                <ListItemIcon className="ficha-nota" sx={{ minWidth: 44, color: 'text.secondary' }}><Icono /></ListItemIcon>
                 <ListItemText primary={nombres[c.ruta] ?? nombreCategoria(c.nombre)} secondary={`${c.archivos} archivo${c.archivos === 1 ? '' : 's'}`}
-                  primaryTypographyProps={{ fontSize: ESCALA.base, fontWeight: PESO.destacado }} secondaryTypographyProps={{ fontSize: ESCALA.nota }} />
+                  primaryTypographyProps={{ fontSize: ESCALA.base, fontWeight: PESO.destacado }} secondaryTypographyProps={{ fontSize: ESCALA.nota, className: 'ficha-nota' }} />
               </ListItemButton>
             )
           })}
@@ -353,7 +354,7 @@ function MisArchivos({ aviso }: { aviso: (t: string) => void }) {
           {lista === null ? (
             <CircularProgress size={24} />
           ) : lista.length === 0 ? (
-            <Typography sx={{ color: 'text.secondary', fontSize: ESCALA.base }}>{halladas ? 'Nada con ese nombre.' : 'Carpeta vacía.'}</Typography>
+            <VacioFicha icono={halladas ? <SearchIcon /> : <FolderOutlinedIcon />} titulo={halladas ? 'Nada con ese nombre.' : 'Carpeta vacía.'} sx={{ py: 4 }} />
           ) : (
             <Tarjeta>
               {lista.map((e, i) => (
@@ -441,7 +442,7 @@ function Papelera({ aviso }: { aviso: (t: string) => void }) {
 
   if (filas === null) return <CircularProgress size={24} />
   if (filas.length === 0) {
-    return <Typography sx={{ color: 'text.secondary', fontSize: ESCALA.base }}>La papelera está vacía.</Typography>
+    return <VacioFicha icono={<DeleteOutlineIcon />} titulo="La papelera está vacía." sx={{ py: 4 }} />
   }
   return (
     <Box>
@@ -496,7 +497,7 @@ function MisDatos({ aviso, alGuardar }: { aviso: (t: string) => void; alGuardar:
   return (
     <Box sx={{ maxWidth: 640 }}>
       <Subtitulo>Con qué datos firma</Subtitulo>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, bgcolor: 'background.paper', p: 2, border: '1px solid', borderColor: 'divider', borderRadius: `${RADIO.tarjeta}px` }}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, ...FICHA_MENOR, p: 2 }}>
         {campos.map((c, i) => (
           <TextField
             key={c.clave} size="small" label={c.etiqueta} required={c.obligatorio} value={c.valor}
@@ -553,13 +554,8 @@ export default function Drive() {
   return (
     <Marco modulo="drive" titulo="Drive" opciones={[]} fondo={PALETA.fondo}>
       <Box sx={{ px: { xs: 2, md: 3 }, py: { xs: 2, md: 3 }, maxWidth: 960, mx: 'auto' }}>
-        <Box sx={{ mb: 2 }}>
-          <Typography component="h1" sx={{ fontSize: ESCALA.titulo, fontWeight: PESO.titulo, lineHeight: 1.2 }}>Mi Drive</Typography>
-          <Typography sx={{ fontSize: ESCALA.nota, color: 'text.secondary' }}>
-            Su archivo personal. Solo usted lo tiene: nadie de la entidad puede abrirlo ni sabe que existe.
-          </Typography>
-        </Box>
-        <Tabs value={parte} onChange={(_e, v) => elegir(v)} sx={{ mb: 2.5, minHeight: OBJETIVO.tactil, borderBottom: '1px solid', borderColor: 'divider' }} variant="scrollable">
+        <FranjaTitulo titulo="Mi Drive" contexto="Su archivo personal. Solo usted lo tiene: nadie de la entidad puede abrirlo ni sabe que existe." />
+        <Tabs value={parte} onChange={(_e, v) => elegir(v)} sx={{ mt: 1, mb: 2.5, minHeight: OBJETIVO.tactil, borderBottom: '1px solid', borderColor: 'divider' }} variant="scrollable">
           <Tab value="archivos" label="Mis archivos" sx={{ minHeight: OBJETIVO.tactil }} />
           <Tab value="datos" label="Mis datos" sx={{ minHeight: OBJETIVO.tactil }} />
           <Tab value="papelera" label="Papelera" icon={<DeleteOutlineIcon fontSize="small" />} iconPosition="start" sx={{ minHeight: OBJETIVO.tactil }} />

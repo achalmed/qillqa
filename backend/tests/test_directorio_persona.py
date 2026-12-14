@@ -65,6 +65,9 @@ class SesionFalsa:
     def add(self, obj):
         self.agregados.append(obj)
 
+    async def refresh(self, obj):
+        return None
+
     async def flush(self):
         for o in self.agregados:
             if getattr(o, "id", None) is None:

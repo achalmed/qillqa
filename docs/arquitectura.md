@@ -2589,3 +2589,49 @@ considerandos de una moción lo piden con `declaracion=False`, porque les sigue 
 lee el campo de vuelta de un `.tex` heredado, y el panel Formato lo ofrece como «Declaración de siglas». Medido con
 el perfil real del despacho: el PDF con el interruptor encendido añade cuatro líneas, el título y las tres siglas
 usadas con su significado, y no cambia ninguna otra.
+
+## 44. Las notas adhesivas (2026-12-13)
+
+Un apunte breve pegado a un registro, que no toca el registro: «prefiere que la llamen por la tarde» en un contacto,
+«falta el anexo» en un recibido. Es una sola cosa para todos los módulos, y la guarda el anfitrión.
+
+**La tabla.** `notas_adhesivas`, en la base de Qillqa (`backend/app/modelos.py`, `NotaAdhesiva`). La nota no conoce al
+registro: guarda su **clave del mapa** en `entidad` («persona:5», «inst:4», «entrada:7», «doc:12», «hoja:3»,
+«evento:8»), que es la misma con que la campana, las tareas y el chat nombran las cosas. La clave se guarda en su forma
+canónica (`clave_canonica` de `backend/app/servicios/adhesivas.py`, sobre los alias de
+`backend/app/servicios/etiquetas.py`: «institucion:4» entra como «inst:4»), y solo se admiten tipos de registro. Por
+eso un módulo no necesita tabla, columna ni endpoint propios, y su base no se toca. Lo demás: `texto` (plano, hasta
+2000 caracteres), `color` (seis nombres: amarillo, verde, azul, rosa, lila, gris; el tono lo pone la web), `compartida`,
+`fijada`, `aviso_en` y `avisada_en`, `autor_id`, `version`, `archivada_en` y `eliminada_en`. `rotulo` guarda cómo se
+llamaba el registro al pegarla, para nombrarlo donde `etiquetas_de` no lo conoce. `ancla` queda reservada para la nota
+pegada a una celda o a un tramo de texto de una hoja (segunda fase, sin construir).
+
+**Quién ve qué.** Una nota nace privada: solo la ve su autor. Compartida, la ve todo el despacho. La cuenta de invitado
+no ve ninguna ni puede pegarlas, y el administrador **no** ve las privadas de otros: una privada ajena responde 404,
+como si no existiera. La cambia solo su autor; una compartida, además, la puede archivar o eliminar el administrador.
+Las reglas son funciones puras (`lee`, `visible`, `puede_cambiar`, `puede_quitar`) y la API las aplica en cada ruta.
+
+**La API**, `backend/app/api/adhesivas.py`, en `/api/adhesivas`: las notas de un registro (`?entidad=`, con
+`archivadas=true` para las archivadas) junto con `puede_escribir` y cuántas hay archivadas; `POST /conteos`, cuántas
+tiene cada clave de una lista (para una insignia en una lista de registros); `GET /mias`; pegar; cambiar (`PATCH`, solo
+lo que viaja, con `version`: sobre una versión vieja responde 409 `nota_modificada`); archivar, desarchivar y eliminar.
+Quitar una nota de la vista es archivarla, y eliminar es lógico (`eliminada_en`): ninguna fila se borra.
+
+**El recordatorio.** `aviso_en` es un instante. Una tarea del núcleo, declarada en su manifiesto
+(`_recordatorios_adhesivas` en `backend/app/plataforma.py`), busca cada cinco minutos las notas vencidas sin avisar y
+deja un aviso en la campana **de su autor**, con `destino` igual a la clave del registro: la campana ya sabe abrirlo.
+Se avisa una vez (`avisada_en`); cambiar la fecha lo rearma. No va al chat ni a Telegram.
+
+**Unir fichas.** Cuando dos registros se unen, el evento `referencias.reapuntar` pasa las notas del absorbido al que
+queda (`adhesivas.reapuntar`, llamado desde `_al_reapuntar`, en la misma transacción que las notificaciones).
+
+**La web** es una pieza de Tiqsi, `@qillqa/tiqsi/adhesivas`: `<NotasAdhesivas entidad="persona:5" />` pinta las notas
+en la ficha y `variante="icono"` las deja tras un icono con su número, para una barra de acciones. Habla por los
+servicios `adhesivas.*` del anfitrión (`frontend/src/anfitrionWeb.ts`): un módulo que corre solo no los tiene y la
+pieza no pinta nada, igual que si la API falla o aún no existe (una web publicada antes de reiniciar la API). Los seis
+papeles, en claro y en oscuro, tienen su prueba de contraste en Tiqsi. Dos piezas del mismo registro en una pantalla se
+avisan entre sí por un evento de ventana; no hay empuje en vivo entre personas: la nota de otro se ve al abrir la ficha.
+
+**Dónde está montada.** La ficha del contacto y la de la institución (Directorio), el recibido (icono en su barra), el
+seguimiento del documento (que comparten el editor, la vista heredada y el panel de la bandeja), la hoja abierta (icono
+en la barra de Hojas) y la actividad de la Agenda. La tarea no la lleva: ya tiene sus comentarios.

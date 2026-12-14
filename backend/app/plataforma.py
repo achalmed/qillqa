@@ -23,6 +23,7 @@ from app.api import admin, anuncios, auth, directorio, grafo, health, notificaci
 from app.api import acerca as api_acerca
 from app.api import biblioteca as api_biblioteca
 from app.api import consolidados as api_consolidados
+from app.api import adhesivas as api_adhesivas
 from app.api import consultas as api_consultas
 from app.api import contrasenas as api_contrasenas
 from app.api import exportar as api_exportar
@@ -33,6 +34,7 @@ from app.api import perfil as api_perfil
 from app.api import push as api_push
 from app.api import bot as api_bot
 from app.api import almacenamiento as api_almacenamiento
+from app.api import vista as api_vista
 from app.api import reglas as api_reglas
 from app.api import tokens_carga as api_tokens_carga
 from app.api import tokens_studios as api_tokens_studios
@@ -93,7 +95,8 @@ async def _al_qillqasqa(evento) -> None:
 
 async def _al_reapuntar(evento) -> None:
     """«referencias.reapuntar» (Tareas y Agenda fusionó eventos repetidos): los avisos de la campana que nombraban a
-    los absorbidos nombran al que queda (los mensajes del chat los reapunta el chat: rimay_contrato.al_reapuntar)."""
+    los absorbidos nombran al que queda (los mensajes del chat los reapunta el chat: rimay_contrato.al_reapuntar). También
+    al unir fichas del Directorio («persona:5» → «persona:3»), y con ellas sus notas adhesivas."""
     from sqlalchemy import update
 
     from app.db import SesionAsincrona
@@ -105,7 +108,18 @@ async def _al_reapuntar(evento) -> None:
         return
     async with SesionAsincrona() as sesion:
         await sesion.execute(update(Notificacion).where(Notificacion.destino.in_(viejos)).values(destino=nuevo))
+        # Las notas adhesivas pegadas a las fichas absorbidas pasan a la que queda (2026-12-13).
+        from app.servicios import adhesivas
+
+        await adhesivas.reapuntar(sesion, viejos, nuevo)
         await sesion.commit()
+
+
+async def _recordatorios_adhesivas(anfitrion) -> None:
+    """Los recordatorios de las notas adhesivas (2026-12-13): una vuelta cada cinco minutos; un fallo no toca la API."""
+    from app.servicios import adhesivas
+
+    await adhesivas.bucle(anfitrion)
 
 
 async def _al_aviso(evento) -> None:
@@ -141,10 +155,12 @@ def _m(mid: str, nombre: str, routers: list, proyecto: str, **resto) -> Manifies
 MODULOS: list[Manifiesto] = [
     _m("nucleo", "Núcleo de la plataforma", [
         health.router, api_acerca.router, auth.router, notificaciones.router, anuncios.router, presencia.router,
-        api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_bot.router, api_almacenamiento.router, api_push.router,
+        api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_bot.router, api_almacenamiento.router, api_vista.router, api_push.router,
         api_perfil.router, api_modulos.router, api_tokens_carga.router, api_tokens_studios.router, api_exportar.router, api_consolidados.router,
-        api_consultas.router, api_palabras.router,
+        api_consultas.router, api_palabras.router, api_adhesivas.router,
     ], "qillqa",
+       # Los recordatorios de las notas adhesivas salen a la campana de su autor (servicios/adhesivas.py, 2026-12-13).
+       tareas=[_recordatorios_adhesivas],
        # Lo que el núcleo lee de los módulos para la campana, el chat (avisos, muestras, registro), las etiquetas, la presencia y
        # los consolidados (auditoría de integraciones, 2026-11-12: se usaban sin declararse; tests/test_capacidades_en_uso.py).
        aprovecha=("documentos.v1", "proyectos.v1", "semanas.v1", "recibidos.v1", "tareas.v1", "agenda.v1", "conversaciones.v1",
@@ -291,10 +307,10 @@ async def _de_ficha(token: str):
     from fastapi.security import HTTPAuthorizationCredentials
 
     from app.db import SesionAsincrona
-    from app.seguridad import usuario_autenticado
+    from app.seguridad import usuario_de_token
 
     async with SesionAsincrona() as sesion:
-        return await usuario_autenticado(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), sesion)
+        return await usuario_de_token(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token), sesion)
 
 
 async def _cortas_de(claves) -> dict[str, str]:
@@ -313,6 +329,13 @@ async def _etiquetas_de(claves) -> dict[str, str]:
 
     async with SesionAsincrona() as sesion:
         return await etiquetas.etiquetas_de(sesion, set(claves))
+
+
+async def _situaciones_de(claves) -> dict[str, dict]:
+    """«etiquetas.v1».situaciones: en qué va cada documento o recibido vinculado («doc:12» → {clave, texto, ayuda})."""
+    from app.servicios import etiquetas
+
+    return await etiquetas.situaciones_de(set(claves))
 
 
 async def _propagar(entidad: str) -> None:
@@ -350,7 +373,8 @@ def crear_anfitrion() -> Anfitrion:
                                         de_ficha=_de_ficha),
         "archivos.v1": SimpleNamespace(enviar_archivo=enviar_archivo),
         "sesion.v1": SimpleNamespace(documental=obtener_sesion, mediateca=obtener_sesion_mediateca),
-        "etiquetas.v1": SimpleNamespace(cortas_de=_cortas_de, de=_etiquetas_de, propagar=_propagar),
+        "etiquetas.v1": SimpleNamespace(cortas_de=_cortas_de, de=_etiquetas_de, propagar=_propagar,
+                                        situaciones=_situaciones_de),
     }, dependencias={
         # Los marcadores de Tiqsi que usan los módulos aislados se atienden con las cuentas de Qillqa. `usuario_actual`
         # acepta además el token personal de los studios, solo en las rutas de su alcance (hoy, las de Yachay).

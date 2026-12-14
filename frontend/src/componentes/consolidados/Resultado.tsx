@@ -42,7 +42,7 @@ import PostAddOutlinedIcon from '@mui/icons-material/PostAddOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import NoteAddOutlinedIcon from '@mui/icons-material/NoteAddOutlined'
-import { GraficoBarras, GraficoTemporal, MenuTabla, TablaDesplazable, type TablaExportable } from '@qillqa/tiqsi'
+import { FICHA, GraficoBarras, GraficoTemporal, MenuTabla, TablaDesplazable, type TablaExportable } from '@qillqa/tiqsi'
 import { EstadoTerritorio, LaboratorioPresupuesto, OficioCui, OficioVariosCui, TableroCuis, TableroRegistros } from '@qillqa/punku/publico'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { api } from '../../api'
@@ -135,7 +135,7 @@ export function TablaConsolidado({ tabla, tipos, claves, enlaces, procedencias, 
         </Tooltip>}
       </Box>
       {/* Barra horizontal arriba, flechas a los lados y teclado (2026-11-09; TablaDesplazable de Tiqsi). */}
-      <TablaDesplazable etiqueta={titulo ?? tabla.titulo ?? 'Tabla'} sx={{ maxHeight: compacta ? 360 : 560, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+      <TablaDesplazable etiqueta={titulo ?? tabla.titulo ?? 'Tabla'} sx={{ maxHeight: compacta ? 360 : 560, border: '1px solid', borderColor: 'divider', borderRadius: '16px', bgcolor: 'background.paper' }}>
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
@@ -214,7 +214,7 @@ function GraficosServidor({ graficos, cargando, alAvisar }: { graficos: { titulo
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       {graficos.map((g) => (
-        <Box key={g.titulo} component="figure" sx={{ m: 0 }}>
+        <Box key={g.titulo} component="figure" sx={{ ...FICHA, m: 0, p: { xs: 1.5, md: 2 } }}>
           <Typography component="figcaption" sx={{ fontWeight: 600, fontSize: 14, mb: 0.75 }}>{g.titulo}</Typography>
           <Box component="img" alt={g.titulo} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(g.svg)}`}
             sx={{ width: '100%', maxWidth: 900, height: 'auto', display: 'block', bgcolor: '#fff', borderRadius: 1.5 }} />
@@ -395,7 +395,10 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
         ...Object.entries(r.indicadores.numericos).map(([k, n]) => {
           const c = r.columnas.find((x) => x.clave === k)
           // Un monto de un año fiscal suma solo ese año (el más reciente de lo filtrado) y lo dice.
-          return { etiqueta: `Suma de ${conPeriodo((c?.etiqueta ?? k).replace(/\s*\(.*\)$/, '').toLowerCase(), n.periodo)}`, valor: formatear(n.suma, c?.tipo ?? 'numero'),
+          // La suma llega contando: en céntimos, para que la cuenta (que va en enteros) termine en la cifra exacta.
+          const exacta = typeof n.suma === 'number' && Math.abs(n.suma) < 9e12 && formatear(Math.round(n.suma * 100) / 100, c?.tipo ?? 'numero') === formatear(n.suma, c?.tipo ?? 'numero')
+          return { etiqueta: `Suma de ${conPeriodo((c?.etiqueta ?? k).replace(/\s*\(.*\)$/, '').toLowerCase(), n.periodo)}`,
+            valor: exacta ? Math.round((n.suma as number) * 100) : formatear(n.suma, c?.tipo ?? 'numero'), formato: exacta ? (v: number) => formatear(v / 100, c?.tipo ?? 'numero') : undefined,
             detalle: `${conPeriodo(c?.etiqueta ?? k, n.periodo)}: promedio ${formatear(n.promedio, c?.tipo ?? 'numero')} en ${n.con_dato} con dato${n.de_otro_periodo ? `; ${n.de_otro_periodo} de otro periodo, sin sumar` : ''}` }
         })]}
         nota={indicadoresDe(ej).find((i) => i.etiqueta === 'Sin dato') ? `Sin dato: ${indicadoresDe(ej).find((i) => i.etiqueta === 'Sin dato')!.valor}` : undefined} />
@@ -459,10 +462,13 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
       {vista === 'grupos' && conGraficoPropio && <GraficosServidor graficos={svgs} cargando={!svgs.length} alAvisar={alAvisar} />}
       {vista === 'grupos' && !conGraficoPropio && r.grupos && grupos && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          {campoGrupo?.tipo === 'fecha'
-            ? <GraficoTemporal datos={datosGrupo} titulo={grupos.titulo ?? ''} alAvisar={alAvisar} alElegir={alFiltrarPorGrupo ? (b) => alFiltrarPorGrupo(r.grupos!.campo, b.valor) : undefined} />
-            : <GraficoBarras datos={datosGrupo.slice(0, 40)} titulo={grupos.titulo ?? ''} alAvisar={alAvisar} alElegir={alFiltrarPorGrupo ? (b) => alFiltrarPorGrupo(r.grupos!.campo, b.valor) : undefined} />}
-          {alFiltrarPorGrupo && <Typography variant="caption" color="text.secondary">Pulse una barra para filtrar por ese valor.</Typography>}
+          {/* El marco del gráfico, una ficha del mosaico; el dibujo y lo que se descarga de él no cambian. */}
+          <Box sx={{ ...FICHA, p: { xs: 1.5, md: 2 }, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {campoGrupo?.tipo === 'fecha'
+              ? <GraficoTemporal datos={datosGrupo} titulo={grupos.titulo ?? ''} alAvisar={alAvisar} alElegir={alFiltrarPorGrupo ? (b) => alFiltrarPorGrupo(r.grupos!.campo, b.valor) : undefined} />
+              : <GraficoBarras datos={datosGrupo.slice(0, 40)} titulo={grupos.titulo ?? ''} alAvisar={alAvisar} alElegir={alFiltrarPorGrupo ? (b) => alFiltrarPorGrupo(r.grupos!.campo, b.valor) : undefined} />}
+            {alFiltrarPorGrupo && <Typography variant="caption" color="text.secondary">Pulse una barra para filtrar por ese valor.</Typography>}
+          </Box>
           <TablaConsolidado tabla={grupos} tipos={['texto', 'numero', ...r.grupos.sumar.flatMap((s) => { const t = ej.fuente.campos.find((c) => c.clave === s)?.tipo ?? 'numero'; return [t, t, 'numero'] })]} alAvisar={alAvisar} compacta />
         </Box>
       )}
@@ -493,7 +499,7 @@ export default function Resultado({ ej: ejCalculada, cargando, alAvisar, titulo,
             <Button size="small" startIcon={<PictureAsPdfOutlinedIcon fontSize="small" />} onClick={() => void descargarPost('/api/consolidados/informe?formato=pdf', { configuracion: r.configuracion, titulo: nombreTitulo }, `${tabla.nombre}.pdf`).catch((e) => alAvisar(e instanceof Error ? e.message : 'No se pudo armar el PDF.', true))}>Descargar PDF</Button>
             {!informe && <Button size="small" onClick={() => void pedirInforme().catch((e) => alAvisar(e instanceof Error ? e.message : 'No se pudo.', true))}>Ver el informe</Button>}
           </Box>
-          {informe && <Box component="pre" sx={{ m: 0, p: 1.5, fontSize: 13, whiteSpace: 'pre-wrap', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', maxHeight: 560, overflow: 'auto' }}>{informe.markdown}</Box>}
+          {informe && <Box component="pre" sx={{ m: 0, p: 1.5, fontSize: 13, whiteSpace: 'pre-wrap', border: '1px solid', borderColor: 'divider', borderRadius: '16px', bgcolor: 'background.paper', maxHeight: 560, overflow: 'auto' }}>{informe.markdown}</Box>}
         </Box>
       )}
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}

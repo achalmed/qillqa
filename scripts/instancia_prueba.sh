@@ -144,6 +144,14 @@ export QILLQA_URL_PUBLICA="${QILLQA_PRUEBA_URL_PUBLICA:-http://127.0.0.1:5198}"
 _tg_token="${TELEGRAM_TOKEN:-}"; _tg_chat="${TELEGRAM_CHAT:-}"
 _tgp_token="${TELEGRAM_PRUEBA_TOKEN:-}"; _tgp_chat="${TELEGRAM_PRUEBA_CHAT:-}"
 _tg_cuentas="${TELEGRAM_CUENTAS:-}"; _tg_usuario="${TELEGRAM_USUARIO:-}"
+# La MINI APP de prueba (2026-12-09, docs/plataforma/propuesta-mini-app-telegram.md): una Mini App es de un BOT, no de
+# un grupo, así que la de prueba se declara en el bot de prueba (@BotFather, /newapp) y su nombre corto va en
+# TELEGRAM_PRUEBA_MINI_APP. La de producción (TELEGRAM_MINI_APP) NUNCA pasa a la prueba: sus enlaces abrirían la web
+# real con la firma del otro bot. Su dirección pública es QILLQA_PRUEBA_URL_PUBLICA, que debe ser https.
+# QUIÉN es quién en la prueba: las cuentas de TELEGRAM_CUENTAS son de producción y no existen en la base de prueba (el
+# puente lo tolera, cae a la cuenta del grupo; una sesión no, necesita una persona). TELEGRAM_PRUEBA_CUENTAS vincula
+# cuentas de Telegram con cuentas DE LA PRUEBA (`<id de Telegram>:prueba`); si falta, sigue el mapa de producción.
+_tgp_mini_app="${TELEGRAM_PRUEBA_MINI_APP:-}"; _tgp_cuentas="${TELEGRAM_PRUEBA_CUENTAS:-}"
 for var in $(compgen -v | grep -E '^TELEGRAM_' || true); do
   unset "$var"
 done
@@ -151,11 +159,19 @@ if [[ -n "$_tgp_token" && -n "$_tgp_chat" ]]; then
   if [[ "$_tgp_token" == "$_tg_token" || "$_tgp_chat" == "$_tg_chat" ]]; then
     echo "Aviso: TELEGRAM_PRUEBA_* repite el bot o el grupo de producción; la prueba sigue SIN Telegram." >&2
   else
-    export TELEGRAM_TOKEN="$_tgp_token" TELEGRAM_CHAT="$_tgp_chat" TELEGRAM_CUENTAS="$_tg_cuentas" TELEGRAM_USUARIO="$_tg_usuario"
+    export TELEGRAM_TOKEN="$_tgp_token" TELEGRAM_CHAT="$_tgp_chat" TELEGRAM_CUENTAS="${_tgp_cuentas:-$_tg_cuentas}" TELEGRAM_USUARIO="$_tg_usuario"
     echo "Telegram de prueba: el bot y el grupo de TELEGRAM_PRUEBA_* (nunca los de producción)."
+    if [[ -n "$_tgp_mini_app" ]]; then
+      export TELEGRAM_MINI_APP="$_tgp_mini_app"
+      echo "Mini App de prueba: la del bot de prueba (TELEGRAM_PRUEBA_MINI_APP)."
+      [[ "$QILLQA_URL_PUBLICA" == https://* ]] ||
+        echo "Aviso: la Mini App pide una dirección https en QILLQA_PRUEBA_URL_PUBLICA; con $QILLQA_URL_PUBLICA Telegram no la abre." >&2
+      [[ -n "$_tgp_cuentas" ]] ||
+        echo "Aviso: sin TELEGRAM_PRUEBA_CUENTAS nadie entra a la Mini App de prueba: las cuentas de producción no existen en esta base." >&2
+    fi
   fi
 fi
-unset _tg_token _tg_chat _tgp_token _tgp_chat _tg_cuentas _tg_usuario
+unset _tg_token _tg_chat _tgp_token _tgp_chat _tg_cuentas _tg_usuario _tgp_mini_app _tgp_cuentas
 for var in DATABASE_URL $(compgen -v | grep -E '_DATABASE_URL$'); do
   if [[ "${!var##*/}" != qillqa_prueba* ]]; then
     echo "Alto: $var no apunta a una base de prueba; la prueba no arranca para no tocar producción." >&2

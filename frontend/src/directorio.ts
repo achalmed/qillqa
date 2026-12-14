@@ -76,6 +76,9 @@ export const fechaLegible = (iso: string): string => (/^\d{4}-\d{2}-\d{2}/.test(
 
 export interface Persona {
   id: number
+  /** Cuándo se agregó al Directorio y cuándo cambió por última vez (ISO; 2026-12-13). */
+  creado_en?: string | null
+  actualizado_en?: string | null
   nombre: string
   cargo: string
   tratamiento: string

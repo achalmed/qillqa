@@ -222,6 +222,25 @@ que el grupo de prueba ya tiene: con el entorno de producción, `python -m rimay
 (antes de cambiar `TELEGRAM_CHAT`), y con el de la prueba, `python -m rimay.temas_telegram importar mapa.json`
 (simula) y `--aplicar`.
 
+**La Mini App, en el grupo de prueba.** Una Mini App es de un bot, no de un grupo: se declara en el bot de prueba y el
+del despacho no se entera. La prueba nunca hereda `TELEGRAM_MINI_APP`, que es la de producción.
+
+1. La web de prueba necesita una dirección `https`. Con Tailscale, un segundo Funnel en otro puerto, que no toca el
+   del despacho (443 → 5173): `tailscale funnel --bg --https=8443 http://127.0.0.1:5198`. Se apaga con
+   `tailscale funnel --https=8443 off`.
+2. En @BotFather, con el bot de prueba: `/newapp`, la dirección del paso 1 y un nombre corto (por ejemplo
+   `qillqaprueba`).
+3. En el `.env`: `TELEGRAM_PRUEBA_MINI_APP=` (el nombre corto), `QILLQA_PRUEBA_URL_PUBLICA=` (la dirección del paso 1)
+   y `TELEGRAM_PRUEBA_CUENTAS=` (`<id de Telegram>:prueba`, con el mismo formato de `TELEGRAM_CUENTAS`). Las cuentas
+   de producción no existen en la base de prueba, así que sin ese mapa nadie entra: el guion lo avisa.
+4. `scripts/instancia_prueba.sh` y la web de prueba en 5198, compilada y no en modo de desarrollo, que es como abre
+   desde Telegram: `npx vite build --outDir <carpeta fuera del repo>` y `npx vite preview --outDir <esa carpeta>
+   --port 5198`, con `VITE_API_PROXY=http://127.0.0.1:8010` (nunca `npm run build`, que publica producción). Desde
+   entonces, los «Abrir en Qillqa» que el bot escribe en el grupo de prueba abren Qillqa de prueba dentro de Telegram,
+   con la sesión de la cuenta vinculada. Con la Mini App declarada el bot pone además sus dos entradas fijas: el botón
+   «Qillqa» junto al campo de texto de su chat privado y, en el General del grupo, un mensaje anclado con el enlace.
+   Quien administra puede desanclarlo y así se queda; al quitar la variable, el bot retira las dos.
+
 **Los temas como un tablero** (desde el 2026-11-09). Cada documento, recibido o actividad tiene **un solo aviso vivo**:
 cuando cambia de estado, el aviso anterior desaparece (en Qillqa y en el grupo) y el nuevo llega al tema que le toca, como
 un pósit que se mueve de columna. Así quedan las secciones del chat, en el orden del flujo:
@@ -235,7 +254,7 @@ un pósit que se mueve de columna. Así quedan las secciones del chat, en el ord
 | Documentos | Enviados | lo que salió y espera respuesta | con la primera actuación o el estado del trámite pasa a «En seguimiento» |
 | Documentos | En seguimiento | el último estado de cada documento en trámite | queda ahí; se retira si se archiva |
 | Agenda | Programación del día | solo la de hoy (la de ayer se retira) | cada mañana |
-| Agenda | Agenda | cada actividad que no es Pleno ni comisión | cada recordatorio reemplaza al aviso anterior |
+| Agenda | Agenda | cada actividad que no es Pleno, comisión ni Semana de representación | cada recordatorio reemplaza al aviso anterior |
 | Agenda | Tareas del equipo | cada tarea que se asigna a alguien, con su responsable y su plazo | una por tarea |
 | Legislativo | Pleno · Comisiones | las sesiones de cada uno, con sus recordatorios | ya no se repiten en «Agenda» |
 | Legislativo | Proyectos de ley | los proyectos recibidos y cada parte de un proyecto propio que se aprueba u observa | queda ahí |
@@ -267,6 +286,14 @@ de Rimay, para poder deshacerlo.
   mismo. Descartarla no manda nada y retira su aviso. Poner en el calendario o mover lo **por confirmar** no manda nada: su
   aviso en «Solicitudes de reunión» se pone al día («CONFIRMADA», «DESCARTADA», la fecha nueva). Se apaga en
   Administración → Reglas.
+- **Reuniones que confirma una entidad** (desde el 2026-12-11). Si un recibido responde a un oficio del despacho que pedía
+  una reunión y la concede, no entra como solicitud: la actividad que el oficio dejó por confirmar pasa a confirmada (o
+  nace confirmada, si no había ninguna) y su aviso dice «REUNIÓN CONFIRMADA POR LA ENTIDAD», con nuestro documento y el que
+  la confirma. La ventana de registro lo anuncia antes de guardar. Si no corresponde, en la ficha de la actividad,
+  «Estado → por confirmar». Una actividad reservada se confirma igual, pero no se anuncia hasta publicarla.
+- **Lo de la Semana de representación, en su tema** (desde el 2026-12-11). Las actividades confirmadas de ese tipo, con sus
+  recordatorios y cambios, salen en «Semana de representación». La solicitud aún por confirmar sigue en «Solicitudes de
+  reunión».
 - **Agendas editadas.** El aviso y sus recordatorios se reescriben en Qillqa y en Telegram. Si la actividad cambia de tipo
   (de reunión a Pleno), su aviso pasa al tema que le toca.
 - **Agendas registradas tarde.** Telegram y el chat fechan cada mensaje al enviarlo, y eso no se puede cambiar. Por eso, una
@@ -504,6 +531,19 @@ texto y volver a firmarlo, ese archivo queda anotado como retirado: aunque siga 
 repone (antes reaparecía en cada sincronización y el casillero nunca quedaba vacío). La pantalla lo dice, «N se
 habían eliminado», y lo aparta de la carpeta. El firmado nuevo entra como siempre. Si lo quitó por error y quiere
 ese mismo PDF de vuelta, súbalo desde la pantalla del documento: así vuelve a admitirse.
+
+**Sincronice antes de firmar.** Si el documento se corrigió después de que usted lo bajó, el PDF de su carpeta ya no es
+el vigente. Qillqa compara lo que se firmó con el PDF vigente: el firmado de una versión anterior no entra, ni a mano ni
+desde la carpeta, y el mensaje dice de cuándo es cada uno. «Sincronizar» lo aparta a *.qillqa-retirados* y, cuando un
+archivo no se pudo copiar o quitar, dice cuál y por qué (lo más común: está abierto en otro programa).
+
+**Firmar en otra laptop, sin USB.** Para la laptop en la que no se puede instalar Qillqa ni dejar la sesión abierta. En
+«Sincronizar», «Firmar en otra laptop», pulse «Abrir puerta», elija los documentos que esperan firma y cuánto dura (15
+minutos a 2 horas). Qillqa muestra un código, una sola vez. En la otra laptop abra en el navegador el enlace de Qillqa
+seguido de `/firma`, escriba el código y, por cada documento, «Descargar PDF», fírmelo y «Subir firmado». La tarjeta
+de «Sincronizar» va diciendo qué se descargó y qué firmado llegó. Al pulsar «Terminar», la página lista los archivos
+que hay que borrar de esa laptop: eso lo hace usted, Qillqa no puede. La puerta se cierra sola al vencer, o antes con
+«Cerrar puerta».
 
 **Varios documentos.** En la bandeja, al marcar varios: «Qué bajar» elige PDF, firmados, cargos o
 expedientes, y «Comparar» los muestra lado a lado (hasta cuatro).
@@ -1025,6 +1065,24 @@ Las **instituciones** siguen en «Directorio → Instituciones», con su ficha, 
 nombre abre su contacto), dependencias y organigrama; su formulario también muestra lo de siempre y
 «Ver más» para el resto.
 
+### Notas adhesivas (2026-12-13)
+
+Un apunte breve pegado a un contacto, una institución, un recibido, un documento, una hoja o una actividad de la
+Agenda, que no cambia sus datos: «prefiere que la llamen por la tarde», «falta el anexo 2».
+
+- **Pegar una nota.** En la ficha, toque **Pegar una nota** (u **Otra nota**), escriba y **Guardar** (o Ctrl + Intro).
+  En el recibido y en Hojas las notas están tras el icono de la nota, en la barra, con el número de las que hay.
+- **Para quién es.** Nace **Solo para mí**: nadie más la ve, tampoco el administrador. Con **Compartida** la ve todo
+  el despacho, firmada con su nombre. La cuenta de invitado no ve notas.
+- **El papel.** Seis colores para distinguirlas a su gusto; no significan nada para el sistema.
+- **Fijar arriba** la deja primera en la ficha.
+- **Recordar el…** Ponga fecha y hora: ese día le llega un aviso a su campana que abre la ficha. El recordatorio es
+  solo para quien escribió la nota, aunque sea compartida.
+- **Cambiarla.** Toque el texto o «⋯ › Editar». Solo la cambia quien la escribió.
+- **Archivar.** «⋯ › Archivar» la quita de la vista. En **Archivadas** se puede **Devolver** o **Eliminar**. Una nota
+  compartida también la puede archivar el administrador.
+- Al unir dos contactos repetidos, las notas pasan a la ficha que queda.
+
 ### Organigramas
 
 En «Directorio → Jerarquía», el icono junto a una entidad abre su organigrama. Si es grande, abre
@@ -1299,6 +1357,9 @@ en los días elegidos; «Omitir solo esta fecha» quita una sesión sin tocar la
 25/11» (suspendido, cancelado, realizado) se aplica solo a ella o, si lo elige, a ella y las siguientes. Mientras lo llena,
 el sistema avisa si **choca** con otra cosa (dos comisiones a la misma hora o alguien en dos sitios), y
 la agenda marca los cruces del periodo. Las tareas con plazo se ven en su día.
+
+La lista se **oculta** con la flecha de su encabezado (vuelve con la línea «N por confirmar») y, en «Filtrar», **En el
+calendario** deja solo las que ya están puestas o solo las que no.
 
 **Por confirmar en el calendario**: lo que se pidió espera en «Por confirmar» (a la derecha; en el celular, la línea «N por
 confirmar»). Marque las que quiera considerar (la casilla del encabezado marca todas las que se ven) y pulse **Poner en el
@@ -1593,7 +1654,7 @@ Lo que se le puede pedir al asistente en cada tema, y cómo se confirma un cambi
 
 | tema | qué llega y cómo funciona |
 |---|---|
-| Semana de representación | Actividades, pedidos y oficios de la Semana (automático). |
+| Semana de representación | Actividades, pedidos y oficios de la Semana, y las actividades confirmadas de la Agenda de ese tipo (automático). |
 | Atención ciudadana y acceso a la información | Lo que llega por la mesa virtual o como solicitud (automático) y lo que llega por redes o WhatsApp (prompt 27). |
 | Denuncias y fiscalización | Los recibidos de denuncia o control (automático) y las denuncias por redes o WhatsApp (prompt 27). |
 
@@ -1781,6 +1842,75 @@ La pantalla se adapta sola al ancho de la ventana. Para verla como en otro apara
 (su foto, arriba a la derecha) → **Vista** → Celular, Tableta o Escritorio. El sistema se muestra en un
 marco de ese ancho, con una barra arriba para cambiar de vista; **Automática** lo quita. Se recuerda en
 cada dispositivo.
+
+### La vista dividida: varios módulos a la vez
+
+En una pantalla ancha (una laptop, un monitor), el botón **Vista dividida** de la barra de arriba, junto a «en línea»,
+reparte la ventana en paneles: **Dividir a la derecha**, **Dividir abajo**, **Tres paneles** o **Cuatro paneles**. La
+pantalla en la que estaba queda en el primer panel; los demás abren el Inicio para que elija el módulo. Cada panel es
+el sistema completo: se navega, se escribe y se guarda en cada uno sin afectar a los otros.
+
+Arriba queda una barra delgada: el nombre de cada panel lleva a él y su equis lo cierra; **+** añade otro (hasta
+cuatro); los dibujos de la derecha cambian la disposición sin recargar nada (lado a lado, una sobre otra y, con tres
+o más paneles, el primero grande a la izquierda, a lo ancho arriba, a la derecha o abajo; con cuatro, la cuadrícula),
+y **Salir de la vista dividida** deja la ventana en el panel con el que trabajaba. Los bordes entre paneles se
+arrastran para dar más sitio a uno; un doble clic los iguala. Al recargar o volver otro día, la división sigue como la
+dejó, con cada panel en su página. Un panel angosto se ve como en el celular, y en una ventana de menos de 900 px se
+muestra solo el panel activo. Un enlace que abra en esa ventana (un aviso, un marcador) entra al panel activo.
+
+**Sin las barras del navegador.** En el menú de la cuenta (su foto, arriba a la derecha), **Pantalla completa** deja
+solo Qillqa en la pantalla; se sale con Esc. En la vista dividida el mismo botón está en la barra de arriba. En Chrome,
+Edge o Brave el menú ofrece además **Instalar Qillqa como aplicación**, que la abre en su propia ventana; Zen y Firefox
+no instalan aplicaciones web.
+
+**Trabajar solo con lo que le toca.** En la bandeja de Gestión documental, **A mi cargo** abre un menú: todo lo suyo,
+**Por revisar** y **Por firmar**, cada uno con su número. Elija uno y la lista muestra solo eso; lo que revisa o firma
+sale solo de la lista. **Trabajar enfocado** parte la pantalla: sus tareas a un lado y esos documentos al otro. Para
+encargar la firma, abra el documento aprobado y en el seguimiento pulse **Asignar quien firma**: esa persona recibe la
+tarea «Firmar y subir el firmado», que se cierra sola cuando sube el firmado.
+
+**Una sola barra.** En la vista dividida el menú, el inicio, la flecha de atrás, el equipo en línea, el chat, los
+avisos y su cuenta están una sola vez, en la barra de arriba, no en cada panel. Lo que elija ahí (un módulo, un aviso,
+su perfil) se abre en el panel activo, el que tiene el nombre resaltado; pulse antes el nombre de otro panel para
+dirigirlo a ese. La flecha **Atrás** vuelve un paso en el panel activo (del documento a la bandeja, por ejemplo) y se
+ve apagada cuando ese panel ya está en la pantalla principal de su módulo. Para saber quién tiene abierto un documento,
+abra «en línea»: la lista dice en qué está cada persona.
+
+**El menú de un panel.** Con clic derecho sobre su nombre: **Maximizar** (ocupa toda la ventana; los demás esperan
+detrás y sus nombres hacen de pestañas; «Ver todos» los devuelve), ponerlo **grande** a la izquierda, arriba, a la
+derecha o abajo de un toque, moverlo un lugar, recargarlo, abrirlo en otra pestaña del navegador o cerrarlo. El doble
+clic sobre el nombre también maximiza.
+
+**Trabajar entre los paneles.** Sirve en todos los módulos:
+
+- **Intercambiar**: la flecha que hay en medio de cada borde cambia de lugar los dos paneles que separa.
+- **Arrastrar**: una tarjeta de la bandeja, un módulo del Inicio o del menú, o cualquier enlace se arrastra a otro
+  panel y se abre allí, en lugar de lo que había. En la tabla de la bandeja se arrastra por el tipo o el número. Sin
+  dividir la ventana también sirve: al empezar a arrastrar aparece a la derecha «Soltar aquí para abrir al lado».
+- **Abrir al lado**: **Alt + clic** sobre lo que lleva a otra pantalla lo abre en el otro panel (con más de dos, en
+  el último con el que trabajó). En la bandeja está también en el menú de la fila.
+- **Enlazar**: con **Enlazar** puesto, arriba a la derecha, lo que elija en una lista se abre en el panel de al lado
+  y la lista se queda donde estaba; así se recorre la bandeja en un panel mientras el documento cambia en el otro.
+  Las barras, los menús y las pestañas siguen moviéndose dentro de su panel. Se quita con el mismo botón.
+
+Qinti acompaña solo al panel activo.
+
+**Ocultar y mostrar paneles.** Las columnas laterales que acompañan al trabajo (listas, filtros, reglas, visor, PDF)
+llevan una flecha en su encabezado que las recoge; otra flecha, donde estaban o en la barra de la pantalla, las
+devuelve. Se recuerda en cada equipo. Sirve sobre todo en la vista dividida, donde cada panel es más angosto.
+
+En **Hojas**, con la pantalla ancha, el PDF de la hoja se ve a la derecha del papel y se arma solo al guardar; la
+equis lo oculta y vuelve en Archivo › «Vista PDF a la derecha».
+
+En una hoja, la cita enlazada a un documento (la que se inserta con `#`) dice lo que el documento es hoy: el # del
+borrador, su número cuando lo recibe y, cuando ya se **envió**, sale en verde y con un visto, en el papel y en el PDF.
+Un número escrito a mano no cambia solo.
+
+En la ficha de un documento, la **lupa junto al título** lleva a otro por su número («281») o por el # de un
+borrador («#623»), sin volver a la bandeja.
+
+El visor rápido muestra junto al contador qué documento es («3/367 · N.° 283», o «#624» si es borrador). El cuadrito **Ir a N.° o #** salta de frente a un documento: escriba su número, o
+`#` y el número de un borrador, y pulse Intro.
 
 ### Mi perfil y la tarjeta de contacto
 

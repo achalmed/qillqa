@@ -61,6 +61,7 @@ ENTORNO = (
     ("TELEGRAM_CUENTAS", "Los remitentes autorizados (id de Telegram y usuario de Qillqa)"),
     ("TELEGRAM_CITAR", "A quién cita el aviso de cada tema"),
     ("QILLQA_URL_PUBLICA", "El enlace del botón «Abrir en Qillqa»"),
+    ("TELEGRAM_MINI_APP", "El nombre corto de la Mini App en @BotFather: con él, «Abrir en Qillqa» abre Qillqa DENTRO de Telegram"),
     ("MINKA_PROGRAMACION_DESDE", "Desde qué hora sale la programación (si no se fijó aquí)"),
     ("MINKA_PROGRAMACION_HASTA", "Hasta qué hora sale la programación (si no se fijó aquí)"),
 )

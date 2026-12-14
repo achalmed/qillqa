@@ -437,7 +437,7 @@ export default function Cuentas({
   }
 
   const tabla = () => (
-    <Paper variant="outlined">
+    <Paper variant="outlined" sx={{ borderRadius: '16px' }}>
       <TablaDesplazable soloHorizontal etiqueta="Cuentas del equipo">
       <Table size="small">
         <TableHead>
@@ -532,7 +532,7 @@ export default function Cuentas({
       {visibles.map((u) => {
         const soyYo = u.id === miId
         return (
-          <Paper key={u.id} variant="outlined" sx={{ p: 1.5, pr: 0.5, display: 'flex', gap: 1, alignItems: 'flex-start', opacity: u.activo ? 1 : 0.6 }}>
+          <Paper key={u.id} variant="outlined" sx={{ borderRadius: '16px', p: 1.5, pr: 0.5, display: 'flex', gap: 1, alignItems: 'flex-start', opacity: u.activo ? 1 : 0.6 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
                 <Typography sx={{ fontWeight: 700, fontSize: 16 }}>{u.nombre_completo || u.nombre_usuario}</Typography>

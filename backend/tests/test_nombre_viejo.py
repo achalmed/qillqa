@@ -25,9 +25,13 @@ PERMITIDO = {
     "qillqa/docs/acceso-permanente.md": (2, "el enlace se queda con el nombre de siempre (Edison, 2026-10-22)"),
     "qillqa/docs/README.md": (13, "el índice generado (core/docs.py) cita los títulos de los documentos del historial"),
     "qillqa/CLAUDE.md": (6, "dice de dónde viene: el sistema anterior, su archivo, sus etiquetas sgdp/* y el enlace sgdp-despacho"),
-    "qillqa/estado.md": (6, "la historia del corte: el enlace sgdp-despacho y lo archivado del sistema anterior; en §Por hacer, "
-                            "el contenedor y el volumen de Docker que conservan el nombre viejo (los restos del corte, R8)"),
+    "qillqa/estado.md": (7, "la historia del corte: el enlace sgdp-despacho y lo archivado del sistema anterior; en §Por hacer, "
+                            "el contenedor y el volumen de Docker que conservan el nombre viejo (los restos del corte, R8) y la "
+                            "variable con que el sincronizador USB espera su clave"),
     "qillqa/entorno.sh": (2, "la carpeta de operaciones de la entidad conserva su nombre viejo hasta que el despacho la renombre"),
+    # Un acto que ocurrió con ese nombre: su archivo en el historial y su título no se reescriben.
+    "qillqa/docs/capacitacion/presentacion-qillqa.html": (1, "dice de qué presentación del historial heredó el motor"),
+    "qillqa/scripts/construir_guion.py": (2, "el archivo y el título del acto del 2026-09-04, tal como se llamó"),
     # Lo que protege datos que ya tiene la gente (navegadores, carpetas sincronizadas, calendarios, OpenProject) y las
     # migraciones que permiten restaurar un respaldo archivado del sistema anterior: se quedan tras el corte.
     "qillqa/backend/app/config.py": (1, "recuerda que la clave de la bóveda se llamó SGDP_BOVEDA_CLAVE: cambió de nombre, nunca de valor"),
@@ -57,6 +61,10 @@ PERMITIDO = {
     "qillqa/frontend/src/sync/almacen.ts": (2, "recupera la carpeta elegida antes del 2026-10-22 (base y marca de la copia)"),
     "rikchay/web/src/componentes/fototeca/copiaLocal.ts": (1, "lee el índice viejo de la copia local"),
     # Valores FIJOS: cambiarlos rompería algo que ya tiene la gente.
+    "qillqa/docs/mantenimiento/migrar-la-carpeta-del-usb.md": (26, "el plan para quitarlos de ahí: nombra uno por uno "
+                                                                 "lo que habría que renombrar y qué se rompe si se hace mal; se va con el renombre"),
+    "qillqa/sync_usb/main.py": (20, "la herramienta que va y viene en un USB entre laptops: la carpeta, la papelera, los índices y el archivo y las variables de la clave ya existen con el nombre viejo en esas máquinas, y renombrarlos partiría la sincronización en dos (R8 del corte; lo decide el despacho con las laptops delante)"),
+    "qillqa/sync_usb/README.md": (18, "la herramienta que va y viene en un USB entre laptops: la carpeta, la papelera, los índices y el archivo y las variables de la clave ya existen con el nombre viejo en esas máquinas, y renombrarlos partiría la sincronización en dos (R8 del corte; lo decide el despacho con las laptops delante)"),
     "punku/punku/mesa_virtual.py": (1, "la sal de las fichas y los enlaces de seguimiento de los ciudadanos"),
     "qillqasqa/qillqasqa/servicios/vigencia.py": (4, "el esquema de la huella guardada en cada documento firmado"),
     "qillqasqa/tests/test_vigencia.py": (4, "la prueba de ese esquema"),

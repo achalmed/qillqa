@@ -77,10 +77,11 @@ def destinos_de(campos: dict) -> list[dict]:
             nombre, _, cargo = l.partition(" — ")
             salida.append({"nombre": nombre.strip(), "cargo": cargo.strip(), "institucion": ""})
         return salida
-    if not lineas and not institucion:
+    cargo = (campos.get("destinatario_cargo") or "").strip()
+    # Dirigido solo al cargo («Director de la Dirección Regional Agraria de…») también hay destinatario (2026-12-11).
+    if not lineas and not institucion and not cargo:
         return []
     nombre = lineas[0] if lineas else ""
-    cargo = (campos.get("destinatario_cargo") or "").strip()
     if " — " in nombre:
         nombre, _, cargo2 = nombre.partition(" — ")
         cargo = cargo or cargo2

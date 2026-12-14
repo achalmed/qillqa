@@ -474,7 +474,51 @@ def resumen_persona(p: Persona) -> dict:
         "organizacion_siglas": p.organizacion_siglas or "",
         "organizacion_cargo": p.organizacion_cargo or "",
         "unido_a": p.unido_a,
+        # Cuándo se agregó y cuándo cambió por última vez (2026-12-13); None en una ficha aún sin guardar.
+        # Se leen sin ir a la base: tras guardar, la fecha que pone el servidor aún no está cargada (y aquí no se espera).
+        "creado_en": _fecha_cargada(p, "creado_en"),
+        "actualizado_en": _fecha_cargada(p, "actualizado_en"),
     }
+
+
+def _fecha_cargada(p: Persona, campo: str) -> str | None:
+    valor = p.__dict__.get(campo)
+    return valor.isoformat() if valor else None
+
+
+# EL HISTORIAL DE CAMBIOS de una ficha (2026-12-13): los campos que se comparan y cómo se llaman en pantalla.
+CAMPOS_HISTORIAL = {
+    "nombre": "Nombre", "tratamiento": "Tratamiento", "cargo": "Cargo", "institucion_id": "Institución", "area": "Área",
+    "oficina": "Oficina", "celular": "Celular", "celular2": "Segundo celular", "telefono": "Teléfono", "anexo": "Anexo",
+    "email": "Correo", "email_alterno": "Correo alterno", "lugar": "Lugar", "direccion": "Dirección",
+    "organizacion": "Organización", "organizacion_siglas": "Siglas de la organización",
+    "organizacion_cargo": "Cargo en la organización", "formacion": "Formación", "etiquetas": "Etiquetas",
+    "notas": "Notas", "activo": "Activo", "relevo": "Relevo",
+}
+
+
+def diferencias(antes: dict, despues: dict) -> dict:
+    """{campo: [antes, después]} de lo que cambió entre dos `resumen_persona`, solo en `CAMPOS_HISTORIAL`. Vacío y None
+    son lo mismo; las etiquetas se comparan sin mirar el orden. Pura."""
+    def llano(v):
+        if isinstance(v, list):
+            return sorted(str(x) for x in v)
+        return "" if v is None else v
+
+    return {c: [antes.get(c), despues.get(c)] for c in CAMPOS_HISTORIAL if llano(antes.get(c)) != llano(despues.get(c))}
+
+
+async def anotar_cambios(sesion: AsyncSession, usuario, p: Persona, antes: dict) -> dict:
+    """Anota en el historial de la ficha lo que cambió respecto de `antes` (su `resumen_persona` de antes de tocarla).
+    Devuelve las diferencias; sin ninguna, no anota."""
+    from app.modelos import PersonaCambio
+
+    cambios = diferencias(antes, resumen_persona(p))
+    if cambios and p.id is not None:
+        sesion.add(PersonaCambio(persona_id=p.id, por=getattr(usuario, "id", None),
+                                 por_nombre=str(getattr(usuario, "nombre_completo", "") or getattr(usuario, "nombre_usuario", "") or ""),
+                                 cambios=cambios))
+    return cambios
 
 
 # --------------------------------------------------------------------------
@@ -759,6 +803,64 @@ async def guardar_persona_nueva(sesion: AsyncSession, p: Persona, usuario) -> No
     await anotar_bitacora(sesion, usuario, "directorio", f"Agregó al directorio a «{p.nombre}» ({p.cargo or 'sin cargo'})")
 
 
+# EL RELEVO DE PERSONAL (2026-12-13, Edison: «digamos que a este señor lo despiden: al directorio debe entrar el nuevo,
+# su nombre, número y correo; los demás datos de la institución se mantienen y el funcionario antiguo queda en el
+# historial. Ahora hay cambio de funcionarios [enero de 2027] y debemos estar preparados»). Lo que es del PUESTO pasa a
+# la ficha nueva; lo que es de la PERSONA (nombre, tratamiento, celulares, correos, foto, notas, formación) no. La ficha
+# anterior queda inactiva, con sus documentos y su historia, y las dos anotan quién relevó a quién.
+DEL_PUESTO = ("cargo", "institucion_id", "telefono", "anexo", "oficina", "area", "etiquetas", "organizacion",
+              "organizacion_siglas", "organizacion_cargo", "departamento", "provincia", "distrito", "centro_poblado",
+              "direccion")
+
+
+class RelevoEntrada(BaseModel):
+    """Quien entra al puesto: solo lo suyo. El cargo viaja por si cambió de nombre con el relevo (vacío = el mismo)."""
+    nombre: str = ""
+    nombres: str | None = None
+    apellidos: str | None = None
+    tratamiento: str = ""
+    celular: str = ""
+    email: str = ""
+    cargo: str = ""
+
+
+def ficha_del_relevo(anterior: dict, datos: RelevoEntrada) -> PersonaEntrada:
+    """La ficha de quien entra: el puesto de `anterior` (su `resumen_persona`) con los datos propios de `datos`. Pura."""
+    puesto = {c: anterior.get(c) for c in DEL_PUESTO if anterior.get(c) not in (None, "")}
+    if not anterior.get("departamento") and anterior.get("lugar"):
+        puesto["lugar"] = anterior["lugar"]   # un lugar escrito a mano, sin ubigeo
+    propio = datos.model_dump()
+    if not propio["cargo"].strip():
+        propio.pop("cargo")
+    return PersonaEntrada(**{**puesto, **propio})
+
+
+async def relevar(sesion: AsyncSession, persona_id: int, datos: RelevoEntrada, usuario) -> tuple[Persona, Persona]:
+    """Entra otra persona al puesto de la ficha `persona_id`: (la nueva, la anterior). LookupError si no existe;
+    ValueError si falta el nombre, si ya estaba inactiva o si es la ficha de una cuenta de Qillqa."""
+    from app.modelos import PersonaCambio
+    from app.servicios.eventos_bandeja import anotar_bitacora
+
+    sin_invitado(usuario)
+    anterior = await sesion.get(Persona, persona_id)
+    if anterior is None:
+        raise LookupError("La persona no existe.")
+    if not anterior.activo:
+        raise ValueError("Esa ficha ya está inactiva: el relevo se hace sobre quien ocupa el puesto.")
+    if await cuenta_de(sesion, persona_id) is not None:
+        raise ValueError("Es la ficha de una cuenta de Qillqa: su relevo se hace en Administración.")
+    nueva = await crear_persona(sesion, ficha_del_relevo(resumen_persona(anterior), datos), usuario)
+    anterior.activo = False
+    quien = {"por": getattr(usuario, "id", None),
+             "por_nombre": str(getattr(usuario, "nombre_completo", "") or getattr(usuario, "nombre_usuario", "") or "")}
+    sesion.add(PersonaCambio(persona_id=anterior.id, **quien,
+                             cambios={"relevo": [anterior.nombre, nueva.nombre], "activo": [True, False]}))
+    sesion.add(PersonaCambio(persona_id=nueva.id, **quien, cambios={"relevo": [anterior.nombre, nueva.nombre]}))
+    await anotar_bitacora(sesion, usuario, "directorio",
+                          f"Relevo en «{nueva.cargo or 'sin cargo'}»: entra «{nueva.nombre}», sale «{anterior.nombre}»")
+    return nueva, anterior
+
+
 async def cuenta_de(sesion: AsyncSession, persona_id: int):
     """La cuenta de Qillqa (no invitada) cuya ficha es esta persona, o None."""
     from app.modelos import Usuario
@@ -802,6 +904,7 @@ async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEn
     if p is None:
         raise LookupError("La persona no existe.")
     anterior = ficha_en_texto(p)
+    antes = resumen_persona(p)
     datos.nombre = nombre_de(datos)
     if not datos.nombre:
         raise ValueError("El nombre es obligatorio.")
@@ -818,6 +921,7 @@ async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEn
     aplicar_opcionales(p, datos)
     ubigeo.aplicar(p, datos)
     _cargos_sin_lugar(p)
+    await anotar_cambios(sesion, usuario, p, antes)
     if anotar:
         await anotar_edicion(sesion, usuario, anterior, p)
     return p

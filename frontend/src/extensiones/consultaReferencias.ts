@@ -25,6 +25,13 @@ export interface AtributosReferencia {
   nota?: string
 }
 
+/**
+ * Cómo halló el servidor un resultado (2026-12-09). «exacta»: cumple CADA término buscado. «aproximada»: ninguno los
+ * cumplía todos y salen los que más. «parecida»: no había nada con esas palabras y esto se les PARECE («Manrrique»
+ * por «Manrique»).
+ */
+export type ModoBusqueda = 'exacta' | 'aproximada' | 'parecida'
+
 /** Un resultado de `GET /api/referencias/buscar`. */
 export interface ResultadoReferencia extends AtributosReferencia {
   etiqueta: string
@@ -33,6 +40,32 @@ export interface ResultadoReferencia extends AtributosReferencia {
   puntaje: number
   url?: string
   estado?: string
+  /** Cuál de los tres intentos lo halló; falta en respuestas viejas. */
+  modo?: ModoBusqueda
+  /** Las otras formas con que se buscó: «MINEDU» → «ministerio de educacion». */
+  tambien?: string[]
+}
+
+const entre = (xs: string[]): string => xs.map((x) => `«${x}»`).join(', ')
+
+/**
+ * La línea que explica cómo le fue a lo buscado, o '' cuando no hay nada que explicar (pura; 2026-12-09, Edison: «no
+ * encuentra lo que se está buscando… el usuario busca con siglas, asunto, número o nombre incompletos»). Exacta y sin
+ * formas añadidas, la lista habla sola y no se dice nada.
+ */
+export function notaDeBusqueda(resultados: ResultadoReferencia[], consulta: string): string {
+  const r = resultados[0]
+  if (!r?.modo) return ''
+  const mas = r.tambien?.length ? `También se buscó ${entre(r.tambien.slice(0, 3))}.` : ''
+  if (r.modo === 'parecida') return `Nada decía «${consulta.trim().replace(/^@/, '')}»: esto se le parece.`
+  if (r.modo === 'aproximada') return `Ninguno tiene todo lo buscado: primero los que más se acercan. ${mas}`.trim()
+  return mas
+}
+
+/** El color de la nota: lo que no fue exacto avisa; lo demás es dato. */
+export const tonoDeBusqueda = (resultados: ResultadoReferencia[]): 'warning.main' | 'text.secondary' => {
+  const modo = resultados[0]?.modo
+  return modo === 'aproximada' || modo === 'parecida' ? 'warning.main' : 'text.secondary'
 }
 
 export interface Consulta {

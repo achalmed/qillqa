@@ -160,6 +160,58 @@ def test_anotar_correspondencia_en_las_fichas_del_mapa():
     assert "respuesta" not in por_id["doc:3"] and "correspondencia" not in por_id["ext:9"]
 
 
+# --- la otra mitad: lo que NOS mandaron (2026-12-08) --------------------------
+
+def _mapa_recibidos():
+    """Tres recibidos del mismo remitente: uno respondido por un oficio nuestro, uno que pide respuesta y sigue
+    esperando, y uno que llegó solo de conocimiento."""
+    nodos = [
+        {"id": "doc:4", "tipo": "documento", "estado": "ENVIADO", "fecha": "2026-09-20", "etiqueta": "OF-0004"},
+        {"id": "entrada:5", "tipo": "entrada", "fecha": "2026-09-10", "etiqueta": "Carta 3", "estado": "respondida",
+         "atencion": "responder"},
+        {"id": "entrada:6", "tipo": "entrada", "fecha": "2026-09-30", "etiqueta": "Carta 4", "estado": "nueva",
+         "atencion": "responder"},
+        {"id": "entrada:7", "tipo": "entrada", "fecha": "2026-10-01", "etiqueta": "Carta 5", "estado": "nueva",
+         "atencion": "conocimiento"},
+        {"id": "inst:7", "tipo": "institucion", "etiqueta": "MINEDU", "titulo": "Ministerio de Educación"},
+    ]
+    aristas = [
+        {"source": "doc:4", "target": "entrada:5", "tipo": "responde"},
+        {"source": "entrada:5", "target": "inst:7", "tipo": "emitido_por"},
+        {"source": "entrada:6", "target": "inst:7", "tipo": "emitido_por"},
+        {"source": "entrada:7", "target": "inst:7", "tipo": "emitido_por"},
+    ]
+    return {"nodos": nodos, "aristas": aristas}
+
+
+def test_recibidos_cuenta_lo_respondido_y_lo_que_falta_responder():
+    from datetime import date
+
+    r = grafo.atencion_de_recibidos(_mapa_recibidos(), date(2026, 10, 19))
+    assert r["por_nodo"]["inst:7"] == {"recibidos": 3, "respondidos": 1, "por_responder": 1, "dias_promedio": 10}
+    assert r["por_entrada"]["entrada:6"] == {"respondido": False, "dias": None, "espera": 19, "requiere": True}
+    # Lo de conocimiento no está respondido, pero tampoco cuenta como pendiente de respuesta.
+    assert r["por_entrada"]["entrada:7"]["requiere"] is False
+
+
+def test_un_recibido_en_respondida_cuenta_aunque_no_se_vea_el_oficio():
+    from datetime import date
+
+    m = _mapa_recibidos()
+    m["aristas"] = [a for a in m["aristas"] if a["tipo"] != "responde"]
+    r = grafo.atencion_de_recibidos(m, date(2026, 10, 19))
+    assert r["por_entrada"]["entrada:5"] == {"respondido": True, "dias": None, "espera": None, "requiere": True}
+    assert r["por_nodo"]["inst:7"]["respondidos"] == 1
+
+
+def test_anotar_pone_las_dos_direcciones_en_la_ficha():
+    from datetime import date
+
+    por_id = {n["id"]: n for n in grafo.anotar_correspondencia(_mapa_recibidos(), date(2026, 10, 19))["nodos"]}
+    assert por_id["inst:7"]["recibidos"]["por_responder"] == 1
+    assert por_id["entrada:6"]["respuesta"]["espera"] == 19
+
+
 def test_foco_por_nombre_une_estadisticas_con_el_mapa():
     from qillqasqa.api.estadisticas import foco_por_nombre
     from qillqasqa.servicios import instituciones_destino as svc_inst

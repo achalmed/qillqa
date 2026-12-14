@@ -19,6 +19,7 @@ import Typography from '@mui/material/Typography'
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
 import LinkOffIcon from '@mui/icons-material/LinkOff'
 import { rutaVinculo } from '@qillqa/minka/referencias'
+import { FranjaTitulo } from '@qillqa/tiqsi'
 import { api } from '../../api'
 import { confirmar } from '../Dialogos'
 import { EncabezadoGrupo, FilaConsolidado, ICONO_CASO, RESUMEN, TarjetaGrupo, breve } from './piezas'
@@ -62,12 +63,12 @@ export default function Laboratorio({ tema, plantillas, alUsarPlantilla, alAbrir
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <Box>
-        <Typography component="h2" sx={{ fontSize: { xs: 20, sm: 24 }, fontWeight: 700 }}>{nombreTema}</Typography>
-        <Typography variant="body2" color="text.secondary">
-          Cada documento que usa una tabla vinculada tiene su propio consolidado: nace de uno de estos y lo que cambie aquí o en el documento llega a su tabla.
-        </Typography>
-      </Box>
+      {/* La franja del tema: cuántos consolidados tiene y cuántos nacieron de un documento. */}
+      <FranjaTitulo rotulo="Laboratorio" titulo={nombreTema}
+        contexto={[{ n: plantillas.length, texto: 'consolidados', uno: 'consolidado', siempre: true }, { n: vinculados?.length ?? 0, texto: 'de documentos', uno: 'de un documento' }]} />
+      <Typography variant="body2" color="text.secondary" sx={{ px: 0.5, mt: -0.5 }}>
+        Cada documento que usa una tabla vinculada tiene su propio consolidado: nace de uno de estos y lo que cambie aquí o en el documento llega a su tabla.
+      </Typography>
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
       <Box sx={{ columnCount: { xs: 1, md: 2 }, columnGap: 2 }}>
         <TarjetaGrupo>

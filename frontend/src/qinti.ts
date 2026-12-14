@@ -120,7 +120,7 @@ export function moduloDeRuta(pathname: string, modulos: Pick<Modulo, 'id' | 'rut
 }
 
 /** Donde no está: sin sesión, en lo público y al elegir la contraseña. */
-export const rutaSinQinti = (pathname: string): boolean => /^\/(login|clave|bienvenida|mesa-de-partes|ir)(\/|$)/.test(pathname)
+export const rutaSinQinti = (pathname: string): boolean => /^\/(login|clave|bienvenida|mesa-de-partes|firma|ir)(\/|$)/.test(pathname)
 
 // --- con el dedo (2026-11-25, Edison: «más en el celular… debe ser fácil interactuar») -----------------------------------------
 //

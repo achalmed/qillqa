@@ -337,7 +337,16 @@ async def construir(sesion: AsyncSession, *, ver_ocultos: bool, ver_autoria: boo
         g.nodo(eid, tipo="entrada", subtipo="Documento recibido",
                etiqueta=e["documento"] or (f"STD {e['std_numero']}" if e["std_numero"] else "Recibido"),
                titulo=e["asunto"] or "", estado=e["estado"], fecha=e["fecha_documento"] or e["fecha_recepcion"] or "",
-               institucion=e["remitente"] or "", ruta=f"/recibidos?ver={e['id']}")
+               institucion=e["remitente"] or "", atencion=e.get("atencion") or "",
+               ruta=f"/recibidos?ver={e['id']}")
+        # Lo que une lo recibido con NUESTROS oficios (2026-12-08): el que lo responde y aquel al que responde. La
+        # Mesa de Partes los guarda (`respuesta_documento_id`, `responde_a_documento_id`) y hasta hoy solo llegaban
+        # al mapa si alguien además los citaba en el texto: sin esto, la ficha de una institución no podía decir qué
+        # le falta responder a la entidad.
+        if e.get("respuesta_documento_id"):
+            g.arista(f"doc:{e['respuesta_documento_id']}", eid, "responde", True, "responde a")
+        if e.get("responde_a_documento_id"):
+            g.arista(eid, f"doc:{e['responde_a_documento_id']}", "responde", True, "responde a")
         if e["remitente_persona_id"]:
             p = next((x for x in personas if x.id == e["remitente_persona_id"]), None)
             if p is not None:
@@ -720,17 +729,73 @@ def correspondencia(mapa: dict, hoy) -> dict:
     }
 
 
+# Un recibido PIDE respuesta salvo que la Mesa de Partes lo haya marcado de conocimiento (punku/modelos.py,
+# `atencion`: responder | agendar | emitir_opinion | interceder | conocimiento).
+SOLO_CONOCIMIENTO = {"", "conocimiento"}
+
+
+def atencion_de_recibidos(mapa: dict, hoy) -> dict:
+    """La OTRA MITAD de la correspondencia (2026-12-08, Edison: «contabilidad exacta de ambas partes»): de lo que nos
+    mandaron, qué se respondió y qué falta. Un recibido está respondido si un oficio nuestro lo responde
+    (`doc:N` → `entrada:M`) o si la Mesa de Partes lo dejó en «respondida»; `dias` va de su fecha a la del oficio y
+    `espera`, de su fecha a hoy. `requiere` distingue lo que pide respuesta de lo que llegó solo de conocimiento.
+    `por_nodo` suma lo de cada remitente (institución o persona) para su ficha del mapa. Pura."""
+    nodos = {n["id"]: n for n in mapa["nodos"]}
+    responde: dict[str, list[dict]] = {}
+    remitentes: dict[str, list[str]] = {}
+    for a in mapa["aristas"]:
+        if a["tipo"] == "responde" and a["target"].startswith("entrada:") and a["source"] in nodos:
+            responde.setdefault(a["target"], []).append(nodos[a["source"]])
+        elif a["tipo"] in ("remitente", "emitido_por") and a["source"].startswith("entrada:"):
+            if nodos.get(a["target"], {}).get("tipo") in ("institucion", "persona"):
+                remitentes.setdefault(a["source"], []).append(a["target"])
+    por_entrada: dict[str, dict] = {}
+    for n in mapa["nodos"]:
+        if n.get("tipo") != "entrada" or n.get("estado") == "archivada":
+            continue
+        llego = _dia(n.get("fecha"))
+        fechas = sorted(f for f in (_dia(r.get("fecha")) for r in responde.get(n["id"], [])) if f)
+        respondido = bool(responde.get(n["id"])) or n.get("estado") == "respondida"
+        por_entrada[n["id"]] = {
+            "respondido": respondido,
+            "dias": (fechas[0] - llego).days if llego and fechas and fechas[0] >= llego else None,
+            "espera": (hoy - llego).days if llego and not respondido else None,
+            "requiere": n.get("atencion", "") not in SOLO_CONOCIMIENTO,
+        }
+    por_nodo: dict[str, dict] = {}
+    for eid, d in por_entrada.items():
+        for destino in dict.fromkeys(remitentes.get(eid, [])):
+            fila = por_nodo.setdefault(destino, {"recibidos": 0, "respondidos": 0, "por_responder": 0, "_dias": []})
+            fila["recibidos"] += 1
+            if d["respondido"]:
+                fila["respondidos"] += 1
+                if d["dias"] is not None:
+                    fila["_dias"].append(d["dias"])
+            elif d["requiere"]:
+                fila["por_responder"] += 1
+    for fila in por_nodo.values():
+        fila["dias_promedio"] = _promedio(fila.pop("_dias"))
+    return {"por_entrada": por_entrada, "por_nodo": por_nodo}
+
+
 def anotar_correspondencia(mapa: dict, hoy) -> dict:
-    """El mapa con la correspondencia en sus nodos: `correspondencia` en cada institución y
-    persona destinataria, `respuesta` en cada oficio enviado (la ficha del mapa los muestra)."""
+    """El mapa con la correspondencia en sus nodos: `correspondencia` (lo que se le envió) y `recibidos` (lo que
+    mandó) en cada institución y persona, y `respuesta` en cada oficio enviado y en cada recibido: las dos
+    direcciones, para que la ficha del mapa agrupe sus conexiones y cuadre las cuentas."""
     c = correspondencia(mapa, hoy)
+    r = atencion_de_recibidos(mapa, hoy)
     nodos = []
     for n in mapa["nodos"]:
+        extra = {}
         if n["id"] in c["por_nodo"]:
-            n = {**n, "correspondencia": c["por_nodo"][n["id"]]}
-        elif n["id"] in c["por_doc"]:
-            n = {**n, "respuesta": c["por_doc"][n["id"]]}
-        nodos.append(n)
+            extra["correspondencia"] = c["por_nodo"][n["id"]]
+        if n["id"] in r["por_nodo"]:
+            extra["recibidos"] = r["por_nodo"][n["id"]]
+        if n["id"] in c["por_doc"]:
+            extra["respuesta"] = c["por_doc"][n["id"]]
+        elif n["id"] in r["por_entrada"]:
+            extra["respuesta"] = r["por_entrada"][n["id"]]
+        nodos.append({**n, **extra} if extra else n)
     return {**mapa, "nodos": nodos}
 
 

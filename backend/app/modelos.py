@@ -590,6 +590,21 @@ class Pegado(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class PersonaCambio(Base):
+    """El historial de cambios de una ficha del Directorio (2026-12-13, Edison: «la fecha y hora de la última
+    actualización de los datos, como su número, su nombre… y su opción de historial de cambios»): quién cambió qué y
+    cuándo. `cambios` es {campo: [antes, después]}; solo se anota lo que de verdad cambió."""
+
+    __tablename__ = "persona_cambios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    persona_id: Mapped[int] = mapped_column(Integer, index=True)
+    en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    por_nombre: Mapped[str] = mapped_column(String(200), default="")
+    cambios: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+
 class EventoSistema(Base):
     """Un hecho del sistema que otros módulos pueden escuchar (2026-10-12, fase 7;
     `docs/plataforma/propuesta-automatizacion.md` §4): «se registró un recibido», «se numeró un
@@ -758,3 +773,37 @@ class Palabra(Base):
     )
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     retirada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NotaAdhesiva(Base):
+    """Una NOTA ADHESIVA pegada a un registro (2026-12-13, pedido de Edison: apuntes rápidos sobre una ficha, un recibido,
+    un documento o una hoja, sin tocar el registro; api/adhesivas.py, servicios/adhesivas.py, docs/arquitectura.md §44).
+
+    `entidad` es la clave del mapa («persona:5», «inst:4», «entrada:7», «doc:12», «hoja:3», «evento:8»…), en su forma
+    canónica: no se copia el nombre del registro, se resuelve al leer (servicios/etiquetas.py). `rotulo` es cómo lo
+    llamaba la pantalla que creó la nota y solo sirve de respaldo para lo que el resolvedor no nombra. Una nota nace
+    privada (`compartida` falso: solo la ve quien la escribió, tampoco el administrador). Quitarla la archiva
+    (`archivada_en`); eliminarla es lógico (`eliminada_en`). `version` sube en cada guardado: quien guarda sobre una
+    versión vieja recibe 409 `nota_modificada`. `aviso_en` es el recordatorio (solo para su autor) y `avisada_en`, cuándo
+    salió a la campana. `ancla` queda para la fase 2 (una celda o un tramo de texto de la hoja)."""
+
+    __tablename__ = "notas_adhesivas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entidad: Mapped[str] = mapped_column(String(120), index=True)
+    ancla: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    rotulo: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    texto: Mapped[str] = mapped_column(Text)
+    # amarillo | verde | azul | rosa | lila | gris
+    color: Mapped[str] = mapped_column(String(12), default="amarillo", server_default="amarillo")
+    compartida: Mapped[bool] = mapped_column(default=False, server_default="false")
+    fijada: Mapped[bool] = mapped_column(default=False, server_default="false")
+    aviso_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    avisada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    autor_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Sin `onupdate`: la pone la API al cambiar el contenido; que salga el recordatorio o se una la ficha no la mueve.
+    actualizada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    archivada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    eliminada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

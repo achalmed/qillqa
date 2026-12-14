@@ -10,7 +10,9 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import ExtensionOutlinedIcon from '@mui/icons-material/ExtensionOutlined'
+import { FICHA, FranjaTitulo } from '@qillqa/tiqsi'
 import Marco from '../componentes/Marco'
+import { PALETA } from '../paleta'
 import { api } from '../api'
 import { extensionInstalada } from '../mesaExtension'
 import { InstalarExtension } from '../componentes/InstalarExtension'
@@ -38,7 +40,7 @@ function Titular({ admin, alAvisar }: { admin: boolean; alAvisar: (t: string, e?
   }
   if (!datos) return <LinearProgress />
   return (
-    <Card variant="outlined">
+    <Card variant="outlined" sx={{ ...FICHA }}>
       <CardContent>
         <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
           <Typography variant="h6" sx={{ flex: 1 }}>Datos del titular</Typography>
@@ -87,14 +89,19 @@ export default function MesasDePartes() {
   }, [])
   return (
     <Marco modulo="directorio" titulo="Mesas de partes">
-      <Box sx={{ p: { xs: 1.5, sm: 2 }, display: 'grid', gap: 2, maxWidth: 1100 }}>
+      <Box sx={{ p: { xs: 1.5, sm: 2.5 }, display: 'grid', gap: 2, maxWidth: 1100, width: '100%', mx: 'auto', boxSizing: 'border-box' }}>
+        {/* La franja del mosaico (2026-12-13): la vista y, en su línea, si la extensión está en este navegador. */}
+        <FranjaTitulo rotulo="Directorio" titulo="Mesas de partes"
+          contexto={<>Los datos del titular y la extensión que los lleva a cada mesa · {instalada ? 'extensión instalada en este navegador' : 'extensión sin instalar en este navegador'}</>} />
         {aviso && <Alert severity={aviso.error ? 'error' : 'success'} onClose={() => setAviso(null)}>{aviso.texto}</Alert>}
-        <Card variant="outlined">
+        <Card variant="outlined" sx={{ ...FICHA }}>
           <CardContent>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1 }}>
-              <ExtensionOutlinedIcon color="primary" />
+              <Box sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', flexShrink: 0, bgcolor: PALETA.superficieMedia, color: 'text.primary' }}>
+                <ExtensionOutlinedIcon sx={{ fontSize: 22 }} />
+              </Box>
               {/* `1 1 auto`: en el celular el chip baja a otra línea en vez de apretar el título. */}
-              <Typography variant="h6" sx={{ flex: '1 1 auto', minWidth: 0 }}>Extensión de Qillqa para las mesas de partes</Typography>
+              <Typography variant="h6" component="h3" sx={{ flex: '1 1 auto', minWidth: 0 }}>Extensión de Qillqa para las mesas de partes</Typography>
               {instalada
                 ? <Chip size="small" color="success" variant="outlined" label="Instalada en este navegador" />
                 : <Chip size="small" variant="outlined" label="No instalada en este navegador" />}
@@ -109,7 +116,7 @@ export default function MesasDePartes() {
           </CardContent>
         </Card>
         <Titular admin={admin} alAvisar={alAvisar} />
-        <Card variant="outlined">
+        <Card variant="outlined" sx={{ ...FICHA }}>
           <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
             <Box sx={{ flex: 1, minWidth: 220 }}>
               <Typography variant="h6">Usuarios y contraseñas de las mesas</Typography>

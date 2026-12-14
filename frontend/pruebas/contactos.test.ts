@@ -39,6 +39,24 @@ test('búsqueda sin tildes, por palabras, por institución, por número y por et
   assert.deepEqual(filtrar(lista, { q: 'nadie' }).map((x) => x.id), [])
 })
 
+test('la búsqueda no halla una palabra dentro de otra (2026-12-09)', () => {
+  const lista = [
+    c(1, 'Ana Torres', { cargo: 'Secretaria' }),
+    c(2, 'Juana Mariana Santana', { cargo: 'Determinación de predios' }),
+    c(3, 'Rosa Manrique Paz', { institucion_id: 10, celular: '987111222' }),
+  ]
+  const inst = (id: number | null) => (id === 10 ? 'Gobierno Regional de Ayacucho' : '')
+  // «ana» es Ana, no Juana ni Mariana ni Santana: con 1012 contactos, lo contrario es una lista inservible.
+  assert.deepEqual(filtrar(lista, { q: 'ana' }, inst).map((x) => x.id), [1])
+  assert.deepEqual(filtrar(lista, { q: 'mina' }, inst).map((x) => x.id), [], 'tampoco dentro de «determinación»')
+  // Pero sigue siendo PREFIJO: un nombre o una institución a medias encuentran.
+  assert.deepEqual(filtrar(lista, { q: 'manri' }, inst).map((x) => x.id), [3])
+  assert.deepEqual(filtrar(lista, { q: 'gob reg aya' }, inst).map((x) => x.id), [3])
+  assert.deepEqual(filtrar(lista, { q: 'determinacion' }, inst).map((x) => x.id), [2])
+  // Y un número de tres cifras o más se sigue buscando dentro del teléfono pegado.
+  assert.deepEqual(filtrar(lista, { q: '711' }, inst).map((x) => x.id), [3])
+})
+
 test('enlaces de llamar y WhatsApp', () => {
   assert.equal(celularPeruano('+51 987 654 321'), '987654321')
   assert.equal(celularPeruano('066 312233'), '')

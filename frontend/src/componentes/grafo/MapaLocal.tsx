@@ -327,11 +327,11 @@ export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaci
           </Tooltip>
         )}
         {ampliado ? (
-          <Button size="small" startIcon={<HubOutlinedIcon sx={{ fontSize: '15px !important' }} />} onClick={() => navegar(`/mapa?foco=${encodeURIComponent(foco)}`)} sx={{ textTransform: 'none', py: 0, minHeight: 0 }}>
+          <Button size="small" startIcon={<HubOutlinedIcon sx={{ fontSize: '15px !important' }} />} data-ruta={`/mapa?foco=${encodeURIComponent(foco)}`} onClick={() => navegar(`/mapa?foco=${encodeURIComponent(foco)}`)} sx={{ textTransform: 'none', py: 0, minHeight: 24 }}>
             Mapa completo
           </Button>
         ) : (
-          <Button size="small" startIcon={<OpenInFullIcon sx={{ fontSize: '15px !important' }} />} onClick={() => setGrande(true)} sx={{ textTransform: 'none', py: 0, minHeight: 0 }}>
+          <Button size="small" startIcon={<OpenInFullIcon sx={{ fontSize: '15px !important' }} />} onClick={() => setGrande(true)} sx={{ textTransform: 'none', py: 0, minHeight: 24 }}>
             Ampliar
           </Button>
         )}

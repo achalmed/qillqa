@@ -29,6 +29,8 @@ import { frase, PERSONALIDADES, personalidadDe, type Ocasion } from '../../qinti
 import Dibujo, { type Gesto } from './Dibujo'
 import PanelQinti from './PanelQinti'
 import { hacer as hacerTravesura, sabeEsconder } from './travesuras'
+import { leerDivision } from '../../division'
+import { miPanel } from '../../entrePaneles'
 
 const aparecer = keyframes`from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none }`
 const esconder = keyframes`0%, 100% { transform: none } 18%, 60% { transform: translateX(var(--fuera)) } 72% { transform: translateX(calc(var(--fuera) * 0.55)) }`
@@ -96,7 +98,25 @@ export default function Qinti() {
   return <Red><SegunDonde /></Red>
 }
 
+/** En la vista dividida cada panel es un documento con su Qinti: se queda solo la del panel activo (Edison, 2026-12-11).
+ *  La ventana de afuera guarda cuál es en `qillqa_division`; el navegador lo avisa a los paneles con `storage`. */
+function useEnPanelActivo(): boolean {
+  const yo = miPanel()
+  const [activo, setActivo] = useState(() => !yo || (leerDivision()?.activo ?? yo) === yo)
+  useEffect(() => {
+    if (!yo) return
+    const mirar = () => setActivo((leerDivision()?.activo ?? yo) === yo)
+    const alGuardar = (e: StorageEvent) => { if (!e.key || e.key === 'qillqa_division') mirar() }
+    window.addEventListener('storage', alGuardar)
+    window.addEventListener('focus', mirar)
+    mirar()
+    return () => { window.removeEventListener('storage', alGuardar); window.removeEventListener('focus', mirar) }
+  }, [yo])
+  return activo
+}
+
 function SegunDonde() {
+  const enPanelActivo = useEnPanelActivo()
   const { pathname } = useLocation()
   const [p, setP] = useState<Preferencias>(leer)
   useEffect(() => {
@@ -114,7 +134,7 @@ function SegunDonde() {
     preguntado.current = { token, en: Date.now() }
     api<{ activa: boolean }>('/api/cuenta/qinti').then((r) => recordarPermiso(r.activa)).catch(() => {})
   }, [sesion, pathname])
-  if (!permitida()) return null
+  if (!permitida() || !enPanelActivo) return null
   if (!sesion || rutaSinQinti(pathname) || p.lugar === 'oculta' || (p.lugar === 'inicio' && pathname !== '/')) return null
   return <Companera p={p} pathname={pathname} />
 }
@@ -145,7 +165,8 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     if (arrastre.current?.movio || enTravesura.current) return
     const r = document.querySelector('[data-percha-qinti]')?.getBoundingClientRect()
     const enPercha = r && r.top > 48 && r.bottom < window.innerHeight
-    const abajo = celular ? 74 : 12
+    // En el celular, por encima de la barra flotante (cápsula de 60 px a 12 del borde).
+    const abajo = celular ? 92 : 12
     const util = Math.max(1, window.innerHeight - 70 - 60 - alto)
     const borde = celular ? (arrimada ? -ancho * 0.5 : 6) : p.lado === 'izq' ? 8 : 16
     const x = p.lado === 'izq' ? borde : window.innerWidth - ancho - borde

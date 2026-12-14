@@ -26,6 +26,7 @@ cosa, en `../decisiones.md`. El índice completo de `docs/` es `../README.md`.
 | tiene un error delante | `diagnostico.md` |
 | no sabe si su cambio rompió algo | `pruebas.md` |
 | encontró una palabra que no entiende | `glosario.md` |
+| va a renombrar la carpeta que el sincronizador USB usa en los USB y las laptops | `migrar-la-carpeta-del-usb.md` (en espera de la decisión) |
 
 ## Recetas
 

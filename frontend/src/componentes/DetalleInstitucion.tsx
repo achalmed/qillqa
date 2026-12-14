@@ -51,6 +51,7 @@ import { api } from '../api'
 import { NIVELES, fechaLegible, iniciales, pendientesDe, requisitosInstitucion, rotuloCampo, tipoUno, tratamientoLegible, type Institucion, type Persona } from '../directorio'
 import { confirmar } from './Dialogos'
 import DocumentosDeFicha from './directorio/DocumentosDeFicha'
+import NotasAdhesivas from '@qillqa/tiqsi/adhesivas'
 import TextoApa from './TextoApa'
 import { referenciaDato, referenciaFuente, referenciaNormaTexto } from '../fuentesApa'
 import { PALETA } from '../paleta'
@@ -318,6 +319,9 @@ export function FichaInstitucion({
         {dato('RUC', inst.ruc)}
         {inst.notas && dato('Notas', inst.notas)}
       </Seccion>
+
+      {/* Las notas adhesivas de la institución (2026-12-13): la misma pieza de las fichas de contacto y de los recibidos. */}
+      <NotasAdhesivas entidad={`inst:${inst.id}`} rotulo={inst.siglas || inst.nombre} sx={{ mb: 2 }} />
 
       <Seccion
         titulo="Autoridades y funcionarios"

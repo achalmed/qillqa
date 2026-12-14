@@ -961,11 +961,11 @@ async def _tarjetas_viejas(mensajes: list[dict]) -> dict[int, dict]:
     return salida_
 
 
-async def _vista_previa_documento(doc_id: int, estado: str, responsable_id: int | None = None) -> str:
+async def _vista_previa_documento(doc_id: int, estado: str, responsable_id: int | None = None, quien_id: int | None = None) -> str:
     """El aviso de un documento al cambiar de estado, antes de cambiarlo (2026-11-17; Gestión documental, «Enviar a revisión»)."""
     from app.servicios import redaccion_chat
 
-    return await redaccion_chat.vista_previa_documento(doc_id, estado, responsable_id)
+    return await redaccion_chat.vista_previa_documento(doc_id, estado, responsable_id, quien_id)
 
 
 async def _vista_previa_recibido(ficha: dict) -> str:

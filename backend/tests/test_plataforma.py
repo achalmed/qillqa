@@ -62,7 +62,9 @@ def test_el_anfitrion_registra_todo_y_sabe_a_donde_va_cada_modulo():
                       "observatorio": ["bucle", "bucle_coyuntura"],
                       # Los datos abiertos de la Mesa de Partes (Punku, 2026-11-10), sus avisos programados (2026-11-15) y la
                       # caducidad de lo recibido (2026-12-03): lo que dejó de servir, a la papelera, una vez al día.
-                      "recibidos": ["_datos_abiertos", "_avisos_programados", "_caducidad"]}
+                      "recibidos": ["_datos_abiertos", "_avisos_programados", "_caducidad"],
+                      # Los recordatorios de las notas adhesivas (2026-12-13, servicios/adhesivas.py): a la campana de su autor.
+                      "nucleo": ["_recordatorios_adhesivas"]}
 
 
 def test_reparte_las_bandejas_durables_de_qillqa_y_de_los_modulos():

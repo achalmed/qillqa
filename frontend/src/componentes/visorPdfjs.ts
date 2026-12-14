@@ -22,9 +22,24 @@ export { pdfEnLinea } from '@qillqa/tiqsi/estilo'
 
 let cargando: Promise<ModuloPdfJs> | null = null
 
+/**
+ * pdf.js cuelga del final del `<body>` un lienzo de trabajo (`.hiddenCanvasElement`) que esconde SU hoja de estilos, y
+ * aquí esa hoja no se carga: el lienzo quedaba en línea y le sumaba un renglón de alto a la página. En las pantallas
+ * que ocupan justo el alto de la ventana (la ficha de un documento, Hojas) la página se volvía desplazable y, al bajar,
+ * quedaba una franja vacía al pie (Edison, 2026-12-13: «sale un espacio que no se está aprovechando»).
+ */
+function esconderLienzoDeTrabajo(): void {
+  if (typeof document === 'undefined' || document.getElementById('qillqa-pdfjs')) return
+  const estilo = document.createElement('style')
+  estilo.id = 'qillqa-pdfjs'
+  estilo.textContent = '.hiddenCanvasElement{position:absolute;top:0;left:0;width:0;height:0;display:none}'
+  document.head.appendChild(estilo)
+}
+
 /** pdf.js con su worker configurado (una sola vez por sesión). */
 export function cargarPdfJs(): Promise<ModuloPdfJs> {
   if (!cargando) {
+    esconderLienzoDeTrabajo()
     cargando = Promise.all([
       import('pdfjs-dist/legacy/build/pdf.mjs'),
       import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),

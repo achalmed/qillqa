@@ -34,7 +34,7 @@ def test_sus_temas_son_de_un_aviso_vivo_por_cosa():
     """El aviso anterior de la misma actividad se retira porque el tema está en un flujo del chat."""
     from rimay import chat
 
-    for destino in ("agenda", "pleno", "comisiones", "solicitudes-reunion"):
+    for destino in ("agenda", "pleno", "comisiones", "solicitudes-reunion", "representacion"):
         assert destino in chat.FLUJO_DE
 
 
@@ -125,7 +125,7 @@ def test_el_aviso_dice_su_estado_y_su_alcance(monkeypatch):
 
 def test_descartar_retira_sin_publicar():
     assert not [x for x in es.FABRICA if x["evento"] == "evento.descartado"]
-    assert set(es.SALEN_AL_DESCARTAR) == {"agenda", "pleno", "comisiones"}
+    assert set(es.SALEN_AL_DESCARTAR) == {"agenda", "pleno", "comisiones", "representacion"}
 
 
 def test_el_aviso_de_la_solicitud_dice_lo_vigente(monkeypatch):

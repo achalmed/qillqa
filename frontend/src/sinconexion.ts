@@ -31,6 +31,7 @@
 
 const CLAVE_COLA = 'qillqa_cola_sin_conexion'
 
+import { enTelegram } from './miniAppTelegram.ts'
 import { guardarApartado, type ContenidoApartado } from './apartados.ts'
 export { claveApartadosAnteriores, claveConflicto, escribirApartadosAnteriores, guardarApartado, leerApartadosAnteriores, type ContenidoApartado } from './apartados.ts'
 
@@ -378,6 +379,13 @@ const ESPERA_COMPLETAR_MS = 60_000
  */
 export function registrarServiceWorker(): void {
   if (!('serviceWorker' in navigator)) return
+  // Dentro de la MINI APP de Telegram, NO (2026-12-09, docs/decisiones.md §Qillqa se abre dentro de Telegram): en
+  // ese WebView el worker serviría el index y la pantalla de ingreso desde caché mientras el `initData` cambia en
+  // cada apertura, y ahí no hay F5 con el que salir del paso. Si quedó uno de una apertura anterior, se retira.
+  if (enTelegram()) {
+    void navigator.serviceWorker.getRegistrations().then((registros) => registros.forEach((r) => void r.unregister()))
+    return
+  }
   // En DESARROLLO no debe quedar ningún worker (Edison, 2026-11-28: el entorno de prueba no abría). Si alguna vez se
   // sirvió una versión COMPILADA en este mismo puerto, su worker sigue registrado en ese origen y responde la
   // navegación con el index y los `/assets/` de aquella publicación, que el servidor de desarrollo ya no tiene: la

@@ -50,6 +50,7 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import TuneIcon from '@mui/icons-material/Tune'
 import Marco from '../componentes/Marco'
 import { api } from '../api'
+import { PALETA } from '../paleta'
 import { confirmar } from '../componentes/Dialogos'
 import { copiarTexto } from '../pegar'
 import Generador from '../componentes/consolidados/Generador'
@@ -57,8 +58,8 @@ import Resultado from '../componentes/consolidados/Resultado'
 import Expediente from '../componentes/consolidados/Expediente'
 import Laboratorio from '../componentes/consolidados/Laboratorio'
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined'
-import { Desplazable } from '@qillqa/tiqsi'
-import { EncabezadoGrupo, FilaConsolidado, ICONO_CASO, RESUMEN, TarjetaGrupo, breve } from '../componentes/consolidados/piezas'
+import { BotonRecoger, Desplazable, FICHA, FranjaTitulo, PestanaPanel, VacioFicha, usePanelRecogido } from '@qillqa/tiqsi'
+import { EncabezadoGrupo, FichaConsolidado, FilaConsolidado, ICONO_CASO, RESUMEN, RejillaFichas, TarjetaGrupo, TituloSeccion, breve } from '../componentes/consolidados/piezas'
 import { CASOS, TEMAS_LABORATORIO, asuntoDe, completar, configuracionAUrl, configuracionDeUrl, configuracionVacia, type Configuracion, type Ejecucion, type Fuente,
   type Guardado, type Predefinido, type RespuestaVinculado, type Sugerencia, type Vinculado } from '../consolidados'
 
@@ -269,6 +270,8 @@ export default function Consolidados() {
   const esLaboratorio = (caso: string) => (TEMAS_LABORATORIO as readonly string[]).includes(caso)
   const documentosDe = (caso: string) => vinculados.filter((v) => v.tema === caso).length
   const temaLab = consulta.get('tema') ?? '1'
+  // Se recoge (2026-12-11, Edison: «ocultar y mostrar secciones» en todos los módulos). Solo en el escritorio (lg).
+  const [generadorOculto, alternarGenerador] = usePanelRecogido('consolidados_generador')
   const sinGuardarVinc = Boolean(vinc && config && (canonico({ ...config, excluidos: undefined }) !== canonico(completar(vinc.configuracion, fuenteActual)) || canonico(config.excluidos ?? []) !== canonico(vinc.excluidos) || (titulo.trim() && titulo.trim() !== vinc.nombre)))
 
   const opciones = [
@@ -288,100 +291,116 @@ export default function Consolidados() {
 
         {vista === 'predefinidos' && info && (
           <>
-            <Box sx={{ display: 'flex', gap: 1, flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
-              <TextField fullWidth value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar un consolidado"
-                inputProps={{ 'aria-label': 'Buscar un consolidado' }}
-                InputProps={{ sx: { bgcolor: 'background.paper', borderRadius: 2.5 }, startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
-              <Button variant="contained" startIcon={<AddIcon />} onClick={nuevo} sx={{ flexShrink: 0, borderRadius: 2.5, px: 2.5, width: { xs: '100%', sm: 'auto' } }}>Nuevo</Button>
-            </Box>
-            {/* Dos columnas que se reparten solas (sin huecos); una en el celular. */}
-            <Box sx={{ columnCount: { xs: 1, md: 2 }, columnGap: 2 }}>
-              {guardadosVisibles.length > 0 && (
-                <TarjetaGrupo>
-                  <EncabezadoGrupo icono={ICONO_CASO.guardados} titulo="Guardados" cuenta={guardadosVisibles.length} />
-                  {guardadosVisibles.map((g) => (
-                    <FilaConsolidado key={g.id} titulo={g.nombre} linea={g.descripcion ? breve(g.descripcion) : undefined} detalle={g.descripcion}
+            {/* LA FRANJA: cuántos consolidados hay y de qué; a la derecha, el buscador y la acción principal. */}
+            <FranjaTitulo titulo="Consolidados" vacio="Aún no hay consolidados: arme el primero con «Nuevo»."
+              contexto={[
+                { n: predefinidos.length, texto: 'predefinidos', uno: 'predefinido' },
+                { n: guardados.length, texto: 'guardados', uno: 'guardado' },
+                { n: vinculados.length, texto: 'de documentos', uno: 'de un documento' },
+                { n: new Set(predefinidos.map((p) => String(p.caso))).size, texto: 'temas', uno: 'tema' },
+              ]}>
+              <TextField size="small" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar un consolidado" type="search"
+                inputProps={{ 'aria-label': 'Buscar un consolidado' }} sx={{ flex: '1 1 160px', width: { md: 280 }, minWidth: 0 }}
+                InputProps={{ sx: { bgcolor: PALETA.fondo, borderRadius: '22px', height: 44, '& fieldset': { borderColor: 'transparent' } }, startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
+              <Button variant="contained" disableElevation startIcon={<AddIcon />} onClick={nuevo} sx={{ flexShrink: 0, borderRadius: '22px', height: 44, px: 2.5 }}>Nuevo</Button>
+            </FranjaTitulo>
+            {/* EL ÍNDICE, en fichas: cada consolidado con el ícono de su tema, su nombre y una línea de qué cuenta. */}
+            {guardadosVisibles.length > 0 && (
+              <Box component="section" aria-label="Guardados" sx={{ display: 'grid', gap: 1.25 }}>
+                <TituloSeccion titulo="Guardados" cuenta={guardadosVisibles.length} />
+                <RejillaFichas>
+                  {guardadosVisibles.map((g, i) => (
+                    <FichaConsolidado key={g.id} orden={i} icono={ICONO_CASO.guardados} titulo={g.nombre} linea={g.descripcion ? breve(g.descripcion) : undefined} detalle={g.descripcion}
                       meta={[nombreFuente(g.configuracion.fuente), g.compartido ? '' : 'solo yo'].filter(Boolean).join(' · ')} alAbrir={() => usar(g.configuracion, g.nombre, g.id, g.descripcion)}
                       extra={puedeEscribir ? <Tooltip title="Quitar de los guardados"><IconButton size="small" onClick={() => void quitarGuardado(g)} aria-label={`Quitar ${g.nombre}`}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip> : undefined} />
                   ))}
-                </TarjetaGrupo>
-              )}
-              {porCaso.map(([caso, lista]) => esLaboratorio(caso) ? (
-                <TarjetaGrupo key={caso}>
-                  <EncabezadoGrupo icono={ICONO_CASO[caso]} titulo={CASOS[caso] ?? 'Otros'} />
-                  <FilaConsolidado titulo="Laboratorio"
-                    linea={`${lista.length} consolidado${lista.length === 1 ? '' : 's'} · ${documentosDe(caso)} de documentos`}
-                    detalle={`Sus consolidados (${lista.map((p) => p.nombre).join('; ')}) y uno propio por cada documento que usa una tabla vinculada.`}
-                    alAbrir={() => ir('laboratorio', { tema: caso })} />
-                </TarjetaGrupo>
-              ) : (
-                <TarjetaGrupo key={caso}>
-                  <EncabezadoGrupo icono={ICONO_CASO[caso]} titulo={CASOS[caso] ?? 'Otros'} cuenta={lista.length} />
-                  {lista.map((p) => (
-                    <FilaConsolidado key={p.clave} titulo={p.nombre} linea={RESUMEN[p.clave] ?? breve(p.descripcion)} detalle={p.descripcion}
+                </RejillaFichas>
+              </Box>
+            )}
+            {/* Los predefinidos, tema por tema: cada sección con su título y su cuenta, y dentro su rejilla de fichas. Proyectos de
+                inversión y Proyectos de ley son una entrada a su laboratorio (sin cuenta en el título, como siempre). */}
+            {porCaso.map(([caso, lista]) => (
+              <Box key={caso} component="section" aria-label={CASOS[caso] ?? 'Otros'} sx={{ display: 'grid', gap: 1.25 }}>
+                <TituloSeccion titulo={CASOS[caso] ?? 'Otros'} cuenta={esLaboratorio(caso) ? undefined : lista.length} />
+                <RejillaFichas>
+                  {esLaboratorio(caso) ? (
+                    <FichaConsolidado orden={0} icono={<ScienceOutlinedIcon />} titulo="Laboratorio"
+                      linea={`${lista.length} consolidado${lista.length === 1 ? '' : 's'} · ${documentosDe(caso)} de documentos`}
+                      detalle={`Sus consolidados (${lista.map((p) => p.nombre).join('; ')}) y uno propio por cada documento que usa una tabla vinculada.`}
+                      alAbrir={() => ir('laboratorio', { tema: caso })} />
+                  ) : lista.map((p, i) => (
+                    <FichaConsolidado key={p.clave} orden={i} icono={ICONO_CASO[caso]} titulo={p.nombre} linea={RESUMEN[p.clave] ?? breve(p.descripcion)} detalle={p.descripcion}
                       deshabilitado={!p.disponible} alAbrir={() => usar(p.configuracion, p.nombre, undefined, p.descripcion)} />
                   ))}
-                </TarjetaGrupo>
-              ))}
-            </Box>
+                </RejillaFichas>
+              </Box>
+            ))}
             {!guardadosVisibles.length && !porCaso.length && (
-              <Box sx={{ textAlign: 'center', py: 4 }}>
-                <Typography sx={{ fontWeight: 600 }}>Ningún consolidado con «{q}»</Typography>
-                <Button sx={{ mt: 1 }} startIcon={<AddIcon />} onClick={nuevo}>Armar uno nuevo</Button>
+              <Box sx={{ ...FICHA }}>
+                <VacioFicha icono={<SearchIcon />} titulo={q.trim() ? `Ningún consolidado con «${q}»` : 'Aún no hay consolidados'}
+                  accion={<Button startIcon={<AddIcon />} onClick={nuevo}>Armar uno nuevo</Button>} />
               </Box>
             )}
           </>
         )}
 
         {vista === 'generador' && info && config && (
-          <Box sx={{ display: 'grid', gap: { xs: 2.5, lg: 3 }, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '400px minmax(0, 1fr)' }, alignItems: 'start' }}>
-            <Desplazable sx={{ position: { xs: 'relative', lg: 'sticky' }, top: { lg: 16 }, maxHeight: { lg: 'calc(100vh - 140px)' }, minHeight: { xs: 'auto', lg: 0 }, borderRadius: 2.5, overflow: 'hidden' }}>
+          <Box sx={{ display: 'grid', gap: { xs: 2.5, lg: 3 }, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: generadorOculto ? 'minmax(0, 1fr)' : '400px minmax(0, 1fr)' }, alignItems: 'start' }}>
+            <Desplazable sx={{ ...(generadorOculto ? { display: { lg: 'none' } } : {}), position: { xs: 'relative', lg: 'sticky' }, top: { lg: 16 }, maxHeight: { lg: 'calc(100vh - 140px)' }, minHeight: { xs: 'auto', lg: 0 }, borderRadius: { xs: '20px', sm: '24px' }, overflow: 'hidden' }}>
               <Generador fuentes={info.fuentes} config={config} etiquetaOperador={info.etiqueta_operador} granularidades={info.granularidades} alCambiar={cambiarConfig}
                 ej={ej} plantillas={predefinidos} alUsarPlantilla={(p) => usar(p.configuracion, p.nombre, undefined, p.descripcion)} />
             </Desplazable>
             <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
-                <Box sx={{ flex: 1, minWidth: 0, width: { xs: '100%', sm: 'auto' } }}>
-                  <TextField variant="standard" fullWidth value={titulo} onChange={(e) => { setTitulo(e.target.value); setTituloAMano(Boolean(e.target.value.trim())) }} placeholder={fuenteActual?.nombre ?? 'Consolidado sin nombre'}
-                    inputProps={{ 'aria-label': 'Nombre del consolidado' }} InputProps={{ disableUnderline: true, sx: { fontSize: { xs: 20, sm: 24 }, fontWeight: 700 } }} />
-                  {vinc
-                    ? <Typography variant="body2" color="text.secondary">Tabla de un documento{vinc.documento_numero ? ` (${vinc.documento_numero})` : ''} · versión {vinc.version}: lo que guarde aquí llega a su tabla.</Typography>
-                    : fuenteActual && <Typography variant="body2" color="text.secondary">{breve(fuenteActual.descripcion)}</Typography>}
-                </Box>
-                {fuenteActual && (
-                  <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0, pt: 0.5 }}>
-                    {/* Con un guardado propio abierto, «Guardar» lo actualiza y el icono guarda otro; si no, «Guardar» pide el nombre. */}
-                    {puedeEscribir && vinc ? (
-                      <Button size="small" variant={sinGuardarVinc ? 'contained' : 'outlined'} startIcon={<SaveOutlinedIcon />} onClick={() => void guardarVinculado()}
-                        disabled={!sinGuardarVinc || vinc.congelado || guardandoVinc}>{vinc.congelado ? 'Firmado' : guardandoVinc ? 'Guardando…' : sinGuardarVinc ? 'Guardar' : 'Guardado'}</Button>
-                    ) : puedeEscribir && (actualizable ? (
-                      <>
-                        <Button size="small" variant={sinGuardar ? 'contained' : 'outlined'} startIcon={<SaveOutlinedIcon />} onClick={() => void actualizarAbierto()} disabled={!sinGuardar}>
-                          {sinGuardar ? 'Guardar' : 'Guardado'}
-                        </Button>
-                        <Tooltip title="Guardar como un consolidado nuevo">
-                          <IconButton size="small" aria-label="Guardar como un consolidado nuevo" onClick={() => setGuardar({ nombre: `${titulo || abiertoG?.nombre || fuenteActual.nombre} (copia)`, descripcion: abiertoG?.descripcion ?? '', compartido: abiertoG?.compartido ?? true })}>
-                            <SaveAsOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      </>
-                    ) : (
-                      <Button size="small" variant="outlined" startIcon={<SaveOutlinedIcon />} onClick={() => setGuardar({ nombre: titulo || fuenteActual.nombre, descripcion: '', compartido: true })}>Guardar</Button>
-                    ))}
-                    <Tooltip title="Copiar el enlace de este consolidado tal como está armado">
-                      <IconButton size="small" aria-label="Copiar el enlace" onClick={() => void copiarTexto(`${location.origin}/consolidados?vista=generador&c=${configuracionAUrl(config)}`).then(() => avisar('Enlace copiado.'))}><LinkIcon fontSize="small" /></IconButton>
-                    </Tooltip>
-                  </Box>
-                )}
+              {/* LA FRANJA del consolidado: su nombre (se escribe ahí mismo), de qué fuente sale y, a la derecha, guardar y compartir.
+                  El generador no tiene encabezado propio: el botón que lo recoge y la pestaña que lo devuelve van delante. */}
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                {generadorOculto
+                  ? <PestanaPanel flotante={false} lado="izquierda" alPulsar={alternarGenerador} rotulo="Mostrar el generador" sx={{ display: { xs: 'none', lg: 'inline-flex' }, flexShrink: 0, mt: 2.5 }} />
+                  : <BotonRecoger lado="izquierda" alPulsar={alternarGenerador} rotulo="Ocultar el generador" sx={{ display: { xs: 'none', lg: 'inline-flex' }, flexShrink: 0, mt: 2.5 }} />}
+                <FranjaTitulo sx={{ flex: 1 }} rotulo={vinc ? 'Consolidado de un documento' : abiertoG ? 'Consolidado guardado' : 'Consolidado'}
+                  titulo={(
+                    <TextField variant="standard" multiline value={titulo} sx={{ width: 2000, maxWidth: '100%' }} placeholder={fuenteActual?.nombre ?? 'Consolidado sin nombre'}
+                      onChange={(e) => { const v = e.target.value.replace(/\s*\n\s*/g, ' '); setTitulo(v); setTituloAMano(Boolean(v.trim())) }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
+                      inputProps={{ 'aria-label': 'Nombre del consolidado' }}
+                      InputProps={{ disableUnderline: true, sx: { p: 0, fontSize: { xs: 20, sm: 24, xl: 28 }, fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.025em' } }} />
+                  )}
+                  contexto={vinc
+                    ? <>Tabla de un documento{vinc.documento_numero ? ` (${vinc.documento_numero})` : ''} · versión {vinc.version}: lo que guarde aquí llega a su tabla.</>
+                    : fuenteActual ? breve(fuenteActual.descripcion) : 'Elija una fuente para empezar.'}>
+                  {fuenteActual && (
+                    <Box sx={{ display: 'flex', gap: 0.5, flexShrink: 0, alignItems: 'center' }}>
+                      {/* Con un guardado propio abierto, «Guardar» lo actualiza y el icono guarda otro; si no, «Guardar» pide el nombre. */}
+                      {puedeEscribir && vinc ? (
+                        <Button size="small" variant={sinGuardarVinc ? 'contained' : 'outlined'} startIcon={<SaveOutlinedIcon />} onClick={() => void guardarVinculado()}
+                          disabled={!sinGuardarVinc || vinc.congelado || guardandoVinc}>{vinc.congelado ? 'Firmado' : guardandoVinc ? 'Guardando…' : sinGuardarVinc ? 'Guardar' : 'Guardado'}</Button>
+                      ) : puedeEscribir && (actualizable ? (
+                        <>
+                          <Button size="small" variant={sinGuardar ? 'contained' : 'outlined'} startIcon={<SaveOutlinedIcon />} onClick={() => void actualizarAbierto()} disabled={!sinGuardar}>
+                            {sinGuardar ? 'Guardar' : 'Guardado'}
+                          </Button>
+                          <Tooltip title="Guardar como un consolidado nuevo">
+                            <IconButton size="small" aria-label="Guardar como un consolidado nuevo" onClick={() => setGuardar({ nombre: `${titulo || abiertoG?.nombre || fuenteActual.nombre} (copia)`, descripcion: abiertoG?.descripcion ?? '', compartido: abiertoG?.compartido ?? true })}>
+                              <SaveAsOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </>
+                      ) : (
+                        <Button size="small" variant="outlined" startIcon={<SaveOutlinedIcon />} onClick={() => setGuardar({ nombre: titulo || fuenteActual.nombre, descripcion: '', compartido: true })}>Guardar</Button>
+                      ))}
+                      <Tooltip title="Copiar el enlace de este consolidado tal como está armado">
+                        <IconButton size="small" aria-label="Copiar el enlace" onClick={() => void copiarTexto(`${location.origin}/consolidados?vista=generador&c=${configuracionAUrl(config)}`).then(() => avisar('Enlace copiado.'))}><LinkIcon fontSize="small" /></IconButton>
+                      </Tooltip>
+                    </Box>
+                  )}
+                </FranjaTitulo>
               </Box>
               {fuenteActual
                 ? <Resultado ej={ej} cargando={cargando} alAvisar={avisar} titulo={titulo || undefined} descripcion={descripcion || undefined} alFiltrarPorGrupo={filtrarPorGrupo}
                     config={config} alCambiarConfig={cambiarConfig} alRepetir={() => { if (config?.fuente) void ejecutar(config) }} />
                 : (
-                  <Box sx={{ border: '1px dashed', borderColor: 'divider', borderRadius: 2.5, py: 6, px: 2, textAlign: 'center', color: 'text.secondary' }}>
-                    <TableChartOutlinedIcon sx={{ fontSize: 40, color: 'text.disabled', mb: 1 }} />
-                    <Typography sx={{ fontWeight: 600, color: 'text.primary' }}>Elija una fuente para empezar</Typography>
-                    <Typography variant="body2" sx={{ mt: 0.5 }}>La tabla aparece aquí y se actualiza sola con cada cambio.</Typography>
+                  <Box sx={{ ...FICHA }}>
+                    <VacioFicha icono={<TableChartOutlinedIcon />} titulo="Elija una fuente para empezar" texto="La tabla aparece aquí y se actualiza sola con cada cambio." />
                   </Box>
                 )}
             </Box>

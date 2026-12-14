@@ -11,6 +11,7 @@ Un script de carga entra con un TOKEN DE CARGA en vez de usuario y clave (2026-1
 seguridad.py::usuario_o_carga): vale solo aquí, con los permisos de quien lo generó.
 """
 
+import time
 import hashlib
 import re
 from contextlib import contextmanager
@@ -632,6 +633,7 @@ async def crear_persona(
     with _como_http():
         p = await svc.crear_persona(sesion, datos, usuario)
     await sesion.commit()
+    await sesion.refresh(p)
     return svc.resumen_persona(p)
 
 
@@ -647,7 +649,24 @@ async def editar_persona(
     with _como_http():
         p = await svc.editar_persona(sesion, persona_id, datos, usuario)
     await sesion.commit()
+    await sesion.refresh(p)   # la fecha de actualización la pone la base
     return svc.resumen_persona(p)
+
+
+@router.post("/personas/{persona_id}/relevo")
+async def relevar_persona(
+    persona_id: int,
+    datos: svc.RelevoEntrada,
+    usuario: Usuario = Depends(usuario_o_carga),
+    sesion: AsyncSession = Depends(obtener_sesion),
+) -> dict:
+    """Relevo de personal: entra otra persona al puesto (sus datos; los del puesto se heredan) y la ficha anterior
+    queda inactiva con su historia. Devuelve la ficha nueva y el número de la anterior."""
+    with _como_http():
+        nueva, anterior = await svc.relevar(sesion, persona_id, datos, usuario)
+    await sesion.commit()
+    await sesion.refresh(nueva)
+    return {"persona": svc.resumen_persona(nueva), "anterior_id": anterior.id}
 
 
 @router.delete("/personas/{persona_id}")
@@ -659,7 +678,9 @@ async def desactivar_persona(
     p = await sesion.get(Persona, persona_id)
     if p is None:
         raise HTTPException(404, "La persona no existe.")
+    antes = svc.resumen_persona(p)
     p.activo = False
+    await svc.anotar_cambios(sesion, usuario, p, antes)
     await sesion.commit()
     return {"ok": True}
 
@@ -688,6 +709,79 @@ async def _documentos_de_ficha(usuario: Usuario, persona: dict | None = None, in
                                      institucion_id=(institucion or {}).get("id"))
     return {"enviados": enviados, "recibidos": {"total": len(recibidos), "documentos": recibidos[:LIMITE_DOCUMENTOS_FICHA]},
             "modulos": {"documentos": documentos is not None, "recibidos": mesa is not None}}
+
+
+@router.get("/personas/{persona_id}/cambios")
+async def cambios_de_persona(
+    persona_id: int,
+    usuario: Usuario = Depends(usuario_o_carga),
+    sesion: AsyncSession = Depends(obtener_sesion),
+) -> dict:
+    """El historial de cambios de la ficha, del más nuevo al más viejo: {creado_en, actualizado_en, cambios: [{en, por,
+    campos: [{campo, etiqueta, antes, despues}]}]}. La institución va por su nombre."""
+    from app.modelos import PersonaCambio
+
+    _sin_invitado(usuario)
+    p = await _persona(sesion, persona_id)
+    filas = (await sesion.execute(select(PersonaCambio).where(PersonaCambio.persona_id == p.id)
+                                  .order_by(PersonaCambio.en.desc(), PersonaCambio.id.desc()).limit(200))).scalars().all()
+    ids = {v for f in filas for v in (f.cambios or {}).get("institucion_id", []) if isinstance(v, int)}
+    nombres = dict((await sesion.execute(select(Institucion.id, Institucion.nombre).where(Institucion.id.in_(ids)))).all()) if ids else {}
+
+    def valor(campo: str, v):
+        if campo == "institucion_id":
+            return nombres.get(v, "") if v else ""
+        if campo == "activo":
+            return "Sí" if v else "No"
+        if isinstance(v, list):
+            return ", ".join(str(x) for x in v)
+        return "" if v is None else str(v)
+
+    return {
+        "creado_en": p.creado_en.isoformat() if p.creado_en else None,
+        "actualizado_en": p.actualizado_en.isoformat() if p.actualizado_en else None,
+        "cambios": [{"en": f.en.isoformat() if f.en else None, "por": f.por_nombre or "",
+                     "campos": [{"campo": c, "etiqueta": svc.CAMPOS_HISTORIAL.get(c, c), "antes": valor(c, a), "despues": valor(c, d)}
+                                for c, (a, d) in (f.cambios or {}).items()]} for f in filas],
+    }
+
+
+_TRATO_RECIENTE: dict[int, tuple[float, dict]] = {}
+
+
+@router.get("/trato")
+async def trato_de_contactos(
+    usuario: Usuario = Depends(usuario_o_carga),
+    sesion: AsyncSession = Depends(obtener_sesion),
+) -> dict:
+    """Con qué contactos hay documentos (2026-12-13, el indicador de la lista): {"enviados": {persona_id: n},
+    "recibidos": {persona_id: n}, "detalle": {persona_id: {n, por_enviar, enviados, respondidos, medios}}}, solo los que
+    tienen alguno. Sin el módulo que los guarda, vacío."""
+    from tiqsi.modulo import opcional
+
+    _sin_invitado(usuario)
+    # Lo mismo para la misma cuenta durante medio minuto: la lista lo pide cada vez que se abre.
+    ahora = time.monotonic()
+    guardado = _TRATO_RECIENTE.get(usuario.id)
+    if guardado and ahora - guardado[0] < 30:
+        return guardado[1]
+    documentos, mesa = opcional("documentos.v1"), opcional("recibidos.v1")
+    enviados: dict = {}
+    detalle: dict = {}
+    if documentos is not None and hasattr(documentos, "trato_por_persona"):
+        personas = [{"id": i, "nombre": n} for i, n in (await sesion.execute(select(Persona.id, Persona.nombre))).all()]
+        # De cada contacto: cuántos documentos, cuántos faltan enviar, cuántos tienen respuesta y por qué medios salieron.
+        detalle = await documentos.trato_por_persona(personas, usuario_id=usuario.id)
+        enviados = {i: r["n"] for i, r in detalle.items()}
+    recibidos: dict[int, int] = {}
+    if mesa is not None:
+        for f in await mesa.todas():
+            pid = f.get("remitente_persona_id")
+            if pid:
+                recibidos[pid] = recibidos.get(pid, 0) + 1
+    respuesta = {"enviados": enviados, "recibidos": recibidos, "detalle": detalle}
+    _TRATO_RECIENTE[usuario.id] = (ahora, respuesta)
+    return respuesta
 
 
 @router.get("/personas/{persona_id}/documentos")

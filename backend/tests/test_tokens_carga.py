@@ -163,7 +163,7 @@ def test_la_sesion_comun_rechaza_un_token_de_carga():
     token, _, _ = _ficha()
     cred = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
     with pytest.raises(HTTPException) as e:
-        asyncio.run(seg.usuario_autenticado(cred, None))
+        asyncio.run(seg.usuario_autenticado(_peticion(), cred, None))
     assert e.value.status_code == 401
     with pytest.raises(jwt.InvalidAudienceError):
         jwt.decode(token, config.jwt_secret, algorithms=["HS256"])   # como lo decodifica api/uso.py

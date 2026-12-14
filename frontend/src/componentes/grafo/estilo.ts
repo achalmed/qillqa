@@ -16,8 +16,8 @@
  * no se dibuja. Los puntos arrastrados quedan FIJOS donde se sueltan (marca
  * pequeña) hasta que se sueltan con doble clic o «Reordenar».
  */
-import type { CorrespondenciaNodo, RespuestaDoc } from '../../correspondencia'
-import { PALETA_CLARA, PALETA_OSCURA } from '../../paleta'
+import type { CorrespondenciaNodo, RecibidosNodo, RespuestaDoc } from '../../correspondencia.ts'
+import { PALETA_CLARA, PALETA_OSCURA } from '../../paleta.ts'
 
 export type TipoNodo =
   | 'documento'
@@ -69,6 +69,10 @@ export interface Nodo {
    * instituciones y personas, lo que se les envió y respondieron; en un oficio enviado, su respuesta. */
   correspondencia?: CorrespondenciaNodo
   respuesta?: RespuestaDoc
+  /** En una institución o persona: lo que ELLA nos mandó (2026-12-08, la otra mitad de la correspondencia). */
+  recibidos?: RecibidosNodo
+  /** En un documento recibido: qué pide (punku, `atencion`); vacío o «conocimiento» no pide respuesta. */
+  atencion?: string
   x?: number
   y?: number
   vx?: number

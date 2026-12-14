@@ -2,7 +2,7 @@
 """sync_usb/main.py — sincroniza en ambas direcciones una carpeta local con su copia en un USB compartido (papelera y conflictos)."""
 # =====================================================================
 #  sincronizar_usb.py  --  Sincronización BIDIRECCIONAL laptop <-> USB
-#  del SGDP (el despacho cliente, configurado por .env).
+#  de Qillqa (el despacho cliente, configurado por .env).
 # ---------------------------------------------------------------------
 #  ¿Para qué?  El navegador (botón «Sincronizar» de la plataforma) solo
 #  puede COPIAR del servidor a una carpeta de la laptop, en UNA dirección,
@@ -11,7 +11,7 @@
 #  falta una herramienta NATIVA. Esta lo es (pedido de Edison 2026-09-01).
 #
 #  Cada secretaria corre este script en su laptop con el USB conectado; el
-#  script sincroniza en AMBAS direcciones la carpeta local del SGDP y la
+#  script sincroniza en AMBAS direcciones la carpeta local de Qillqa y la
 #  carpeta del USB:
 #
 #      Laptop Secretaria 1  <->  USB compartido  <->  Laptop Secretaria 2
@@ -56,8 +56,12 @@ from pathlib import Path
 CARPETA_CLAVE = "scripts_for" + "_linux"
 ARCHIVO_CLAVE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) \
     / CARPETA_CLAVE / "sgdp_usb_clave"   # la clave esperada vive fuera del repo
-NOMBRE_CARPETA = "SGDP"                # nombre por convención de la carpeta
-PAPELERA = ".sgdp-papelera"            # respaldos de lo sobrescrito
+# Lo que sigue lleva el nombre ANTERIOR de la plataforma y se queda (2026-12-08): nombra carpetas, archivos y
+# variables que YA existen en los USB que van y vienen y en las laptops que sincronizan. Renombrarlos partiría la
+# sincronización en dos —una laptop con la carpeta nueva, otra con la vieja y el USB con las dos—, así que es un
+# cambio que se decide con esas máquinas delante, no un renombre del repositorio.
+NOMBRE_CARPETA = "SGDP"                # la carpeta ya creada en cada USB y en ~/Documentos/
+PAPELERA = ".sgdp-papelera"            # respaldos de lo sobrescrito, ya escritos de los dos lados
 TOLERANCIA_MTIME = 3.0                 # segundos: FAT redondea a 2 s
 # Nombres/carpetas que NUNCA se sincronizan (internos del propio sync y de
 # la sincronización web, y cualquier oculto que empiece por «.»).
@@ -190,7 +194,7 @@ def _copiar(origen: Path, destino: Path, dry: bool) -> None:
 
 
 def _a_papelera(archivo: Path, dry: bool, raiz: Path | None = None) -> None:
-    """Mueve `archivo` a la papelera del SGDP de su lado (recuperable)."""
+    """Mueve `archivo` a la papelera de su lado (recuperable)."""
     if dry or not archivo.exists():
         return
     # Ubicar la papelera en la raíz del árbol al que pertenece el archivo.
@@ -254,7 +258,7 @@ def retirar_versiones_anteriores(raiz: Path, dry: bool) -> list[str]:
       · solo PDF;
       · solo si en la MISMA carpeta hay otro archivo con el MISMO contenido
         (sha256 idéntico) cuyo nombre sí sigue la convención vigente;
-      · el sobrante se MUEVE a la papelera del SGDP (recuperable), nunca se
+      · el sobrante se MUEVE a la papelera (recuperable), nunca se
         borra.
     Un archivo sin gemelo exacto no se toca jamás, aunque su nombre sea viejo:
     podría ser el único ejemplar de algo.
@@ -376,7 +380,7 @@ def autorizar(clave_cli: str | None) -> bool:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description="Sincronización bidireccional laptop <-> USB del SGDP.",
+        description="Sincronización bidireccional laptop <-> USB de Qillqa.",
     )
     ap.add_argument("--local", type=Path, help="Carpeta SGDP en la laptop.")
     ap.add_argument("--usb", type=Path, help="Carpeta/unidad del USB compartido.")
@@ -385,7 +389,7 @@ def main() -> int:
     ap.add_argument("--clave", help="Clave de autorización (si no, se pregunta).")
     args = ap.parse_args()
 
-    print(fuerte("== Sincronización USB del SGDP =="))
+    print(fuerte("== Sincronización USB de Qillqa =="))
 
     # 1) Autorización.
     if not autorizar(args.clave):

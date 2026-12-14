@@ -145,7 +145,7 @@ def test_un_token_de_studio_es_sesion_invalida_en_el_resto_de_la_api():
     token, fila, usuario = _emitido()
     cred = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
     with pytest.raises(HTTPException) as e:
-        asyncio.run(seg.usuario_autenticado(cred, _Sesion(fila, usuario)))
+        asyncio.run(seg.usuario_autenticado(_peticion(), cred, _Sesion(fila, usuario)))
     assert e.value.status_code == 401
 
 

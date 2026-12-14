@@ -57,8 +57,9 @@ import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import TimelineOutlinedIcon from '@mui/icons-material/TimelineOutlined'
 import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined'
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined'
-import { FiltrosFacetados, filtrarFacetas, resumenFacetas, sinFaceta, type Seleccion } from '@qillqa/tiqsi'
+import { BotonRecoger, FiltrosFacetados, PestanaPanel, filtrarFacetas, resumenFacetas, sinFaceta, usePanelRecogido, type Seleccion } from '@qillqa/tiqsi'
 import Marco from '../componentes/Marco'
+import { FICHA_MENOR, FranjaTitulo, VacioFicha } from '@qillqa/tiqsi'
 import { confirmar } from '../componentes/Dialogos'
 import EditorPrompt from '../componentes/prompts/EditorPrompt'
 import { api } from '../api'
@@ -191,6 +192,8 @@ function Fila({ e, abierta, alAbrir, alAvisar, primera, favorito, alFavorito, al
 export default function Prompts() {
   const tema = useTheme()
   const ancha = useMediaQuery(tema.breakpoints.up('md'))
+  // Se recoge (2026-12-11, Edison: «ocultar y mostrar secciones» en todos los módulos).
+  const [filtrosOcultos, alternarFiltros] = usePanelRecogido('prompts_filtros')
   const [consulta, setConsulta] = useSearchParams()
   const [cat, setCat] = useState<Catalogo | null>(null)
   const [favoritos, setFavoritos] = useState<Set<string>>(new Set())
@@ -275,12 +278,17 @@ export default function Prompts() {
       <Box sx={{ px: { xs: 1.5, md: 3 }, py: { xs: 1.5, md: 2.5 }, display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 1240, mx: 'auto', width: '100%' }}>
         {/* Arriba: una línea de qué es y el buscador; en el celular, junto a él, «Filtros». */}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          <Typography variant="body2" color="text.secondary" title="Qillqa no llama a ninguna inteligencia artificial: el prompt se copia (desde la ficha, con su contexto) y el resultado se pega donde corresponde.">
-            Copie el prompt, úselo con la IA que prefiera y pegue el resultado donde corresponde.
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          <FranjaTitulo titulo="Generador de prompts"
+            contexto={<>
+              <Box component="span" title="Qillqa no llama a ninguna inteligencia artificial: el prompt se copia (desde la ficha, con su contexto) y el resultado se pega donde corresponde.">
+                Copie el prompt, úselo con la IA que prefiera y pegue el resultado donde corresponde.
+              </Box>
+              {cat && <Box component="span" sx={{ whiteSpace: 'nowrap' }}>{' · '}<Box component="b" sx={{ color: 'text.primary', fontWeight: 600 }}>{nVisibles === todas.length ? todas.length : `${nVisibles} de ${todas.length}`}</Box> {todas.length === 1 ? 'prompt' : 'prompts'}</Box>}
+            </>}>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', width: { xs: '100%', md: 480 }, maxWidth: '100%' }}>
+            {ancha && filtrosOcultos && <PestanaPanel flotante={false} lado="izquierda" alPulsar={alternarFiltros} rotulo="Mostrar los filtros" sx={{ flexShrink: 0 }} />}
             <TextField value={q} onChange={(e) => setQ(e.target.value)} placeholder={ancha ? 'Buscar por nombre, finalidad o tipo de documento' : 'Buscar un prompt'} inputProps={{ 'aria-label': 'Buscar un prompt' }}
-              sx={{ flex: '1 1 auto', minWidth: 0, '& .MuiOutlinedInput-root': { borderRadius: 6, bgcolor: PALETA.superficie, height: 44 } }}
+              sx={{ flex: '1 1 auto', minWidth: 0, '& .MuiOutlinedInput-root': { borderRadius: '22px', bgcolor: PALETA.fondo, height: 44 } }}
               InputProps={{
                 startAdornment: <InputAdornment position="start"><SearchIcon sx={{ color: 'text.secondary' }} /></InputAdornment>,
                 endAdornment: q ? <InputAdornment position="end"><IconButton size="small" aria-label="Borrar la búsqueda" onClick={() => setQ('')}><CloseIcon fontSize="small" /></IconButton></InputAdornment> : undefined,
@@ -305,6 +313,7 @@ export default function Prompts() {
               </Button>
             )}
           </Box>
+          </FranjaTitulo>
           {/* En el celular, lo puesto en una línea tenue con su «x» (en la PC lo dice el panel). */}
           {!ancha && cat && (
             <Typography variant="caption" component="div" sx={{ color: PALETA.textoTenue, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.75 }}>
@@ -318,7 +327,7 @@ export default function Prompts() {
             </Typography>
           )}
           <Popover open={Boolean(anclaFiltros) && !ancha} anchorEl={anclaFiltros} onClose={() => setAnclaFiltros(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-            slotProps={{ paper: { sx: { p: 1.5, width: 400, maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(78dvh, 720px)', overflow: 'auto', borderRadius: 3 } } }}>
+            slotProps={{ paper: { sx: { p: 1.5, width: 400, maxWidth: 'calc(100vw - 24px)', maxHeight: 'min(78dvh, 720px)', overflow: 'auto', borderRadius: '16px' } } }}>
             <Typography sx={{ fontWeight: 600, mb: 1 }}>Filtros de los prompts</Typography>
             {panel}
           </Popover>
@@ -327,10 +336,14 @@ export default function Prompts() {
         {!cat && !error && <LinearProgress />}
 
         {cat && (
-          <Box sx={{ display: 'grid', gap: { xs: 1.5, md: 3 }, gridTemplateColumns: { xs: '1fr', md: '300px minmax(0, 1fr)' } }}>
-            {ancha && (
+          <Box sx={{ display: 'grid', gap: { xs: 1.5, md: 3 }, gridTemplateColumns: { xs: '1fr', md: filtrosOcultos ? 'minmax(0, 1fr)' : '300px minmax(0, 1fr)' } }}>
+            {ancha && !filtrosOcultos && (
               <Box component="aside" aria-label="Filtros de los prompts" sx={{ position: 'sticky', top: 'calc(var(--marco-alto, 0px) + 12px)', alignSelf: 'start',
-                maxHeight: 'calc(100dvh - var(--marco-alto, 0px) - 24px)', overflowY: 'auto', bgcolor: PALETA.superficie, borderRadius: 3, border: '1px solid', borderColor: 'divider', p: 1.5 }}>
+                maxHeight: 'calc(100dvh - var(--marco-alto, 0px) - 24px)', overflowY: 'auto', ...FICHA_MENOR, p: 1.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
+                  <Typography sx={{ fontWeight: 600, fontSize: 14, flex: 1 }}>Filtros</Typography>
+                  <BotonRecoger lado="izquierda" alPulsar={alternarFiltros} rotulo="Ocultar los filtros" />
+                </Box>
                 {panel}
               </Box>
             )}
@@ -342,10 +355,7 @@ export default function Prompts() {
                 </Box>
               )}
               {visibles.length === 0 && (
-                <Box sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>
-                  <SearchIcon sx={{ fontSize: 40, color: PALETA.apagado }} />
-                  <Typography variant="body2">Ningún prompt coincide. Pruebe con otra palabra o quite un filtro.</Typography>
-                </Box>
+                <VacioFicha icono={<SearchIcon />} titulo="Ningún prompt coincide." texto="Pruebe con otra palabra o quite un filtro." />
               )}
               {visibles.map((c) => {
                 const Ic = iconoDe(c.clave)
@@ -358,7 +368,7 @@ export default function Prompts() {
                         <Typography variant="caption" sx={{ color: PALETA.textoTenue }}>{c.entradas.length}</Typography>
                       </Box>
                     )}
-                    <Box sx={{ bgcolor: PALETA.superficie, borderRadius: 3, border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
+                    <Box sx={{ ...FICHA_MENOR, overflow: 'hidden' }}>
                       {c.entradas.map((e, k) => (
                         <Fila key={e.clave} e={e} primera={k === 0} abierta={abierta === e.clave} alAbrir={() => setAbierta(abierta === e.clave ? '' : e.clave)}
                           alAvisar={(texto, err) => setAviso({ texto, error: err })} favorito={favoritos.has(e.clave)} alFavorito={() => alternarFavorito(e)}

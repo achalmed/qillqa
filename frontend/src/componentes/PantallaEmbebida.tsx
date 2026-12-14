@@ -15,6 +15,10 @@
  * Sus opciones (atrás, abrir en grande) flotan en una esquina de la herramienta; con `acciones` se mudan a donde diga
  * quien la monta: la ventana del Taller las sube a su barra de arriba, junto a cerrar (2026-11-30, Edison: «ese tipo
  * de opciones debe ir arriba»).
+ *
+ * «Abrir al lado» (2026-12-13) lleva la herramienta al otro panel de la vista dividida (entrePaneles.ts): el
+ * Observatorio o el buscador quedan a la vista mientras en el Taller se abre otra herramienta. Solo donde cabe una
+ * división; quien la monta oye el mismo pedido (`qillqa:abrir-al-lado`) para recordar dónde estaba.
  */
 import { Suspense } from 'react'
 import { createPortal } from 'react-dom'
@@ -29,7 +33,9 @@ import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined'
 import OpenInFullOutlinedIcon from '@mui/icons-material/OpenInFullOutlined'
+import VerticalSplitOutlinedIcon from '@mui/icons-material/VerticalSplitOutlined'
 import { PANTALLAS_WEB } from '../App'
+import { ANCHO_MINIMO, enPanel } from '../division'
 import { Embebido } from '../embebido'
 import { moduloActivo } from '../modulos'
 import type { IdModulo } from '../navegacion'
@@ -67,12 +73,26 @@ function Dentro({ inicio, alAbrirEnGrande, acciones }: { inicio: string; alAbrir
   const navegar = useNavigate()
   const aqui = lugar.pathname + lugar.search
   const movido = aqui !== inicio
+  const cabeAlLado = enPanel() || window.innerWidth >= ANCHO_MINIMO
+  // Al lado va la pantalla de siempre, no su versión «dentro del Taller» (`taller=1` le quita lo que el camino ya dice).
+  const paraAlLado = () => {
+    const [camino, consulta = ''] = aqui.split('?')
+    const q = new URLSearchParams(consulta)
+    q.delete('taller')
+    return q.size ? `${camino}?${q}` : camino
+  }
   // Sin barra de dirección: es una herramienta, no un navegador. «Atrás» aparece solo si se entró a algo dentro.
   const opciones = (
     <>
       {movido && (
         <Tooltip title="Volver a donde abrió la herramienta">
           <IconButton size="small" aria-label="Atrás" onClick={() => navegar(-1)}><ArrowBackOutlinedIcon sx={{ fontSize: 16 }} /></IconButton>
+        </Tooltip>)}
+      {cabeAlLado && (
+        <Tooltip title="Abrir al lado, en la vista dividida">
+          <IconButton size="small" aria-label="Abrir al lado"
+            onClick={() => window.dispatchEvent(new CustomEvent('qillqa:abrir-al-lado', { detail: { ruta: paraAlLado() } }))}>
+            <VerticalSplitOutlinedIcon sx={{ fontSize: 16 }} /></IconButton>
         </Tooltip>)}
       <Tooltip title="Abrir en toda la pantalla">
         <IconButton size="small" aria-label="Abrir en grande" onClick={() => alAbrirEnGrande(aqui)}><OpenInFullOutlinedIcon sx={{ fontSize: 15 }} /></IconButton>

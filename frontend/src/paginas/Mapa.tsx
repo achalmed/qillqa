@@ -54,8 +54,10 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import { api } from '../api'
 import Marco from '../componentes/Marco'
+import { Cuenta, FranjaTitulo } from '@qillqa/tiqsi'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
@@ -88,11 +90,14 @@ import {
 } from '../componentes/grafo/estilo'
 import { MenuNodo, TarjetaNodo, focoDe, urlArchivo, useArchivos, useClicNodo, verDe, type MenuAbierto } from '../componentes/grafo/Interaccion'
 import { ETIQUETA_ESTADO_PROYECTO } from '@qillqa/qillqasqa/publico'
-import { RUTA_ESTADISTICAS, textoCorrespondencia, textoRespuesta } from '../correspondencia'
+import { RUTA_ESTADISTICAS, textoCorrespondencia, textoRecibidos, textoRespuesta, textoRespuestaRecibido } from '../correspondencia'
+import { agruparConexiones, relacionImplicita, textoVinculos, type Conexion } from '../componentes/grafo/conexiones'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 
 // Tipos, colores y dibujo: los comunes con la ventanita del mapa local.
 const TEMA_GUARDADO = 'qillqa_mapa_tema'
+// Cuántos vecinos se ven de un grupo antes de «Ver los N» (la ficha del Gobierno Regional tenía 72 seguidos).
+const TOPE_GRUPO = 5
 
 // --- página ----------------------------------------------------------------
 
@@ -394,6 +399,13 @@ export default function Mapa() {
       .sort((p, q) => Number(q.arista.fiable) - Number(p.arista.fiable) || p.otro.tipo.localeCompare(q.otro.tipo))
   }, [seleccion, vecinos, porId])
 
+  // Agrupadas (2026-12-08, Edison: «agrupar esas conexiones de manera sistemática… contabilidad exacta de ambas
+  // partes»): un vínculo por nodo, en grupos con su cuenta (componentes/grafo/conexiones.ts).
+  const grupos = useMemo(() => (seleccion ? agruparConexiones(seleccion, conexiones) : []), [seleccion, conexiones])
+  const vinculos = useMemo(() => grupos.reduce((n, g) => n + g.items.length, 0), [grupos])
+  const [abiertos, setAbiertos] = useState<string[]>([])
+  useEffect(() => setAbiertos([]), [seleccion?.id])
+
   const cuenta = useMemo(() => {
     const c: Record<string, number> = {}
     datos?.nodos.forEach((n) => {
@@ -402,12 +414,52 @@ export default function Mapa() {
     return c
   }, [datos])
 
+  // En qué anda cada vecino: un oficio, si lo respondieron; un recibido, si ya se respondió; y, si aún no se
+  // envía, su estado. Una línea tenue, sin pastillas (docs/decisiones.md §Nada de nubes de pastillas).
+  const situacionDe = (n: Nodo) =>
+    n.tipo === 'entrada'
+      ? textoRespuestaRecibido(n.respuesta)
+      : n.respuesta
+        ? textoRespuesta(n.respuesta)
+        : n.tipo === 'documento' && n.estado
+          ? n.estado.replace(/_/g, ' ').toLowerCase()
+          : ''
+  const filaConexion = (c: Conexion, grupo = '') => (
+    <ButtonBase
+      key={c.nodo.id}
+      onClick={() => irA(c.nodo)}
+      onMouseEnter={() => setEncima(c.nodo)}
+      onMouseLeave={() => setEncima(null)}
+      sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1, py: 0.75, px: 0.75, borderRadius: 1.5, textAlign: 'left', '&:hover': { bgcolor: L.borde } }}
+    >
+      {c.sentido === 'sale' ? (
+        <ArrowForwardIcon sx={{ fontSize: 14, color: L.tenue, mt: 0.4 }} />
+      ) : c.sentido === 'entra' ? (
+        <ArrowBackIcon sx={{ fontSize: 14, color: L.tenue, mt: 0.4 }} />
+      ) : (
+        <SwapHorizIcon sx={{ fontSize: 14, color: L.tenue, mt: 0.4 }} />
+      )}
+      <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colores[c.nodo.tipo], mt: 0.7, flexShrink: 0 }} />
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>{c.nodo.etiqueta}</Typography>
+        <Typography sx={{ fontSize: 12, color: L.tenue }} noWrap>
+          {/* El destinatario y la copia SIEMPRE salen del texto: decir «inferida» en cada fila de esos grupos no
+              distingue nada y le quita sitio al asunto (la línea punteada del mapa ya lo dice). */}
+          {(relacionImplicita(grupo)
+            ? [situacionDe(c.nodo), c.nodo.titulo]
+            : [situacionDe(c.nodo), textoVinculos(c), c.nodo.titulo]
+          ).filter(Boolean).join(' · ')}
+        </Typography>
+      </Box>
+    </ButtonBase>
+  )
+
   const panel = {
     bgcolor: L.panel,
     color: L.texto,
     border: '1px solid',
     borderColor: L.borde,
-    borderRadius: 3,
+    borderRadius: '16px',
     backdropFilter: 'blur(14px) saturate(140%)',
     WebkitBackdropFilter: 'blur(14px) saturate(140%)',
     boxShadow: L.sombra,
@@ -491,9 +543,16 @@ export default function Mapa() {
           />
         )}
 
-        {/* Arriba: buscador y cifras. */}
+        {/* Arriba: la franja del módulo (su nombre, lo que hay a la vista, el buscador y las capas) y, debajo, las capas.
+            Va con la paleta del lienzo, que tiene su propio modo claro y oscuro. */}
         {datos && (
-          <Box sx={{ position: 'absolute', top: 12, left: 12, right: { xs: 12, md: 'auto' }, width: { md: 380 }, display: 'flex', gap: 1, zIndex: 2 }}>
+          <Box sx={{ position: 'absolute', top: 12, left: 12, right: { xs: 12, md: seleccion ? 384 : 12 }, bottom: { xs: 76, md: 16 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, zIndex: 2, pointerEvents: 'none', '& > *': { pointerEvents: 'auto' } }}>
+          <FranjaTitulo titulo="Mapa de relaciones"
+            contexto={<Box component="span" sx={{ color: L.tenue, '& b': { color: L.texto, fontWeight: 600 } }}>
+              <b><Cuenta n={visible.nodes.length} /></b> nodos · <b><Cuenta n={visible.links.length} /></b> conexiones a la vista
+            </Box>}
+            sx={{ ...panel, borderRadius: { xs: '20px', md: '28px' }, alignSelf: 'stretch', flexShrink: 0, py: { xs: 1.25, md: 1.5 }, '& h2': { fontSize: { xs: 22, sm: 26, md: 30 } } }}>
+          <Box sx={{ display: 'flex', gap: 1, width: { xs: '100%', md: 400 } }}>
             <Autocomplete
               sx={{ flex: 1 }}
               size="small"
@@ -527,26 +586,24 @@ export default function Mapa() {
                   {...p}
                   placeholder="Buscar un documento, persona, institución…"
                   InputProps={{ ...p.InputProps, startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" sx={{ color: L.tenue }} /></InputAdornment> }}
-                  sx={{ '& .MuiOutlinedInput-root': { ...panel, borderRadius: 2.5, color: L.texto }, '& fieldset': { border: 'none' }, '& input::placeholder': { color: L.tenue, opacity: 1 } }}
+                  sx={{ '& .MuiOutlinedInput-root': { ...panel, boxShadow: 'none', borderRadius: '24px', color: L.texto }, '& fieldset': { border: 'none' }, '& input::placeholder': { color: L.tenue, opacity: 1 } }}
                 />
               )}
             />
             <Tooltip title={capasAbiertas ? 'Ocultar capas' : 'Capas: qué se ve'}>
-              <IconButton onClick={() => setCapasAbiertas((v) => !v)} sx={{ ...panel, borderRadius: 2.5, color: L.texto }}>
+              <IconButton onClick={() => setCapasAbiertas((v) => !v)} aria-pressed={capasAbiertas} sx={{ ...panel, boxShadow: 'none', borderRadius: '50%', width: 40, height: 40, color: L.texto }}>
                 <LayersOutlinedIcon fontSize="small" />
               </IconButton>
             </Tooltip>
           </Box>
-        )}
+          </FranjaTitulo>
 
         {/* Capas. */}
-        {datos && capasAbiertas && (
-          <Box sx={{ ...panel, position: 'absolute', top: 64, left: 12, width: { xs: 'calc(100% - 24px)', sm: 290 }, p: 2, zIndex: 2, maxHeight: 'calc(100% - 140px)', overflowY: 'auto' }}>
+        {capasAbiertas && (
+          <Box sx={{ ...panel, width: { xs: '100%', sm: 290 }, p: 2, minHeight: 0, overflowY: 'auto' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
               <HubOutlinedIcon sx={{ fontSize: 18, color: L.acento }} />
-              <Typography sx={{ fontSize: 13, fontWeight: 700, flex: 1 }}>
-                {visible.nodes.length} nodos · {visible.links.length} conexiones
-              </Typography>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, flex: 1 }}>Capas: qué se ve</Typography>
               {celular && (
                 <IconButton size="small" onClick={() => setCapasAbiertas(false)} sx={{ color: L.tenue }}><CloseIcon fontSize="small" /></IconButton>
               )}
@@ -599,10 +656,12 @@ export default function Mapa() {
             </Typography>
           </Box>
         )}
+          </Box>
+        )}
 
         {/* Mapa local activo. */}
         {foco && datos && porId.has(foco) && (
-          <Box sx={{ ...panel, position: 'absolute', bottom: { xs: 76, md: 16 }, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.75, zIndex: 3, borderRadius: 5 }}>
+          <Box sx={{ ...panel, position: 'absolute', bottom: { xs: 76, md: 16 }, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.75, zIndex: 3, borderRadius: '24px' }}>
             <CenterFocusStrongOutlinedIcon sx={{ fontSize: 18, color: L.acento }} />
             <Typography sx={{ fontSize: 13, whiteSpace: 'nowrap', maxWidth: { xs: 120, sm: 280 }, overflow: 'hidden', textOverflow: 'ellipsis' }}>Vecindad de {porId.get(foco)?.etiqueta}</Typography>
             <ToggleButtonGroup size="small" exclusive value={saltos} onChange={(_, v) => v && setSaltos(v)} sx={{ bgcolor: 'transparent', '& .MuiToggleButton-root': { color: L.tenue, borderColor: L.borde, py: 0.1, px: 1, fontSize: 12 }, '& .Mui-selected': { color: `${L.texto} !important`, bgcolor: `${L.acento}2E !important` } }}>
@@ -619,7 +678,7 @@ export default function Mapa() {
 
         {/* Zoom y tema. */}
         {datos && (
-          <Box sx={{ ...panel, position: 'absolute', right: 12, bottom: { xs: seleccion ? 'calc(52vh + 12px)' : 76, md: 16 }, display: 'flex', flexDirection: 'column', p: 0.5, zIndex: 2, borderRadius: 2.5 }}>
+          <Box sx={{ ...panel, position: 'absolute', right: 12, bottom: { xs: seleccion ? 'calc(52vh + 12px)' : 76, md: 16 }, display: 'flex', flexDirection: 'column', p: 0.5, zIndex: 2, borderRadius: '20px' }}>
             {[
               { t: 'Acercar', i: <AddIcon fontSize="small" />, f: () => grafo.current?.zoom((grafo.current?.zoom() ?? 1) * 1.4, 300) },
               { t: 'Alejar', i: <RemoveIcon fontSize="small" />, f: () => grafo.current?.zoom((grafo.current?.zoom() ?? 1) / 1.4, 300) },
@@ -643,8 +702,8 @@ export default function Mapa() {
               ...panel,
               position: 'absolute', zIndex: 3, p: 2, overflowY: 'auto',
               ...(celular
-                ? { left: 8, right: 8, bottom: 8, maxHeight: '52vh', borderRadius: 3.5 }
-                : { top: 12, right: 12, width: 360, maxHeight: 'calc(100% - 24px)' }),
+                ? { left: 8, right: 8, bottom: 8, maxHeight: '52vh', borderRadius: '20px' }
+                : { top: 12, right: 12, width: 360, maxHeight: 'calc(100% - 24px)', borderRadius: '20px' }),
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
@@ -664,12 +723,15 @@ export default function Mapa() {
                 {[seleccion.institucion, seleccion.fecha].filter(Boolean).join(' · ')}
               </Typography>
             )}
-            {/* Correspondencia: lo mismo que Estadísticas (src/correspondencia.ts). */}
-            {(seleccion.correspondencia?.enviados || seleccion.respuesta) && (
-              <Typography sx={{ fontSize: 13, color: L.texto, mt: 0.75 }}>
-                {textoCorrespondencia(seleccion.correspondencia) || textoRespuesta(seleccion.respuesta)}
-              </Typography>
-            )}
+            {/* Correspondencia: lo mismo que Estadísticas (src/correspondencia.ts). Desde el 2026-12-08, las DOS
+                direcciones: lo que se le envió y lo que mandó, cada una en su línea. */}
+            {[
+              textoCorrespondencia(seleccion.correspondencia),
+              textoRecibidos(seleccion.recibidos),
+              seleccion.tipo === 'entrada' ? textoRespuestaRecibido(seleccion.respuesta) : textoRespuesta(seleccion.respuesta),
+            ].filter(Boolean).map((linea) => (
+              <Typography key={linea} sx={{ fontSize: 13, color: L.texto, mt: 0.75 }}>{linea}</Typography>
+            ))}
             <Box sx={{ display: 'flex', gap: 1, mt: 1.5, flexWrap: 'wrap' }}>
               {seleccion.tipo === 'archivo' && seleccion.archivo && (
                 <>
@@ -680,7 +742,7 @@ export default function Mapa() {
                     Descargar
                   </Button>
                   {seleccion.documento && (
-                    <Button size="small" variant="outlined" startIcon={<OpenInNewIcon />} onClick={() => navegar(`/documentos/${seleccion.documento}`)} sx={{ textTransform: 'none', color: L.texto, borderColor: L.borde }}>
+                    <Button size="small" variant="outlined" startIcon={<OpenInNewIcon />} data-ruta={`/documentos/${seleccion.documento}`} onClick={() => navegar(`/documentos/${seleccion.documento}`)} sx={{ textTransform: 'none', color: L.texto, borderColor: L.borde }}>
                       Su documento
                     </Button>
                   )}
@@ -706,7 +768,7 @@ export default function Mapa() {
                   Descargar
                 </Button>
               )}
-              {(seleccion.correspondencia?.enviados || seleccion.respuesta) && (
+              {(seleccion.correspondencia?.enviados || seleccion.recibidos?.recibidos || seleccion.respuesta) && (
                 <Button size="small" variant="outlined" startIcon={<InsightsOutlinedIcon />} onClick={() => navegar(RUTA_ESTADISTICAS)} sx={{ textTransform: 'none', color: L.texto, borderColor: L.borde }}>
                   Estadísticas
                 </Button>
@@ -718,31 +780,33 @@ export default function Mapa() {
               )}
             </Box>
             <Typography sx={{ fontSize: 12, fontWeight: 700, color: L.tenue, mt: 2, mb: 0.5, letterSpacing: 0.4, textTransform: 'uppercase' }}>
-              Conexiones ({conexiones.length})
+              Conexiones ({vinculos})
             </Typography>
-            {conexiones.length === 0 && (
+            {vinculos === 0 && (
               <Typography sx={{ fontSize: 13, color: L.tenue }}>Sin conexiones con las capas que están a la vista.</Typography>
             )}
-            {conexiones.map((c, i) => (
-              <ButtonBase
-                key={`${c.nodo}-${c.arista.tipo}-${i}`}
-                onClick={() => irA(c.otro)}
-                onMouseEnter={() => setEncima(c.otro)}
-                onMouseLeave={() => setEncima(null)}
-                sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 1, py: 0.75, px: 0.75, borderRadius: 1.5, textAlign: 'left', '&:hover': { bgcolor: L.borde } }}
-              >
-                {c.sale ? <ArrowForwardIcon sx={{ fontSize: 14, color: L.tenue, mt: 0.4 }} /> : <ArrowBackIcon sx={{ fontSize: 14, color: L.tenue, mt: 0.4 }} />}
-                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colores[c.otro.tipo], mt: 0.7, flexShrink: 0 }} />
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>{c.otro.etiqueta}</Typography>
-                  <Typography sx={{ fontSize: 12, color: L.tenue }} noWrap>
-                    {c.arista.etiqueta}
-                    {c.arista.fiable ? '' : ' · inferida'}
-                    {c.otro.titulo ? ` · ${c.otro.titulo}` : ''}
+            {/* Por grupos (2026-12-08): cada uno con su cuenta y, si es largo, los primeros; «Ver los N» abre el
+                resto sin salir de la ficha. El grupo entero cabe si son pocos más que el tope. */}
+            {grupos.map((g, i) => {
+              const abierto = abiertos.includes(g.clave)
+              const todos = abierto || g.items.length <= TOPE_GRUPO + 2
+              return (
+                <Box key={g.clave} sx={{ mt: 1.25, pt: i ? 1.25 : 0, borderTop: i ? '1px solid' : 0, borderColor: L.borde }}>
+                  <Typography sx={{ fontSize: 11, fontWeight: 700, color: L.tenue, letterSpacing: 0.4, px: 0.75 }}>
+                    {g.titulo} ({g.items.length}){g.nota ? ` · ${g.nota}` : ''}
                   </Typography>
+                  {(todos ? g.items : g.items.slice(0, TOPE_GRUPO)).map((c) => filaConexion(c, g.clave))}
+                  {!todos && (
+                    <ButtonBase
+                      onClick={() => setAbiertos((x) => [...x, g.clave])}
+                      sx={{ display: 'block', width: '100%', textAlign: 'left', px: 0.75, py: 0.5, borderRadius: 1.5, fontSize: 12, color: L.acento, '&:hover': { bgcolor: L.borde } }}
+                    >
+                      Ver los {g.items.length}
+                    </ButtonBase>
+                  )}
                 </Box>
-              </ButtonBase>
-            ))}
+              )
+            })}
           </Box>
         )}
 

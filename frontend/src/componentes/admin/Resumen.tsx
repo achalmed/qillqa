@@ -73,7 +73,7 @@ function Punto({ estado, tam = 8 }: { estado: Semaforo; tam?: number }) {
 /** Un bloque del centro: título, una acción de texto a la derecha que lleva a su sección, y su contenido. */
 function Panel({ titulo, ir, rotuloIr = 'Abrir', children, sx }: { titulo: string; ir?: () => void; rotuloIr?: string; children: React.ReactNode; sx?: object }) {
   return (
-    <Box component="section" aria-label={titulo} sx={{ border: `1px solid ${PALETA.borde}`, borderRadius: `${RADIO.tarjeta}px`, bgcolor: PALETA.superficie, p: { xs: 1.5, sm: 2 }, minWidth: 0, ...sx }}>
+    <Box component="section" aria-label={titulo} sx={{ border: `1px solid ${PALETA.borde}`, borderRadius: { xs: '16px', sm: '20px' }, bgcolor: PALETA.superficie, p: { xs: 1.5, sm: 2 }, minWidth: 0, ...sx }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, minHeight: OBJETIVO.minimo }}>
         <Typography component="h3" sx={{ fontSize: ESCALA.destacado, fontWeight: PESO.destacado, flex: 1, minWidth: 0 }}>{titulo}</Typography>
         {ir && (
@@ -100,7 +100,7 @@ function Indicador({ estado, nombre, valor, detalle, alTocar }: { estado: Semafo
   )
   const sx = {
     display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', minWidth: 0,
-    p: 1.5, borderRadius: `${RADIO.control}px`, border: `1px solid ${PALETA.borde}`, bgcolor: PALETA.superficie, minHeight: 88,
+    p: 1.5, borderRadius: '16px', border: `1px solid ${PALETA.borde}`, bgcolor: PALETA.superficie, minHeight: 88,
   } as const
   if (!alTocar) return <Box sx={sx}>{cuerpo}</Box>
   return <ButtonBase onClick={alTocar} sx={{ ...sx, '&:hover': { borderColor: PALETA.bordeFuerte, bgcolor: PALETA.velo } }}>{cuerpo}</ButtonBase>

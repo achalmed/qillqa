@@ -144,7 +144,42 @@ def sesion_vigente(carga: dict, usuario: Usuario | None) -> bool:
     return cv is None or hmac.compare_digest(str(cv), huella_clave(usuario))
 
 
-def crear_token(usuario: Usuario) -> str:
+# De dónde nació una sesión, cuando no es la web (2026-12-09, decisiones §Qillqa se abre dentro de Telegram como Mini
+# App): una sesión que nace dentro del WebView de Telegram lleva `via: "telegram"` y NO puede todo lo que puede la web.
+# El motivo no es desconfiar de la persona: es que ese WebView es menos defendible que el navegador (el celular puede
+# estar prestado; la sesión de Telegram puede estar abierta en una computadora compartida). Sigue el criterio de los
+# tokens de studios: una credencial que entra por otra puerta no fabrica otra credencial.
+VIA_TELEGRAM = "telegram"
+
+# Lo que una sesión nacida en Telegram no puede pedir, por prefijo de ruta.
+VEDADO_EN_TELEGRAM = (
+    "/api/admin",                   # Administración: cuentas, claves, el centro del bot, los tokens de carga
+    "/api/auth/clave",              # cambiar la propia contraseña
+    "/api/cuenta/tokens-studios",   # emitir credenciales para los studios
+    "/api/contrasenas",             # la bóveda con las claves de las mesas de partes
+)
+
+
+# Lo que vive bajo un prefijo vedado y aun así es de TODOS (2026-12-09): la lista del equipo para «encargar a…» está
+# en /api/admin por herencia y la pide cualquier usuario; vedada, el selector de responsable salía vacío sin decir por
+# qué. `test_mini_app.py` exige declarar aquí toda ruta de /api/admin que no pida administrador.
+PERMITIDO_EN_TELEGRAM = (("GET", "/api/admin/equipo"),)
+
+
+def vedado_en_telegram(ruta: str, metodo: str) -> bool:
+    """Si una sesión nacida en Telegram no puede pedir eso (pura). Además de los prefijos, ningún DELETE: la Mini App
+    consulta, aprueba, marca hecho y firma lo ya preparado; eliminar se hace desde la web. Se abre cuando una pantalla
+    de la Mini App lo necesite, no antes."""
+    if (metodo.upper(), ruta.rstrip("/")) in PERMITIDO_EN_TELEGRAM:
+        return False
+    if metodo.upper() == "DELETE":
+        return True
+    return ruta.startswith(VEDADO_EN_TELEGRAM)
+
+
+def crear_token(usuario: Usuario, via: str = "", horas: int | None = None) -> str:
+    """El JWT de una sesión. `via` dice por qué puerta entró si no es la web (hoy solo «telegram»), y `horas` cuánto
+    dura; sin ellos, la sesión de siempre, con la misma carga que antes."""
     ahora = datetime.now(timezone.utc)
     carga = {
         "sub": str(usuario.id),
@@ -152,20 +187,24 @@ def crear_token(usuario: Usuario) -> str:
         "rol": usuario.rol,
         "cv": huella_clave(usuario),
         "iat": ahora,
-        "exp": ahora + timedelta(hours=config.horas_sesion),
+        "exp": ahora + timedelta(hours=horas if horas is not None else config.horas_sesion),
     }
+    if via:
+        carga["via"] = via
     return jwt.encode(carga, config.jwt_secret, algorithm="HS256")
 
 
-async def usuario_autenticado(
-    credenciales: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
-    sesion: AsyncSession = Depends(obtener_sesion),
+async def usuario_de_token(
+    credenciales: HTTPAuthorizationCredentials | None,
+    sesion: AsyncSession,
+    ruta: str = "",
+    metodo: str = "GET",
 ) -> Usuario:
-    """Dependencia: exige un JWT válido y devuelve el usuario activo.
+    """El usuario activo de un JWT válido, o 401. Es el núcleo de `usuario_autenticado`, sin la petición: lo llama
+    también quien no tiene una (el WebSocket del chat, «identidad.v1».de_ficha). `ruta` y `metodo` dicen QUÉ se pide,
+    para lo que una sesión nacida en Telegram no puede pedir; sin ruta no hay nada que vedar.
 
-    NO comprueba si la clave es temporal: la usa solo el cambio de contraseña,
-    que tiene que funcionar justamente cuando el resto está bloqueado. Todo lo
-    demás usa `usuario_actual`."""
+    NO comprueba si la clave es temporal: eso es de `usuario_actual`."""
     no_autorizado = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Sesión inválida o vencida. Vuelva a iniciar sesión.",
@@ -185,7 +224,30 @@ async def usuario_autenticado(
     ).scalar_one_or_none()
     if not sesion_vigente(carga, usuario):   # también si se cambió la clave después de emitirla (AD-03)
         raise no_autorizado
+    # La vía por la que nació la sesión limita lo que puede pedir (2026-12-09): se comprueba aquí, que es por donde
+    # pasa toda la API, y no pantalla por pantalla, donde una ruta nueva se olvidaría.
+    if carga.get("via") == VIA_TELEGRAM and vedado_en_telegram(ruta, metodo):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Esto no se puede hacer desde Telegram. Abra Qillqa en el navegador.",
+        )
     return usuario
+
+
+async def usuario_autenticado(
+    peticion: Request,
+    credenciales: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
+    sesion: AsyncSession = Depends(obtener_sesion),
+) -> Usuario:
+    """Dependencia: exige un JWT válido y devuelve el usuario activo.
+
+    NO comprueba si la clave es temporal: la usa solo el cambio de contraseña,
+    que tiene que funcionar justamente cuando el resto está bloqueado. Todo lo
+    demás usa `usuario_actual`.
+
+    Quien la llame A MANO pasa la petición primero (2026-12-09: dos llamadas sin ella daban 500 a toda sesión de la
+    web en los módulos); quien no tenga petición usa `usuario_de_token`."""
+    return await usuario_de_token(credenciales, sesion, peticion.url.path, peticion.method)
 
 
 async def usuario_con_clave_propia(
@@ -337,7 +399,7 @@ async def usuario_o_carga(
     usuario = await _usuario_de_carga(peticion, credenciales, sesion, "directorio")
     if usuario is not None:
         return usuario
-    return await usuario_actual(await usuario_con_clave_propia(await usuario_autenticado(credenciales, sesion)), sesion)
+    return await usuario_actual(await usuario_con_clave_propia(await usuario_autenticado(peticion, credenciales, sesion)), sesion)
 
 
 async def administrador_o_carga(usuario: Usuario = Depends(usuario_o_carga)) -> Usuario:
@@ -430,7 +492,7 @@ async def usuario_o_studio(
     usuario = await _usuario_de_studio(peticion, credenciales, sesion)
     if usuario is not None:
         return usuario   # un token de studio nunca entra al espacio personal
-    usuario = await usuario_actual(await usuario_con_clave_propia(await usuario_autenticado(credenciales, sesion)), sesion)
+    usuario = await usuario_actual(await usuario_con_clave_propia(await usuario_autenticado(peticion, credenciales, sesion)), sesion)
     # DESDE QUIÉN se trabaja (2026-11-28; Gestión documental, `documentos.v1`.contexto_emisor): la web manda el emisor
     # activo en cada petición y se enciende su contexto; «personal» solo para su dueño (antes era la ruta /personal).
     from tiqsi.modulo import opcional

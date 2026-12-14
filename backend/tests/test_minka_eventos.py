@@ -66,7 +66,9 @@ def test_reapuntar_lee_dentro_del_sobre(monkeypatch):
 
     monkeypatch.setattr(app.db, "SesionAsincrona", SesionFalsa)
     asyncio.run(plataforma._al_reapuntar(Evento(f.tipo, f.datos, f.origen, id="tareas:1")))
-    assert len(vistos) == 2 and "notificaciones" in vistos[0] and "evento:1" in vistos[0] and "evento:2" in vistos[0] and vistos[-1] == "commit"
+    assert len(vistos) == 3 and "notificaciones" in vistos[0] and "evento:1" in vistos[0] and "evento:2" in vistos[0] and vistos[-1] == "commit"
+    # Las notas adhesivas pegadas al evento absorbido pasan al que queda, en la misma transacción (2026-12-13).
+    assert "notas_adhesivas" in vistos[1] and "evento:1" in vistos[1] and "evento:2" in vistos[1]
     # Los mensajes del chat los reapunta el chat (Rimay R1), con el mismo sobre.
     from rimay import contrato as rimay_contrato
 

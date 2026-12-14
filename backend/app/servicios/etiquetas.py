@@ -83,6 +83,45 @@ async def _semanas(que: str, ids) -> dict[int, str]:
     return await getattr(semanas, que)(list(ids)) if semanas is not None else {}
 
 
+# El estado de un recibido, en una palabra (los de la Mesa de Partes).
+_SITUACION_RECIBIDO = {
+    "nueva": ("nueva", "Nuevo", "Recibido: aún sin atender"),
+    "en_atencion": ("en_atencion", "En atención", "Se está atendiendo"),
+    "respondida": ("respondida", "Respondido", "Ya se respondió"),
+    "archivada": ("archivado", "Archivado", "Atención cerrada"),
+}
+
+
+def situacion_recibido(estado: str) -> dict | None:
+    """{clave, texto, ayuda} de un recibido por su estado; `None` si no dice nada (eliminado, desconocido). Pura."""
+    s = _SITUACION_RECIBIDO.get(estado or "")
+    return {"clave": s[0], "texto": s[1], "ayuda": s[2]} if s else None
+
+
+async def situaciones_de(destinos: set[str] | list[str]) -> dict[str, dict]:
+    """EN QUÉ VA cada cosa vinculada que tiene trámite (2026-12-13, Edison: «agregar el estado de cada documento:
+    firmado, enviado…»): `doc:12` → {clave, texto, ayuda}, por «documentos.v1».situaciones; `entrada:7`, por el estado
+    de su ficha. Lo que no tiene trámite (una persona, una foto) o ya no existe no aparece. Cada dueño dice lo suyo."""
+    por_tipo: dict[str, dict[int, list[str]]] = {}
+    for d in destinos or ():
+        p = partir(d)
+        if p and p[0] in ("doc", "entrada"):
+            por_tipo.setdefault(p[0], {}).setdefault(p[1], []).append(d)
+    salida: dict[str, dict] = {}
+    documentos = opcional("documentos.v1") if por_tipo.get("doc") else None
+    if documentos is not None:
+        for ident, s in (await documentos.situaciones(list(por_tipo["doc"]))).items():
+            for original in por_tipo["doc"].get(ident, []):
+                salida[original] = s
+    recibidos = opcional("recibidos.v1") if por_tipo.get("entrada") else None
+    if recibidos is not None:
+        for en in (await recibidos.fichas(list(por_tipo["entrada"]))).values():
+            s = situacion_recibido(en.get("estado") or "")
+            for original in por_tipo["entrada"].get(en["id"], []) if s else ():
+                salida[original] = s
+    return salida
+
+
 async def etiquetas_de(sesion: AsyncSession, destinos: set[str] | list[str]) -> dict[str, str]:
     """Nombre legible y VIGENTE de cada clave (`doc:12` → «Oficio N° 0012-… — Asunto»). La salida
     usa la clave tal como llegó (`institucion:4` y `inst:4` se resuelven igual). Lo que ya no

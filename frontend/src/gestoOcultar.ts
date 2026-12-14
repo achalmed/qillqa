@@ -72,7 +72,9 @@ export function gestoOcultar({ alOcultar, ejes = 'xy', mueve = (e) => e, alTocar
     // Lo que se arrastró no es un clic: no abre el botón que quedó debajo.
     onClickCapture: (e: React.MouseEvent<HTMLElement>) => {
       const el = mueve(e.currentTarget)
-      if (el && el.style.transform) { e.stopPropagation(); e.preventDefault() }
+      // «none» es lo que deja la entrada de MUI (Grow) al terminar: no es un arrastre, y tragarse ese clic dejaba
+      // sin efecto a todo botón dentro de un aviso (2026-12-13, al estrenar «Deshacer»).
+      if (el && el.style.transform && el.style.transform !== 'none') { e.stopPropagation(); e.preventDefault() }
     },
     onDragStart: (e: React.DragEvent) => e.preventDefault(),
   }

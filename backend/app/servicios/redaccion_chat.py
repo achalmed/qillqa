@@ -401,6 +401,7 @@ def agenda(d: dict, ahora: datetime, recordatorio: bool = False, reprogramada: b
     # pone su fecha primero; no es «nueva» ni tiene prioridad (ya pasó). `ahora` es cuándo se publicó el aviso.
     pasada = not recordatorio and (inicio.date() if inicio else _fecha(d.get("inicio")) or hoy) < hoy
     pasada = pasada and cambio not in CABECERA_ESTADO
+    confirma = d.get("confirma") if isinstance(d.get("confirma"), dict) and not (recordatorio or reprogramada or cambio) else None
     if cambio in CABECERA_ESTADO:
         icono, rotulo = CABECERA_ESTADO[cambio]
         cosa = {"pleno": "PLENO — SESIÓN", "comision": "COMISIÓN — SESIÓN"}.get(tipo, "AGENDA — ACTIVIDAD")
@@ -418,6 +419,10 @@ def agenda(d: dict, ahora: datetime, recordatorio: bool = False, reprogramada: b
         cabecera = "🏛️ *PLENO — NUEVA SESIÓN*"
     elif tipo == "comision":
         cabecera = "👥 *COMISIÓN — NUEVA SESIÓN*"
+    elif confirma:
+        # La entidad concedió lo que el despacho pidió en su oficio (2026-12-11, Edison: «no es solicitud, es reunión
+        # confirmada a nuestro documento»): se dice así, con el oficio nuestro y el que la confirma.
+        cabecera = "✅ *REUNIÓN CONFIRMADA POR LA ENTIDAD*"
     else:
         cabecera = "🗓️ *AGENDA — NUEVA ACTIVIDAD*"
     modalidad = MODALIDADES.get(_t(d, "modalidad"), _t(d, "modalidad").capitalize())
@@ -427,6 +432,9 @@ def agenda(d: dict, ahora: datetime, recordatorio: bool = False, reprogramada: b
     datos = [
         f"📌 *{_t(d, 'titulo')}*",
         _si("🏷️ ", TIPOS.get(tipo, "") if tipo not in ("", "otro") else ""),
+        _si("↩️ A nuestro: ", _t(confirma, "nuestro") if confirma else ""),
+        _si("📨 La confirma: ", _t(confirma, "recibido") if confirma else ""),
+        "📨 Confirmada sin documento de respuesta" if confirma and not _t(confirma, "recibido") else "",
         _si("📅 Fecha: ", dia_largo(inicio or d.get("inicio"))),
         f"🕒 Hora: {hora}",
         _si("↩️ Antes: ", _antes(d) if reprogramada else ""),
@@ -619,6 +627,7 @@ def documento(d: dict, que: str) -> str:
         _si("👤 Para: ", para),
         _si("🗂️ Expediente en la entidad: ", _t(d, "expediente_entidad") if que in ("ENVIADO", "ENVIO_PARCIAL") else ""),
         _si("🙋 Responsable: ", _t(d, "responsable")),
+        _si("👀 Revisor: ", _t(d, "revisor")),
     ]
     return armar(f"{emoji} *{rotulo}*", datos, entrega, bloque_asunto(_t(d, "asunto")), _si("📌 Qué sigue: ", sigue))
 
@@ -1040,6 +1049,10 @@ async def _datos_documento(sesion, doc_id: int | None) -> dict:
         return {}
     datos = {"numero": d["mostrado"], "asunto": d["asunto"], "destinatario": d["destinatario"], "institucion": d["institucion"],
              "expediente_entidad": d["expediente_entidad"], "responsable": await _nombre(sesion, d["responsable_id"])}
+    # Cada quien por lo que hace (2026-12-11, Edison: «debería decir revisor, y responsable soy yo»): si quien lo tiene
+    # lo recibió para revisarlo, es el revisor, y el responsable es quien lo envió a revisión.
+    if d.get("revisor_id"):
+        datos.update(revisor=await _nombre(sesion, d["revisor_id"]), responsable=await _nombre(sesion, d.get("a_cargo_id")))
     # A quién ya llegó (2026-11-12): con varios destinos, el aviso de Enviados lo dice; otra versión sin `entrega`, nada.
     if hasattr(documentos, "entrega"):
         try:
@@ -1072,14 +1085,18 @@ async def datos_de_recibido(sesion, e: dict, d: dict) -> dict:
     return d
 
 
-async def vista_previa_documento(doc_id: int, estado: str, responsable_id: int | None = None) -> str:
+async def vista_previa_documento(doc_id: int, estado: str, responsable_id: int | None = None, quien_id: int | None = None) -> str:
     """El aviso del documento al pasar a `estado`, tal como saldrá (2026-11-17, «Enviar a revisión» lo muestra antes de
-    enviar): lo vigente del documento con el revisor que se está eligiendo, que aún no está guardado. No escribe nada."""
+    enviar): lo vigente del documento con el revisor que se está eligiendo, que aún no está guardado. Al enviar a
+    revisión, el elegido es el REVISOR y el responsable, quien lo envía (`quien_id`). No escribe nada."""
     from app.db import SesionAsincrona
 
     async with SesionAsincrona() as sesion:
         d = await _datos_documento(sesion, int(doc_id))
-        if responsable_id:
+        if responsable_id and d and str(estado or "").upper() == "EN_REVISION":
+            d["revisor"] = await _nombre(sesion, responsable_id)
+            d["responsable"] = (await _nombre(sesion, quien_id) if quien_id else "") or d.get("responsable", "")
+        elif responsable_id:
             d["responsable"] = await _nombre(sesion, responsable_id) or d.get("responsable", "")
     if not d:
         return ""
@@ -1095,6 +1112,58 @@ async def vista_previa_recibido(e: dict, ahora: datetime | None = None) -> str:
     async with SesionAsincrona() as sesion:
         d = await datos_de_recibido(sesion, e, {})
     return recibido(d, ahora.date(), "registrada")
+
+
+# Lo que dice de una respuesta que CONCEDE lo que el despacho pidió (`respuesta_tipo` de la Mesa de Partes).
+RESPUESTAS_QUE_CONCEDEN = ("autoriza", "confirma")
+
+
+def respuesta_que_confirma(fichas) -> dict | None:
+    """De los recibidos vinculados a una actividad, el que CONTESTA un documento de la entidad concediendo lo pedido
+    (autoriza o confirma; o pide agendar sin decir su tipo): su ficha, o None. Pura."""
+    for f in fichas or []:
+        tipo = str(f.get("respuesta_tipo") or "")
+        if f.get("responde_a_documento_id") and (tipo in RESPUESTAS_QUE_CONCEDEN or (not tipo and f.get("atencion") == "agendar")):
+            return f
+    return None
+
+
+def pide_reunion(asunto: str) -> bool:
+    """¿El asunto de un documento de la entidad PIDE una reunión a la entidad («Solicita reunión de trabajo…»)? Lo que
+    invita a una reunión nuestra («Invita a reunión…») no: esa no la confirma nadie de fuera. Pura."""
+    t = _sin_signos(asunto)
+    return t.startswith("solicit") and "reunion" in t
+
+
+async def _confirmacion_de_evento(sesion, evento_id: int | None) -> dict | None:
+    """{nuestro, recibido} si la actividad la confirmó una entidad en respuesta a un documento de la entidad (2026-12-11):
+    el número vigente del nuestro y el del recibido que la concede, con quien lo firma. None si no es el caso o algo
+    falta (entonces, el aviso de siempre). Por «agenda.v1».detalle_evento, «recibidos.v1» y «documentos.v1».
+
+    Sin recibido que la conceda (2026-12-13, Edison, por la DDC que confirmó la hora por su cuenta: «en este caso no
+    tenemos doc de respuesta»): si la actividad está ligada a un oficio nuestro YA NUMERADO que pedía la reunión, la
+    confirmó la entidad igual; `recibido` va vacío y el aviso lo dice."""
+    from tiqsi.modulo import opcional
+
+    agenda_v1, recibidos = opcional("agenda.v1"), opcional("recibidos.v1")
+    if not evento_id or agenda_v1 is None or not hasattr(agenda_v1, "detalle_evento"):
+        return None
+    try:
+        ficha = await agenda_v1.detalle_evento(int(evento_id))
+        vinculos = [str(v.get("id") or "") for v in (ficha or {}).get("vinculos") or []]
+        ids = [i for v in vinculos if (i := _id(v, "entrada"))]
+        f = respuesta_que_confirma((await recibidos.fichas(ids)).values()) if ids and recibidos is not None else None
+        if f is not None:
+            nuestro = (await _datos_documento(sesion, int(f["responde_a_documento_id"]))).get("numero", "")
+            recibido = " · ".join(x for x in (str(f.get("documento") or "").strip(), str(f.get("remitente") or "").strip()) if x)
+            return {"nuestro": nuestro, "recibido": recibido} if nuestro else None
+        for doc_id in [i for v in vinculos if (i := _id(v, "doc"))]:
+            d = await _datos_documento(sesion, doc_id)
+            if d.get("numero") and pide_reunion(d.get("asunto") or ""):
+                return {"nuestro": d["numero"], "recibido": ""}
+    except Exception:  # noqa: BLE001 — sin ese dato, la cabecera de siempre
+        log.warning("No se pudo leer qué recibido confirma la actividad %s.", evento_id, exc_info=True)
+    return None
 
 
 async def _naturaleza_de_evento(evento_id: int | None) -> str:
@@ -1195,6 +1264,8 @@ async def componer(sesion, nombre: str, entidad: str, datos: dict | None, ahora:
                       "responsable": await _nombre(sesion, e["responsable_id"]), "repeticion": e.get("repeticion") or d.get("repeticion", "")})
             if "temas" in e:   # los temas de la sesión, breves, y la descripción sin ellos (2026-11-11)
                 d.update({"temas": list(e["temas"] or []), "notas": e.get("notas") or ""})
+        if nombre == "evento.creado" and "confirma" not in d:
+            d["confirma"] = await _confirmacion_de_evento(sesion, evid)   # la entidad la concedió a nuestro oficio (2026-12-11)
         if era_solicitud:
             d["tipo_nombre"] = (agenda_v1.tipos() if agenda_v1 is not None else {}).get(_t(d, "tipo"), "")
             d.setdefault("naturaleza", await _naturaleza_de_evento(evid))

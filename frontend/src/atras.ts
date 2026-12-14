@@ -22,7 +22,12 @@
  *     apile `{ ...history.state }` copia la marca a una entrada que no es nuestra. Con la Navigation API cada entrada
  *     propia se conoce por su `key` y solo se retrocede si la entrada que quedará arriba, descontados los retrocesos
  *     pendientes, es la del diálogo que se cierra; sin ella, solo si no hay ninguno pendiente.
+ *   · Dentro de un PANEL de la vista dividida NO corre (2026-12-11): los paneles comparten un solo historial, y el
+ *     `history.back()` con que un menú saca su entrada al cerrarse deshacía la navegación de OTRO panel («Abrir al
+ *     lado» abría el documento y a los 200 ms el panel volvía a lo anterior). La división solo existe en pantallas
+ *     anchas, donde no hay gesto Atrás que atender (src/historialPanel.ts).
  */
+import { enPanel } from './division.ts'
 
 const MARCA = 'qillqaAbierto'
 
@@ -156,6 +161,7 @@ let iniciado = false
 export function iniciarAtrasCierra(): void {
   if (iniciado || typeof window === 'undefined' || !('MutationObserver' in window)) return
   iniciado = true
+  if (enPanel()) return
   // Si la página se abrió (o recargó) sobre una entrada nuestra, no hay nada abierto que cerrar con ella.
   if (estado()[MARCA]) {
     const { [MARCA]: _quitar, ...resto } = estado()

@@ -43,6 +43,7 @@ import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutl
 import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined'
 import { api } from '../../api'
 import { ESCALA, OBJETIVO, PESO, RADIO } from '../../diseno'
+import { FilaTeselas, Tesela } from '@qillqa/tiqsi'
 import { PALETA } from '../../paleta'
 import { confirmar } from '../Dialogos'
 import Tarjeta from './Tarjeta'
@@ -77,17 +78,6 @@ const TONOS: Record<string, string> = {
   registros: PALETA.borrador, papelera: PALETA.observadoPosterior, respaldos: PALETA.enviado, base_de_datos: PALETA.info,
 }
 
-/** Una cifra del resumen. */
-function Cifra({ etiqueta, valor, detalle }: { etiqueta: string; valor: string; detalle?: string }) {
-  return (
-    <Box sx={{ flex: '1 1 180px', minWidth: 0 }}>
-      <Typography sx={{ fontSize: ESCALA.pequeno, color: PALETA.textoSecundario }}>{etiqueta}</Typography>
-      <Typography sx={{ fontSize: ESCALA.grande, fontWeight: PESO.titulo, lineHeight: 1.2 }}>{valor}</Typography>
-      {detalle && <Typography sx={{ fontSize: ESCALA.pequeno, color: PALETA.textoSecundario }}>{detalle}</Typography>}
-    </Box>
-  )
-}
-
 /** Una tarjeta de acción: qué es, cuánto libera y su «Revisar». */
 function Accion({ icono, titulo, texto, libera, alRevisar, marcada, alMarcar }: {
   icono: React.ReactNode; titulo: string; texto: string; libera: string; alRevisar: () => void
@@ -95,7 +85,7 @@ function Accion({ icono, titulo, texto, libera, alRevisar, marcada, alMarcar }: 
   marcada?: boolean; alMarcar?: (v: boolean) => void
 }) {
   return (
-    <Paper variant="outlined" sx={{ p: 2, borderColor: marcada ? PALETA.texto : PALETA.borde, borderRadius: `${RADIO.tarjeta}px`, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+    <Paper variant="outlined" sx={{ p: 2, borderColor: marcada ? PALETA.texto : PALETA.borde, borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: 0.75 }}>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', color: PALETA.textoSecundario, '& svg': { fontSize: 20 } }}>
         {icono}<Typography sx={{ fontSize: ESCALA.destacado, fontWeight: PESO.destacado, color: PALETA.texto, flex: 1 }}>{titulo}</Typography>
         {alMarcar && <Checkbox size="small" checked={Boolean(marcada)} onChange={(e) => alMarcar(e.target.checked)} inputProps={{ 'aria-label': `Elegir «${titulo}» para limpiar junto con otras` }} sx={{ m: -1 }} />}
@@ -131,21 +121,24 @@ export default function Almacenamiento({ alAvisar }: { alAvisar: Avisar }) {
   return (
     <>
       {/* 1. El resumen */}
-      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, borderColor: PALETA.borde, borderRadius: `${RADIO.tarjeta}px` }}>
-        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <Cifra etiqueta="Espacio usado" valor={legible(r.total)} detalle={`Más ${legible(r.respaldos_bytes)} de respaldos en el SSD`} />
-          <Cifra etiqueta="Se puede liberar sin riesgo" valor={legible(libreSeguro)}
-            detalle={r.liberable.revisar ? `y ${legible(r.liberable.revisar)} más para revisar uno por uno` : 'Cachés, registros, restos y archivos sin uso'} />
-          <Cifra etiqueta="Último respaldo" valor={ultimo ? fechaCorta(ultimo.fecha) : 'Ninguno'}
-            detalle={!r.respaldo.disco.montado ? 'SSD no conectado' : r.respaldo.programador.ultimo_codigo && r.respaldo.programador.ultimo_codigo !== '0'
-              ? 'El último programado falló' : ultimo?.verificacion?.ok ? 'Verificado' : 'Sin verificar'} />
-          <Button variant="contained" onClick={() => setVentana('optimizar')} disabled={!r.liberable.seguro} sx={{ minHeight: OBJETIVO.tactil, ml: { sm: 'auto' } }}>
+      <FilaTeselas etiqueta="Resumen del almacenamiento" minimo={200} sx={{ mb: { xs: 1, md: 1.5 } }}>
+        <Tesela etiqueta="Espacio usado" valor={legible(r.total)} nota={`Más ${legible(r.respaldos_bytes)} de respaldos en el SSD`} orden={0} />
+        <Tesela etiqueta="Se puede liberar sin riesgo" valor={legible(libreSeguro)} orden={1}
+          nota={r.liberable.revisar ? `y ${legible(r.liberable.revisar)} más para revisar uno por uno` : 'Cachés, registros, restos y archivos sin uso'} />
+        <Tesela etiqueta="Último respaldo" valor={ultimo ? fechaCorta(ultimo.fecha) : 'Ninguno'} orden={2} alPulsar={() => setVentana('respaldos')} titulo="Ver los respaldos"
+          nota={!r.respaldo.disco.montado ? 'SSD no conectado' : r.respaldo.programador.ultimo_codigo && r.respaldo.programador.ultimo_codigo !== '0'
+            ? 'El último programado falló' : ultimo?.verificacion?.ok ? 'Verificado' : 'Sin verificar'} />
+      </FilaTeselas>
+      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, borderColor: PALETA.borde, borderRadius: { xs: '16px', sm: '20px' } }}>
+        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Typography component="h3" sx={{ fontSize: ESCALA.destacado, fontWeight: PESO.destacado, flex: '1 1 200px', minWidth: 0 }}>Qué ocupa el espacio</Typography>
+          <Button variant="contained" onClick={() => setVentana('optimizar')} disabled={!r.liberable.seguro} sx={{ minHeight: OBJETIVO.tactil }}>
             Optimizar todo lo seguro
           </Button>
         </Box>
 
         {/* 2. La barra de uso por categoría y su lista */}
-        <Box sx={{ display: 'flex', height: 10, borderRadius: `${RADIO.pastilla}px`, overflow: 'hidden', bgcolor: PALETA.superficieMedia, mt: 2.5 }} aria-hidden>
+        <Box sx={{ display: 'flex', height: 10, borderRadius: `${RADIO.pastilla}px`, overflow: 'hidden', bgcolor: PALETA.superficieMedia, mt: 2 }} aria-hidden>
           {usado.map((c) => <Box key={c.clave} sx={{ width: `${(c.bytes / total) * 100}%`, bgcolor: TONOS[c.clave], minWidth: 2 }} />)}
         </Box>
         <Box component="ol" sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, columnGap: 3, rowGap: 0.5 }}>
@@ -182,7 +175,7 @@ export default function Almacenamiento({ alAvisar }: { alAvisar: Avisar }) {
       </Box>
       {marcadas.size > 0 && (
         <Paper elevation={0} sx={{ position: 'sticky', bottom: 12, zIndex: 2, mb: 2, px: 2, py: 1.25, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap',
-          borderRadius: `${RADIO.tarjeta}px`, boxShadow: PALETA.sombraFlotante, bgcolor: 'background.paper' }}>
+          borderRadius: '16px', boxShadow: PALETA.sombraFlotante, bgcolor: 'background.paper' }}>
           <Typography sx={{ fontSize: ESCALA.base, fontWeight: PESO.destacado, mr: 'auto' }}>
             {marcadas.size} elegida{marcadas.size === 1 ? '' : 's'} para limpiar juntas
           </Typography>

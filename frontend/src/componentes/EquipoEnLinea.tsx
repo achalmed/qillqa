@@ -225,7 +225,7 @@ export default function EquipoEnLinea({
         <ButtonBase
           onClick={(e) => setAncla(e.currentTarget)}
           aria-label="Equipo en línea"
-          sx={{ borderRadius: 14, px: 0.75, py: 0.25, mr: 0.5, gap: 0.75, '&:hover': { bgcolor: 'action.hover' } }}
+          sx={{ borderRadius: '10px', px: 1, height: { sm: 36 }, mr: 0.5, gap: 0.75, '&:hover': { bgcolor: 'action.hover' } }}
         >
           {visibles.length > 0 ? (
             <Box sx={{ display: 'flex', '& > *:not(:first-of-type)': { ml: -0.75 }, '& > *:nth-of-type(n+3)': { display: { xs: 'none', sm: 'flex' } } }}>
@@ -240,6 +240,8 @@ export default function EquipoEnLinea({
               <GroupsOutlinedIcon sx={{ fontSize: 22 }} />
             </Badge>
           )}
+          {/* Sin rostros que mostrar (solo uno mismo), un punto verde dice lo que la palabra: hay alguien en línea. */}
+          {visibles.length === 0 && enLinea > 0 && <Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'success.main', flexShrink: 0, display: { xs: 'none', sm: 'block' } }} />}
           <Typography component="span" sx={{ fontSize: 13, color: 'inherit', whiteSpace: 'nowrap', display: { xs: 'none', sm: 'inline' } }}>
             {activos.length > visibles.length ? `+${activos.length - visibles.length} · ` : ''}
             {enLinea} en línea

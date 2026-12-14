@@ -15,6 +15,8 @@ import Alert from '@mui/material/Alert'
 import { api, recordarClaveTemporal } from '../api'
 import { alCambiarEntorno, esInstanciaPrueba, esPrueba, preguntarEntorno } from '../entornoPrueba'
 import { destinoDespuesDeEntrar } from './Ir'
+import { ANCHO_MINIMO, leerDivision } from '../division'
+import { motivoGuardado } from '../miniAppTelegram.ts'
 
 interface RespuestaLogin {
   token: string
@@ -32,7 +34,10 @@ export default function Login() {
   }, [])
   const [usuario, setUsuario] = useState(esInstanciaPrueba ? 'prueba' : '')
   const [clave, setClave] = useState('')
-  const [error, setError] = useState('')
+  // Si se llegó aquí desde la MINI APP de Telegram sin poder entrar (2026-12-09), el servidor ya explicó por qué
+  // (cuenta sin vincular, o una clave temporal que hay que elegir en el navegador): se dice, en vez de dejar a la
+  // persona delante de un formulario que no sabe por qué le piden.
+  const [error, setError] = useState(motivoGuardado)
   const [cargando, setCargando] = useState(false)
   // «¿Olvidaste tu contraseña?»: avisa al administrador, que restablece la
   // cuenta a su clave inicial. No hay correo de recuperación porque el sistema
@@ -86,7 +91,13 @@ export default function Login() {
         return
       }
       localStorage.removeItem('qillqa_clave_temporal')
-      navegar(datos.usuario.debe_completar_datos ? '/bienvenida' : (destinoDespuesDeEntrar() ?? '/'), { replace: true })
+      if (datos.usuario.debe_completar_datos) { navegar('/bienvenida', { replace: true }); return }
+      const destino = destinoDespuesDeEntrar()
+      // Con una vista dividida guardada en este aparato, se vuelve a ella tal como estaba (2026-12-13): el marco de
+      // paneles solo se arma al CARGAR la página, así que aquí se carga, y no se navega por dentro.
+      const dividida = leerDivision()
+      if (dividida && window.innerWidth >= ANCHO_MINIMO) { window.location.replace(destino ?? dividida.afuera); return }
+      navegar(destino ?? '/', { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo iniciar sesión.')
     } finally {

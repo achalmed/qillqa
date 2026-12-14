@@ -143,8 +143,13 @@ DESTINOS_FIJOS = ("responsable", "autor", "equipo", "administradores")
 ROLES = ("administrador", "secretaria", "asesor", "diputado", "prensa")
 
 # Los tipos de la Agenda que van a su tema «Agenda»; el Pleno y las comisiones van a los suyos (2026-11-09: un aviso en
-# un solo tema, sin repetirse en dos).
-TIPOS_DE_AGENDA = ("despacho", "externa", "semana_representacion", "medio", "otro")
+# un solo tema, sin repetirse en dos). Desde el 2026-12-11 (Edison, por la reunión de una Semana que salió en otro tema:
+# «este mensaje debería redireccionar al subgrupo de Semana de representación»), lo de la Semana va también al suyo.
+TIPO_SEMANA = "semana_representacion"
+TIPOS_DE_AGENDA = ("despacho", "externa", "medio", "otro")
+# Como eran hasta el 2026-12-11: las reglas ya sembradas con esta lista (y que nadie cambió) toman la nueva una vez
+# (`reglas_de_la_semana`).
+TIPOS_DE_AGENDA_CON_SEMANA = ("despacho", "externa", TIPO_SEMANA, "medio", "otro")
 
 # Reglas de fábrica: se siembran una vez (`ajustes.reglas_evento_fabrica`); si alguien las borra o
 # apaga, se respeta. Nada de la entidad: solo roles y campos.
@@ -249,6 +254,19 @@ FABRICA += [
      "condicion": {"tipo": "pleno"}, "accion": "publicar", "destino": "canal:pleno", "texto": "Pleno, {titulo}: {estado} · {inicio}", "activa": True},
     {"de_fabrica": "canal-comisiones-estado", "evento": "evento.estado", "nombre": "Contar en «Comisiones» el cambio de estado de la sesión, en lugar de su aviso anterior",
      "condicion": {"tipo": "comision"}, "accion": "publicar", "destino": "canal:comisiones", "texto": "Comisión, {titulo}: {estado} · {inicio}", "activa": True},
+]
+# Las actividades de la Semana de representación, a su tema (2026-12-11): la reunión que nace de un oficio de la Semana
+# se cuenta, se recuerda, se reprograma y cambia de estado en «Semana de representación», no en «Agenda». Lo que aún
+# está por confirmar sigue en «Solicitudes de reunión» (ahí se decide); al confirmarse pasa a su tema.
+FABRICA += [
+    {"de_fabrica": "canal-representacion-agenda", "evento": "evento.creado", "nombre": "Contar en «Semana de representación» cada actividad de la Semana agendada",
+     "condicion": {"tipo": TIPO_SEMANA}, "accion": "publicar", "destino": "canal:representacion", "texto": "Semana de representación: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-representacion-recordatorio", "evento": "evento.recordatorio", "nombre": "Recordar en «Semana de representación» la actividad de la Semana que se acerca",
+     "condicion": {"tipo": TIPO_SEMANA}, "accion": "publicar", "destino": "canal:representacion", "texto": "Se acerca en la Semana: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-representacion-reprogramado", "evento": "evento.reprogramado", "nombre": "Contar en «Semana de representación» la actividad reprogramada, en lugar de su aviso anterior",
+     "condicion": {"tipo": TIPO_SEMANA, "estado": "confirmado"}, "accion": "publicar", "destino": "canal:representacion", "texto": "Semana, reprogramada: {titulo} · {inicio} · {lugar}", "activa": True},
+    {"de_fabrica": "canal-representacion-estado", "evento": "evento.estado", "nombre": "Contar en «Semana de representación» el cambio de estado de la actividad, en lugar de su aviso anterior",
+     "condicion": {"tipo": TIPO_SEMANA}, "accion": "publicar", "destino": "canal:representacion", "texto": "Semana, {titulo}: {estado} · {inicio}", "activa": True},
 ]
 # Lo que el sistema ya contaba y no llegaba a ningún tema (2026-11-09, Edison: «crea todos los topics posibles sin duplicar
 # funciones, para todos los casos y todos los módulos»): las tareas que se asignan, a «Tareas del equipo»; el recibido que
@@ -379,7 +397,7 @@ TEXTOS_ANTERIORES: dict[str, tuple[str, ...]] = {
 }
 # Lo que SALE del tablero: el documento que vuelve a borrador o se archiva deja de verse en sus temas.
 # Una actividad descartada: su aviso deja de verse en estos temas, sin mandar otro (2026-11-24).
-SALEN_AL_DESCARTAR = ("agenda", "pleno", "comisiones")
+SALEN_AL_DESCARTAR = ("agenda", "pleno", "comisiones", "representacion")
 # Hechos de la Agenda tras los que Qillqa pone al día los demás mensajes que la nombran, después de publicar o retirar.
 PONEN_AL_DIA = ("evento.reprogramado", "evento.estado", "evento.descartado")
 SALEN_DEL_TABLERO = {"documento.estado": ("estado", ("BORRADOR", "ARCHIVADO"), "documentos")}
@@ -631,6 +649,46 @@ async def desde_qillqasqa(evento) -> None:
         await sesion.commit()
 
 
+# Las reglas de «Agenda» que llevaban lo de la Semana (2026-12-11).
+REGLAS_DE_AGENDA_CON_SEMANA = ("canal-agenda", "canal-agenda-recordatorio", "canal-agenda-reprogramado", "canal-agenda-estado")
+AJUSTE_SEMANA = "reglas_semana_a_su_tema_2026_12_11"
+
+
+def cambios_de_la_semana(reglas) -> dict[int, dict]:
+    """{id de la regla: su condición nueva} de las reglas de «Agenda» que siguen con los tipos de fábrica de antes (con
+    la Semana): la misma condición sin ella. Lo que alguien cambió (otros tipos, otro destino, apagada) se respeta. Pura."""
+    from app.servicios.lectura import normalizar
+
+    antes = sorted(normalizar(t) for t in TIPOS_DE_AGENDA_CON_SEMANA)
+    salida: dict[int, dict] = {}
+    for r in reglas:
+        condicion = dict(r.condicion or {})
+        tipos = condicion.get("tipo")
+        if r.de_fabrica not in REGLAS_DE_AGENDA_CON_SEMANA or r.destino != "canal:agenda" or not isinstance(tipos, list):
+            continue
+        if sorted(normalizar(str(t)) for t in tipos) != antes:
+            continue
+        salida[r.id] = {**condicion, "tipo": list(TIPOS_DE_AGENDA)}
+    return salida
+
+
+async def reglas_de_la_semana(sesion: AsyncSession) -> int:
+    """UNA VEZ (ajuste `reglas_semana_a_su_tema_2026_12_11`): aplica `cambios_de_la_semana`, para que lo de la Semana no
+    salga a la vez en «Agenda» y en su tema. Commit propio. → cuántas cambió."""
+    if await sesion.get(Ajuste, {"despacho_id": 1, "clave": AJUSTE_SEMANA}):
+        return 0
+    reglas = list((await sesion.execute(select(ReglaEvento).where(ReglaEvento.de_fabrica.in_(REGLAS_DE_AGENDA_CON_SEMANA)))).scalars())
+    cambios = cambios_de_la_semana(reglas)
+    for r in reglas:
+        if r.id in cambios:
+            r.condicion = cambios[r.id]
+    sesion.add(Ajuste(despacho_id=1, clave=AJUSTE_SEMANA, valor={"reglas": sorted(r.de_fabrica for r in reglas if r.id in cambios)}))
+    await sesion.commit()
+    if cambios:
+        log.info("Semana de representación: %s reglas de «Agenda» dejan sus actividades a su tema.", len(cambios))
+    return len(cambios)
+
+
 async def sembrar_fabrica(sesion: AsyncSession) -> int:
     """Crea las reglas de fábrica que aún no se sembraron (marca por clave en `ajustes`)."""
     fila = await sesion.get(Ajuste, {"despacho_id": 1, "clave": "reglas_evento_fabrica"})
@@ -655,6 +713,12 @@ async def sembrar_fabrica(sesion: AsyncSession) -> int:
             r.activa = False
         sesion.add(Ajuste(despacho_id=1, clave="reglas_solicitud_movida_2026_11_24", valor={"apagada": True}))
         await sesion.commit()
+    # Una vez (2026-12-11): las reglas de «Agenda» ya sembradas dejan lo de la Semana a su tema.
+    try:
+        await reglas_de_la_semana(sesion)
+    except Exception:  # noqa: BLE001  un fallo aquí no impide arrancar
+        log.exception("No se pudieron llevar a su tema las reglas de la Semana")
+        await sesion.rollback()
     # Una vez (2026-11-23): lo agendado, solo en «Agenda»; los vencidos, en un resumen (avisos_chat.reglas_de_plazos).
     from app.servicios import avisos_chat
 

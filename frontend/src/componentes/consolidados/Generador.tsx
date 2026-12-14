@@ -35,7 +35,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import SearchIcon from '@mui/icons-material/Search'
-import { FiltrosFacetados, ListaCatalogo, PALETA, resumenFacetas } from '@qillqa/tiqsi'
+import { FICHA, FiltrosFacetados, ListaCatalogo, resumenFacetas } from '@qillqa/tiqsi'
 import { MODULO, enFrase, operadoresPara, textoFiltro, type Configuracion, type Ejecucion, type Filtro, type Fuente, type Predefinido } from '../../consolidados'
 import { breve } from './piezas'
 import Presentacion, { resumenPresentacion } from './Presentacion'
@@ -65,7 +65,7 @@ function PasoGenerador({ n, titulo, resumen, abierto, hecho, alAlternar, childre
     <Box sx={{ borderTop: n > 1 ? '1px solid' : 'none', borderColor: 'divider' }}>
       <ButtonBase onClick={alAlternar} focusRipple sx={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, px: 2, py: 1.5 }}>
         <Box sx={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 13, fontWeight: 700,
-          color: hecho || abierto ? PALETA.sobrePrimario ?? '#fff' : 'text.secondary', bgcolor: hecho || abierto ? PALETA.acento : 'action.selected' }}>
+          color: hecho || abierto ? 'background.paper' : 'text.secondary', bgcolor: hecho || abierto ? 'text.primary' : 'action.selected' }}>
           {hecho && !abierto ? <CheckIcon sx={{ fontSize: 16 }} /> : n}
         </Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -135,7 +135,7 @@ export default function Generador({ fuentes, config, etiquetaOperador, granulari
   const et = (k: string) => campo(k)?.etiqueta ?? k
 
   return (
-    <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2.5, bgcolor: 'background.paper', overflow: 'hidden' }}>
+    <Box sx={{ ...FICHA, overflow: 'hidden' }}>
       <PasoGenerador n={1} titulo="Fuente" hecho={Boolean(fuente)} abierto={abierto === 'fuente'} alAlternar={() => alternar('fuente')}
         resumen={fuente ? `${fuente.nombre} · ${MODULO[fuente.modulo] ?? fuente.modulo}` : 'Elija de dónde salen los datos'}>
         <ListaCatalogo buscar={false} alElegir={(i) => cambiarFuente(i.clave)}

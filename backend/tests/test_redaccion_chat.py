@@ -585,3 +585,13 @@ def test_sin_copias_telegram_la_ficha_no_afirma_nada_de_la_copia(monkeypatch):
     for chat in (Viejo(), Rota()):
         monkeypatch.setattr(avisos_chat, "opcional", lambda nombre, c=chat: c if nombre == "conversaciones.v1" else None)
         assert [x["copia"] for x in asyncio.run(avisos_chat._avisos_de_recibido("entrada:7"))] == [None]
+
+
+def test_documento_en_revision_nombra_al_revisor_y_al_responsable():
+    # 2026-12-11, Edison: «debería decir revisor, y responsable soy yo».
+    from app.servicios import redaccion_chat as rc
+
+    t = rc.documento({"numero": "Oficio S/N", "asunto": "Invitación", "responsable": "Ana Quispe", "revisor": "Luis Rojas"}, "EN_REVISION")
+    assert "🙋 Responsable: Ana Quispe" in t and "👀 Revisor: Luis Rojas" in t
+    assert t.index("Responsable") < t.index("Revisor")
+    assert "Revisor" not in rc.documento({"numero": "Oficio 1", "asunto": "x", "responsable": "Ana Quispe"}, "FIRMADO")

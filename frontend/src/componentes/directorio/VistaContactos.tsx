@@ -23,7 +23,7 @@
  * a un contacto desde la agenda, el mapa o un aviso. Todo se carga una vez (la página) y se filtra
  * aquí (contactos.ts).
  */
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as PunteroReact, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -31,7 +31,7 @@ import ButtonBase from '@mui/material/ButtonBase'
 import Popover from '@mui/material/Popover'
 import TuneIcon from '@mui/icons-material/Tune'
 import { Segmentado } from '@qillqa/tiqsi/estilo'
-import { Desplazable } from '@qillqa/tiqsi'
+import { ANCHO_RIEL, AsaLista, BotonRecoger, Desplazable, FICHA, FilaTeselas, FranjaTitulo, PestanaPanel, RielLista, Tesela, VacioFicha, filaElegida, filaVelo, parteDe, usePanelRecogido } from '@qillqa/tiqsi'
 import Dialog from '@mui/material/Dialog'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
@@ -57,6 +57,11 @@ import CheckIcon from '@mui/icons-material/Check'
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder'
 import StarBorderIcon from '@mui/icons-material/StarBorder'
 import WhatsAppIcon from '@mui/icons-material/WhatsApp'
+import CallMadeIcon from '@mui/icons-material/CallMade'
+import CallReceivedIcon from '@mui/icons-material/CallReceived'
+import DoneAllIcon from '@mui/icons-material/DoneAll'
+import EditNoteIcon from '@mui/icons-material/EditNote'
+import { rotuloDeTrato, type TratoDeContacto } from './historial'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
@@ -74,13 +79,16 @@ import ImportarContactos from './ImportarContactos'
 import DescargarContactos from './DescargarContactos'
 import EditarEnMasa from './EditarEnMasa'
 import { PAPEL_LISTA } from './estilos'
-import { ETIQUETAS_PROPUESTAS, agrupar, entidadDe, esUnidad, infoEntidad, cerradosDeFabrica, claveCierre, corregirNiveles, enlaceWhatsapp, esEtiquetaDeLugar, etiquetasEnUso, filtrar, lineaSecundaria, lugaresEnUso, modoPermitido, nivelDeLugar, numeroDeLista, organizacionesEnUso, plano, recortar, type Agrupacion, type Grupo, type LugarEnUso, type Niveles } from './contactos'
+import { ETIQUETAS_PROPUESTAS, agrupar, entidadDe, esUnidad, infoEntidad, cerradosDeFabrica, claveCierre, conJerarquia, corregirNiveles, enlaceWhatsapp, esEtiquetaDeLugar, etiquetasEnUso, filtrar, contarDatos, cumpleDato, lineaSecundaria, lugaresEnUso, modoPermitido, nivelDeLugar, numeroDeLista, organizacionesEnUso, plano, recortar, type Agrupacion, type Dato, type Grupo, type LugarEnUso, type Niveles } from './contactos'
 import { copiarTexto } from '../../copiar'
 import { DialogoVisita } from './Visitas'
 import Repetidos, { leerRepetidos } from './Repetidos'
 import OrdenarInstituciones from './OrdenarInstituciones'
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined'
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
+import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined'
+import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined'
+import TarjetaPersona from './TarjetaPersona'
 
 const AGRUPACIONES: { v: Agrupacion; t: string }[] = [
   { v: 'letra', t: 'A–Z' }, { v: 'institucion', t: 'Por institución' }, { v: 'organizacion', t: 'Por organización' },
@@ -174,6 +182,11 @@ function SelectorLugar({ valor, lugares, alElegir }: { valor: string; lugares: L
 
 const POR_PAGINA = 200
 
+type Forma = 'lista' | 'tarjetas'
+const CLAVE_FORMA = 'qillqa_contactos_forma'
+/** Lo que la línea del conteo dice de la cifra puesta. */
+const ROTULO_DATO: Record<Dato, string> = { celular: 'con celular', correo: 'con correo', sin_contacto: 'sin teléfono ni correo', sin_institucion: 'sin institución' }
+
 /** Lo abierto o cerrado a mano en una vista (clave → abierto), vacío si no hay o no se puede leer. */
 function leerElecciones(clave: string): Map<string, boolean> {
   try {
@@ -219,24 +232,27 @@ const SANGRIA = {
  *  sitio a cuatro acciones que no abren la ficha: WhatsApp, copiar el número, destacar y favorito. En el celular (sin
  *  cursor) se ve solo el número. La fila entera abre la ficha; mientras se selecciona (`marca` definida), la foto es
  *  un círculo para marcar y la fila entera lo marca o desmarca (2026-10-28). */
-function FilaContacto({ p, inst, elegido, alElegir, derecha, cubiertos, alFavorito, alDestacar, alCopiar, nivel = 1, marca }: {
+function FilaContacto({ p, inst, elegido, alElegir, derecha, cubiertos, alFavorito, alDestacar, alCopiar, nivel = 1, marca, trato }: {
   p: Persona; inst?: Institucion; elegido: boolean; alElegir: () => void; derecha?: string; cubiertos: readonly string[]
   alFavorito: (v: boolean) => void; alDestacar: (v: boolean) => void; alCopiar: (numero: string) => void
   nivel?: 1 | 2 | 3; marca?: boolean
+  /** Cuántos documentos se le enviaron y cuántos se recibieron de él (2026-12-13). */
+  trato?: TratoDeContacto
 }) {
   const linea = lineaSecundaria(p, inst, cubiertos)
   const numero = numeroDeLista(p)
   const whatsapp = enlaceWhatsapp(p.celular || p.celular2 || '')
   const columna = derecha ?? numero
   const seleccionando = marca !== undefined
-  const fondo = elegido && !seleccionando ? PALETA.guindaSuave : 'transparent'
+  // La elegida, con su ficha al lado, va en tinta (el mosaico, 2026-12-13); las demás responden con un velo.
+  const enTinta = elegido && !seleccionando
   return (
     <Box sx={{
       // Lista larga liviana (2026-11-13, fase 4): el navegador no dibuja las filas fuera de pantalla; `auto` recuerda el
       // alto real de cada una tras verla, así el desplazamiento no salta. Las ventanas y menús salen en portales.
       contentVisibility: 'auto', containIntrinsicSize: 'auto 64px',
-      position: 'relative', borderRadius: { md: 2 }, bgcolor: fondo, opacity: p.activo ? 1 : 0.55,
-      '&:hover': { bgcolor: elegido && !seleccionando ? PALETA.guindaSuave : 'action.hover' },
+      position: 'relative', borderRadius: { md: '12px' }, opacity: p.activo ? 1 : 0.55,
+      ...filaVelo, ...(enTinta ? { ...filaElegida, '& .fila-acciones .MuiIconButton-root': { color: 'inherit' } } : {}),
       '@media (hover: hover)': seleccionando ? {} : {
         '&:hover .fila-acciones, &:focus-within .fila-acciones': { opacity: 1, pointerEvents: 'auto' },
         // Las marcas y el número ceden su sitio (sin moverse nada) a las acciones, que caben justo en él.
@@ -249,7 +265,7 @@ function FilaContacto({ p, inst, elegido, alElegir, derecha, cubiertos, alFavori
         aria-pressed={seleccionando ? marca : undefined}
         aria-label={seleccionando ? `${marca ? 'Desmarcar' : 'Marcar'} a ${p.nombre}` : undefined}
         sx={{ display: 'flex', alignItems: 'center', gap: 1.75, width: '100%', justifyContent: 'flex-start', textAlign: 'left',
-          pl: SANGRIA[nivel], pr: MARGEN, py: 1, borderRadius: { md: 2 } }}
+          pl: SANGRIA[nivel], pr: MARGEN, py: 1, borderRadius: { md: '12px' }, color: 'inherit' }}
       >
         {seleccionando ? (
           <Box sx={{
@@ -261,27 +277,41 @@ function FilaContacto({ p, inst, elegido, alElegir, derecha, cubiertos, alFavori
         ) : (
           // El destacado (2026-10-27): un anillo fino de tinta alrededor de la foto, el nombre en seminegrita y la marca
           // en su columna; sin barras ni fondos (estilo macOS, Edison: «nada de barras verticales para destacar»).
-          <Box sx={{ borderRadius: '50%', flexShrink: 0, lineHeight: 0, boxShadow: p.destacado ? `0 0 0 2px ${PALETA.fondo}, 0 0 0 3.5px ${PALETA.guinda}` : 'none' }}>
+          <Box sx={{ borderRadius: '50%', flexShrink: 0, lineHeight: 0, outline: p.destacado ? '1.5px solid currentColor' : 'none', outlineOffset: '2px' }}>
             <AvatarContacto id={p.id} nombre={p.nombre} foto={p.foto} usuarioId={p.usuario_id} tamano={44} />
           </Box>
         )}
         <Box className="fila-texto" sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
-            <Typography sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 16, lineHeight: 1.3, color: 'text.primary', fontWeight: p.destacado ? 400 : 400 }}>{p.nombre}</Typography>
+            <Typography sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 16, lineHeight: 1.3, color: 'inherit', fontWeight: 400 }}>{p.nombre}</Typography>
           </Box>
-          {linea && <Typography sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 14, lineHeight: 1.35, color: 'text.secondary' }}>{linea}</Typography>}
+          {linea && <Typography className="fila-tenue" sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 14, lineHeight: 1.35, color: 'text.secondary' }}>{linea}</Typography>}
+          {/* El trato con el contacto, en su propia línea (2026-12-13, Edison: «saber visualmente si he enviado o recibido
+              documentos»; «cuando paso encima se oculta»): aquí no lo tapan las acciones del cursor. Tonos apagados:
+              gris lo que falta enviar, arena lo que espera respuesta, verde lo respondido, azul lo recibido. */}
+          {trato && (
+            <Tooltip title={rotuloDeTrato(trato)} placement="bottom-start" enterDelay={250}>
+              <Box component="span" role="img" aria-label={rotuloDeTrato(trato)}
+                sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.25, mt: 0.5, fontSize: 12, fontWeight: 600, lineHeight: 1, fontVariantNumeric: 'tabular-nums',
+                  '& > span': { display: 'inline-flex', alignItems: 'center', gap: 0.375, color: elegido ? 'inherit' : undefined }, '& svg': { fontSize: 14, opacity: 0.9 } }}>
+                {trato.por_enviar > 0 && <Box component="span" sx={{ color: 'text.secondary' }}><EditNoteIcon sx={{ fontSize: '16px !important' }} />{trato.por_enviar}</Box>}
+                {trato.enviados - trato.respondidos > 0 && <Box component="span" sx={{ color: PALETA.dorado }}><CallMadeIcon />{trato.enviados - trato.respondidos}</Box>}
+                {trato.respondidos > 0 && <Box component="span" sx={{ color: PALETA.exito }}><DoneAllIcon />{trato.respondidos}</Box>}
+                {trato.recibidos > 0 && <Box component="span" sx={{ color: PALETA.acento, opacity: 0.85 }}><CallReceivedIcon />{trato.recibidos}</Box>}
+              </Box>
+            </Tooltip>
+          )}
         </Box>
         {/* Dos columnas fijas a la derecha (2026-10-27, Edison: «los iconitos alineados verticalmente, más a la derecha, sin
             tapar la parte interactiva»): las marcas (favorito y destacado) y el número, del mismo ancho en todas las filas,
             así quedan uno debajo del otro. Juntas miden lo que las cuatro acciones que aparecen al pasar el cursor. */}
         <Box className="fila-marcas" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.25, flexShrink: 0, width: { xs: 'auto', md: 34 } }}>
           {p.favorito && <StarIcon sx={{ fontSize: 15, color: PALETA.dorado }} aria-label="Favorito" />}
-          {p.destacado && <BookmarkIcon sx={{ fontSize: 15, color: PALETA.guinda }} aria-label="Destacado" />}
+          {p.destacado && <BookmarkIcon sx={{ fontSize: 15, color: 'inherit' }} aria-label="Destacado" />}
         </Box>
-        <Typography className="fila-numero" noWrap sx={{
-          flexShrink: 0, textAlign: 'right', fontSize: 13, color: 'text.secondary', minWidth: { md: 76 },
-          fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2,
-        }}>{columna}</Typography>
+        <Box className="fila-numero" sx={{ flexShrink: 0, minWidth: { md: 76 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25 }}>
+          <Typography noWrap className="fila-tenue" sx={{ textAlign: 'right', fontSize: 13, color: 'text.secondary', fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2 }}>{columna}</Typography>
+        </Box>
       </ButtonBase>
       {!seleccionando && (
         <Box className="fila-acciones" sx={{
@@ -291,7 +321,7 @@ function FilaContacto({ p, inst, elegido, alElegir, derecha, cubiertos, alFavori
           {whatsapp && <AccionFila titulo="WhatsApp" href={whatsapp}><WhatsAppIcon /></AccionFila>}
           {numero && <AccionFila titulo={`Copiar ${numero}`} alPulsar={() => alCopiar(numero)}><ContentCopyOutlinedIcon /></AccionFila>}
           <AccionFila titulo={p.destacado ? 'Quitar el destacado' : 'Destacar en su grupo'} alPulsar={() => alDestacar(!p.destacado)}>
-            {p.destacado ? <BookmarkIcon sx={{ color: PALETA.guinda }} /> : <BookmarkBorderIcon />}
+            {p.destacado ? <BookmarkIcon sx={{ color: 'inherit' }} /> : <BookmarkBorderIcon />}
           </AccionFila>
           <AccionFila titulo={p.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos'} alPulsar={() => alFavorito(!p.favorito)}>
             {p.favorito ? <StarIcon sx={{ color: PALETA.dorado }} /> : <StarBorderIcon />}
@@ -323,8 +353,10 @@ function MarcaGrupo({ estado, titulo, alPulsar }: { estado: 'ninguno' | 'parcial
  *  tienen, en la columna de la derecha (alineada con los teléfonos; 2026-10-28), y se abren o cierran con un toque
  *  (2026-10-27, Edison: «cerrar los distritos que no quiero ver»): la flecha apunta abajo si está abierto y a la derecha
  *  si está cerrado. Mientras se selecciona, un círculo junto a la flecha marca el grupo entero. */
-function Encabezado({ titulo, n, nivel = 1, cerrado = false, alAlternar, seleccion, alSeleccionar }: {
+function Encabezado({ titulo, n, nivel = 1, cerrado = false, alAlternar, seleccion, alSeleccionar, jerarquia, alJerarquia }: {
   titulo: string; n?: number; nivel?: 1 | 2 | 3; cerrado?: boolean; alAlternar?: () => void
+  /** Con `alJerarquia`, el grupo ofrece ordenar a su gente por jerarquía (2026-12-13); `jerarquia`: si ya lo está. */
+  jerarquia?: boolean; alJerarquia?: () => void
   seleccion?: 'ninguno' | 'parcial' | 'todos'; alSeleccionar?: () => void
 }) {
   const favoritos = titulo === 'Favoritos'
@@ -345,6 +377,15 @@ function Encabezado({ titulo, n, nivel = 1, cerrado = false, alAlternar, selecci
       <Typography sx={{ flex: 1, minWidth: 0, fontSize: segundo ? 12 : 13, fontWeight: 600, lineHeight: 1.4, color: favoritos ? PALETA.dorado : segundo ? 'text.secondary' : PALETA.guinda, letterSpacing: 0.2 }}>
         {titulo}
       </Typography>
+      {alJerarquia && !cerrado && (
+        <Tooltip title={jerarquia ? 'Por jerarquía: volver al orden alfabético' : 'Ordenar este grupo por jerarquía'}>
+          <ButtonBase onClick={(e) => { e.stopPropagation(); alJerarquia() }} onKeyDown={(e) => e.stopPropagation()}
+            aria-pressed={jerarquia} aria-label={`Ordenar ${titulo} por jerarquía`}
+            sx={{ flexShrink: 0, width: 24, height: 24, borderRadius: 1, color: jerarquia ? 'text.primary' : 'text.disabled', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
+            <AccountTreeOutlinedIcon sx={{ fontSize: 15 }} />
+          </ButtonBase>
+        </Tooltip>
+      )}
       {n !== undefined && (
         <Typography sx={{ flexShrink: 0, pl: 1, fontSize: 13, lineHeight: 1.4, color: 'text.secondary', fontVariantNumeric: 'tabular-nums', letterSpacing: 0.2 }}>
           {n}
@@ -447,12 +488,24 @@ export default function VistaContactos({
   const [q, setQEstado] = useState(() => { try { return sessionStorage.getItem('qillqa_dir_q') ?? '' } catch { return '' } })
   const setQ = (v: string) => { setQEstado(v); try { sessionStorage.setItem('qillqa_dir_q', v) } catch { /* sin sessionStorage */ } }
   const qDiferida = useDeferredValue(q)
+  // Otra pantalla pide buscar a alguien (`?q=`: el destinatario de un documento que no guarda su ficha, desde el panel
+  // de al lado, 2026-12-13): la búsqueda lo sigue. Antes solo lo atendían las otras pestañas y esta se quedaba igual.
+  const qPedida = consulta.get('q')
+  useEffect(() => { if (qPedida) setQ(qPedida) }, [qPedida]) // eslint-disable-line react-hooks/exhaustive-deps
   const [etiqueta, setEtiqueta] = useState('')
   const [soloFavoritos, setSoloFavoritos] = useState(false)
+  const [barraOculta, alternarBarra] = usePanelRecogido('directorio_barra')
+  // La lista se recoge para dejarle todo el ancho a la ficha (2026-12-13; AsaLista y RielLista de Tiqsi).
+  const [listaRecogida, alternarLista] = usePanelRecogido('directorio_lista')
   const [soloVisitas, setSoloVisitas] = useState(false)
   // Destacados (2026-10-27): el favorito de segundo nivel, que resalta dentro de su grupo sin moverse.
   const [soloDestacados, setSoloDestacados] = useState(false)
   const [descargar, setDescargar] = useState(false)
+  // Lista o tarjetas (2026-12-13): la forma de ver los contactos, que cada quien recuerda en su equipo.
+  const [forma, setFormaEstado] = useState<Forma>(() => { try { return localStorage.getItem(CLAVE_FORMA) === 'tarjetas' ? 'tarjetas' : 'lista' } catch { return 'lista' } })
+  const setForma = (f: Forma) => { setFormaEstado(f); try { localStorage.setItem(CLAVE_FORMA, f) } catch { /* sin almacenamiento: dura lo que la pantalla */ } }
+  // La cifra de arriba que filtra (2026-12-13): un toque la pone y otro la quita.
+  const [dato, setDato] = useState<Dato | ''>('')
   // Selección múltiple (2026-10-28, Edison: «marcar varios contactos, o todos los de un grupo, para descargarlos o
   // editarlos en masa»): mientras se selecciona, tocar una fila la marca en vez de abrir la ficha.
   const [seleccionando, setSeleccionando] = useState(false)
@@ -526,17 +579,20 @@ export default function VistaContactos({
   const [agrupacion, luego, ypor] = corregirNiveles(vista.niveles ?? NIVELES_DE_FABRICA, nivelLugar)
   const ponerNiveles = (n: Niveles) => guardarVista({ ...vista, niveles: corregirNiveles(n, nivelLugar) })
   const setLugar = (v: string) => guardarVista({ lugar: v, niveles: corregirNiveles([agrupacion, luego, ypor], nivelDeLugar(v, lugares)) })
-  useEffect(() => setCuantos(POR_PAGINA), [q, etiqueta, soloFavoritos, soloVisitas, soloDestacados, lugar, agrupacion, luego, ypor, inactivos])
+  useEffect(() => setCuantos(POR_PAGINA), [q, etiqueta, soloFavoritos, soloVisitas, soloDestacados, lugar, agrupacion, luego, ypor, inactivos, dato, forma])
   const organizaciones = useMemo(() => organizacionesEnUso(personas ?? []), [personas])
   const nFavoritos = activos.filter((p) => p.favorito).length
   const nDestacados = activos.filter((p) => p.destacado).length
   const nVisitas = activos.filter((p) => p.visitas).length
   const nInactivos = (personas?.length ?? 0) - activos.length
-  const lista = useMemo(
+  const base = useMemo(
     () => filtrar((personas ?? []).filter((p) => (inactivos ? !p.activo : p.activo)), { q: qDiferida, etiqueta, soloFavoritos, soloVisitas, soloDestacados, lugar }, nombreInst),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [personas, qDiferida, etiqueta, soloFavoritos, soloVisitas, soloDestacados, lugar, inactivos, porId],
   )
+  // Las cifras se cuentan sobre lo que la lista pintaría sin ellas, y filtran con la misma regla: cifra y filas cuadran.
+  const cifras = useMemo(() => contarDatos(base), [base])
+  const lista = useMemo(() => (dato ? base.filter((p) => cumpleDato(p, dato)) : base), [base, dato])
   // «Visitas» se ve por la última visita salvo que se pida otro orden; sin filtro, el elegido.
   const modo: Agrupacion = soloVisitas && agrupacion === 'letra' ? 'visita' : agrupacion
   // Para agrupar, la ENTIDAD de cada institución (2026-11-14, contactos.ts::entidadDe): la gente de una subgerencia va con
@@ -546,16 +602,48 @@ export default function VistaContactos({
   const segundo: Agrupacion | '' = luego && luego !== modo ? luego : ''
   const tercero: Agrupacion | '' = segundo && ypor && ypor !== modo && ypor !== segundo ? ypor : ''
   // Favoritos siempre arriba, con cualquier filtro o agrupación (2026-10-27, Edison); salvo que la lista ya sea solo de favoritos.
-  const grupos = useMemo(
+  const gruposBase = useMemo(
     () => agrupar(lista, !soloFavoritos && !inactivos, modo, infoInst, segundo, tercero),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lista, q, etiqueta, soloFavoritos, soloDestacados, inactivos, lugar, modo, segundo, tercero, porId],
   )
+  // El orden por jerarquía (2026-12-13, Edison: «por cada entidad u organización; no aplica a todo a menos que elija la
+  // opción de aplicar a todos»): cada grupo lo activa en su encabezado; «en todos» lo invierte (lo marcado queda alfabético).
+  const [jer, setJerEstado] = useState<{ todos: boolean; grupos: string[] }>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('qillqa_contactos_jerarquia') ?? '{}')
+      return { todos: v.todos === true, grupos: Array.isArray(v.grupos) ? v.grupos.filter((x: unknown) => typeof x === 'string') : [] }
+    } catch { return { todos: false, grupos: [] } }
+  })
+  const setJer = (v: { todos: boolean; grupos: string[] }) => {
+    setJerEstado(v)
+    try { localStorage.setItem('qillqa_contactos_jerarquia', JSON.stringify(v)) } catch { /* sin almacenamiento: dura lo que la pantalla */ }
+  }
+  const porJerarquia = (k: string) => jer.todos !== jer.grupos.includes(k)
+  const alternarJerarquia = (k: string) => setJer({ ...jer, grupos: jer.grupos.includes(k) ? jer.grupos.filter((x) => x !== k) : [...jer.grupos, k] })
+  const grupos = useMemo(
+    () => (modo === 'letra' || (!jer.todos && !jer.grupos.length) ? gruposBase : conJerarquia(gruposBase, (k) => jer.todos !== jer.grupos.includes(k))),
+    [gruposBase, jer, modo],
+  )
+  // Con quién hay documentos (el indicador de cada fila): una lectura al abrir la pantalla.
+  type Trato = { recibidos: Record<string, number>; detalle: Record<string, Omit<TratoDeContacto, 'recibidos'>> }
+  const [trato, setTrato] = useState<Trato>({ recibidos: {}, detalle: {} })
+  useEffect(() => {
+    if (invitado) return
+    api<Partial<Trato>>('/api/directorio/trato')
+      .then((r) => setTrato({ recibidos: r.recibidos ?? {}, detalle: r.detalle ?? {} }))
+      .catch(() => { /* sin ese dato, la lista se ve como siempre */ })
+  }, [invitado])
+  const tratoDe = (id: number): TratoDeContacto | undefined => {
+    const d = trato.detalle[id]
+    const recibidos = trato.recibidos[id] ?? 0
+    return d || recibidos ? { ...(d ?? { n: 0, por_enviar: 0, enviados: 0, respondidos: 0, medios: [] }), recibidos } : undefined
+  }
   // Paginar por filas pintadas (contactos), no por grupos ni encabezados.
   // Abiertos y cerrados (2026-10-27; de fábrica según el tamaño desde el 2026-10-28, Edison: «cuando son muchos, como
   // Huamanga, todo cerrado; cuando son pocos, abierto»). Cada grupo empieza como dice `cerradosDeFabrica`; lo que se abre
   // o cierra a mano se recuerda por cada vista (forma de agrupar y filtros), así Huamanga y un distrito guardan lo suyo.
-  const contexto = [modo, segundo, tercero, lugar, etiqueta, soloFavoritos, soloDestacados, soloVisitas, inactivos].map(String).join('|')
+  const contexto = [modo, segundo, tercero, lugar, etiqueta, soloFavoritos, soloDestacados, soloVisitas, inactivos, ...(dato ? [dato] : [])].map(String).join('|')
   const claveGrupos = `qillqa_contactos_grupos:${contexto}`
   const [elecciones, setEleccionesEstado] = useState<Map<string, boolean>>(() => leerElecciones(claveGrupos))
   useEffect(() => setEleccionesEstado(leerElecciones(claveGrupos)), [claveGrupos])
@@ -611,14 +699,59 @@ export default function VistaContactos({
       marca={seleccionando ? seleccion.has(p.id) : undefined}
       elegido={ancha && abierto?.id === p.id} alElegir={() => (seleccionando ? alternarUno(p.id) : abrir(p))} derecha={[modo, segundo, tercero].includes('visita') ? dma(p.ultima_visita) : undefined}
       cubiertos={clave === 'favoritos' ? [] : [modo, segundo, tercero]} alFavorito={(v) => void favorito(p, v)} alDestacar={(v) => void destacar(p, v)}
-      alCopiar={(n) => { void copiarTexto(n).then(() => alAvisar('success', `Copiado: ${n}`)).catch(() => alAvisar('error', 'No se pudo copiar.')) }} />
+      alCopiar={copiar} trato={tratoDe(p.id)} />
   )
+
+  const copiar = (n: string) => { void copiarTexto(n).then(() => alAvisar('success', `Copiado: ${n}`)).catch(() => alAvisar('error', 'No se pudo copiar.')) }
+  const tarjeta = (p: Persona, clave: string, orden: number) => {
+    const inst = p.institucion_id ? porId.get(p.institucion_id) : undefined
+    return (
+      <TarjetaPersona key={`${clave}-${p.id}`} p={p} orden={orden} linea={lineaSecundaria(p, inst, clave === 'favoritos' ? [] : [modo, segundo, tercero])}
+        marca={seleccionando ? seleccion.has(p.id) : undefined} elegido={abierto?.id === p.id}
+        alElegir={() => (seleccionando ? alternarUno(p.id) : abrir(p))} alCopiar={copiar} />
+    )
+  }
+  // Dos columnas (lo de la izquierda y la ficha): siempre con la lista; con las tarjetas, solo mientras hay una ficha abierta.
+  const dosColumnas = ancha && (forma === 'lista' || Boolean(abierto))
+  const recogida = dosColumnas && listaRecogida
+  // El ancho de la lista se ajusta arrastrando su borde derecho (2026-12-13, Edison: «opción para ajustar la columna de
+  // contactos»); se recuerda en este equipo y un doble clic lo devuelve al de fábrica.
+  const [anchoLista, setAnchoListaEstado] = useState<number | null>(() => {
+    try { const n = Number(localStorage.getItem('qillqa_contactos_ancho')); return n >= 280 && n <= 900 ? n : null } catch { return null }
+  })
+  const setAnchoLista = (n: number | null) => {
+    setAnchoListaEstado(n)
+    try { if (n === null) localStorage.removeItem('qillqa_contactos_ancho'); else localStorage.setItem('qillqa_contactos_ancho', String(n)) } catch { /* sin almacenamiento */ }
+  }
+  const cajaLista = useRef<HTMLDivElement | null>(null)
+  const arrastrarAncho = (e: PunteroReact<HTMLDivElement>) => {
+    const caja = cajaLista.current
+    if (!caja) return
+    e.preventDefault()
+    const izquierda = caja.getBoundingClientRect().left
+    const tope = Math.max(320, Math.min(900, window.innerWidth - izquierda - 380))
+    const mover = (ev: PointerEvent) => setAnchoListaEstado(Math.round(Math.max(280, Math.min(tope, ev.clientX - izquierda - 8))))
+    const soltar = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', mover)
+      window.removeEventListener('pointerup', soltar)
+      document.body.style.userSelect = ''
+      setAnchoLista(Math.round(Math.max(280, Math.min(tope, ev.clientX - izquierda - 8))))
+    }
+    document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', mover)
+    window.addEventListener('pointerup', soltar)
+  }
 
   const abrir = (p: Persona) => {
     const c = new URLSearchParams(consulta)
     c.set('contacto', String(p.id))
     abiertaAqui.current = !ancha
     setConsulta(c, { replace: ancha })
+    // En la vista dividida, lo que se le envió y lo que envió se ven al lado (2026-12-13): la Bandeja y la Mesa de
+    // Partes que estén en su lista lo buscan por nombre. Solo al elegirlo aquí, no cuando otro panel trajo su ficha.
+    for (const modulo of ['documentos', 'recibidos']) {
+      window.dispatchEvent(new CustomEvent('qillqa:mostrar-relacionado', { detail: { ruta: `/${modulo}?q=${encodeURIComponent(p.nombre)}`, lista: true } }))
+    }
   }
   const cerrar = () => {
     if (abiertaAqui.current) {
@@ -661,8 +794,10 @@ export default function VistaContactos({
       alDestacar={(v) => void destacar(abierto, v)}
       alVerInstitucion={alVerInstitucion}
       alDesactivar={() => alDesactivar(abierto)}
+      alRelevar={(nueva) => { alAvisar('success', `Relevo registrado: entra ${nueva.nombre}.`); alRecargar(); abrir(nueva) }}
       alEtiqueta={(e) => { setEtiqueta(e); setSoloFavoritos(false); if (!ancha) cerrar() }}
-      alCerrar={ancha ? undefined : cerrar}
+      alCerrar={ancha && forma === 'lista' ? undefined : cerrar}
+      cerrarConEquis={ancha}
       alAvisar={alAvisar}
       alVisita={invitado ? undefined : () => setVisitaDe(abierto)}
       versionVisitas={versionVisitas}
@@ -670,7 +805,7 @@ export default function VistaContactos({
   )
 
   const cargando = personas === null
-  const filtrando = Boolean(q.trim() || etiqueta || soloFavoritos || soloVisitas || soloDestacados || lugar || inactivos)
+  const filtrando = Boolean(q.trim() || etiqueta || soloFavoritos || soloVisitas || soloDestacados || lugar || inactivos || dato)
   const limpiarFiltros = () => { setEtiqueta(''); setSoloFavoritos(false); setSoloVisitas(false); setSoloDestacados(false); setInactivos(false) }
   const exportarVisitas = async () => {
     try {
@@ -682,49 +817,61 @@ export default function VistaContactos({
 
   return (
     <Box>
-      <BarraModulo
-        mb={1}
-        alActualizar={alRecargar}
-        principal={!invitado && (
-          <Box sx={{ display: 'flex', gap: 1 }}>
+      {/* La barra y los filtros se recogen (2026-12-13, Edison, en un panel chico de la vista dividida: «poder ocultar»):
+          siguen montados y, recogidos, la línea del conteo dice qué se busca y trae la flecha que los devuelve. */}
+      <Box sx={{ display: barraOculta ? 'none' : 'block' }}>
+      {/* LA FRANJA (el mosaico, 2026-12-13): «Directorio» con lo que la base tiene de verdad y, a la derecha, lo que antes
+          iba en la barra del módulo: el buscador, «Nuevo contacto», «Registrar visita», actualizar y «⋮». */}
+      <FranjaTitulo titulo="Directorio" vacio={cargando ? undefined : 'Aún no hay contactos.'} sx={{ mb: 1.5 }}
+        contexto={cargando ? undefined : [
+          { n: activos.length, texto: 'personas', uno: 'persona' },
+          { n: todas.length, texto: 'instituciones', uno: 'institución', alPulsar: () => setConsulta(new URLSearchParams({ pestana: 'instituciones' })) },
+          { n: nFavoritos, texto: 'favoritos', uno: 'favorito' },
+          { n: nVisitas, texto: 'con visitas', uno: 'con visitas' },
+        ]}>
+        <TextField
+          type="search"
+          size="small"
+          placeholder="Buscar contactos"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          sx={{ flex: '1 1 160px', width: { md: 260 }, minWidth: 0, '& .MuiOutlinedInput-root': { borderRadius: '22px', bgcolor: PALETA.fondo, height: 44, '& fieldset': { borderColor: 'transparent' } } }}
+          InputProps={{
+            startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
+            endAdornment: q ? <IconButton size="small" onClick={() => setQ('')} aria-label="Limpiar la búsqueda"><CloseIcon fontSize="small" /></IconButton> : undefined,
+          }}
+          inputProps={{ 'aria-label': 'Buscar contactos por nombre, cargo, institución, celular, correo o etiqueta' }}
+        />
+        {!invitado && (
+          <>
             {/* Con una ficha abierta al lado, «Nuevo contacto» se delinea: la ficha manda (Von Restorff, 2026-11-14). */}
-            <Button variant={abierto ? 'outlined' : 'contained'} disableElevation startIcon={<PersonAddAltOutlinedIcon />} onClick={() => setEditar({ ...PERS_VACIA })} sx={{ whiteSpace: 'nowrap', borderRadius: 5, px: 2 }}>
+            <Button variant={abierto ? 'outlined' : 'contained'} disableElevation startIcon={<PersonAddAltOutlinedIcon />} onClick={() => setEditar({ ...PERS_VACIA })} sx={{ order: 2, whiteSpace: 'nowrap', borderRadius: '22px', height: 44, px: 2 }}>
               Nuevo contacto
             </Button>
             {/* El alta rápida de quien vino a la entidad: el contacto con su visita, en una sola ventana. */}
             <Button variant="outlined" startIcon={<HowToRegOutlinedIcon />} onClick={() => setEditar({ ...PERS_VACIA, etiquetas: ['Visita a la entidad'] })}
-              sx={{ whiteSpace: 'nowrap', borderRadius: 5, px: 1.75, bgcolor: 'background.paper' }}>
+              sx={{ order: 2, whiteSpace: 'nowrap', borderRadius: '22px', height: 44, px: 1.75, bgcolor: 'background.paper' }}>
               {ancha ? 'Registrar visita' : 'Visita'}
             </Button>
-          </Box>
+          </>
         )}
-        mas={[
-          !invitado && { etiqueta: 'Importar contactos (.vcf, .csv)', icono: <UploadFileOutlinedIcon fontSize="small" />, alPulsar: () => setImportar(true) },
-          !invitado && { etiqueta: 'Descargar contactos (Excel, Markdown, vCard)…', icono: <FileDownloadOutlinedIcon fontSize="small" />, alPulsar: () => setDescargar(true) },
-          !invitado && { etiqueta: nRepetidos ? `Revisar repetidos (${nRepetidos})` : 'Revisar repetidos', icono: <ContentCopyOutlinedIcon fontSize="small" />, alPulsar: () => setVerRepetidos(true) },
-          esAdmin && { etiqueta: 'Ordenar instituciones', icono: <AccountTreeOutlinedIcon fontSize="small" />, alPulsar: () => setVerOrdenar(true) },
-          !invitado && { etiqueta: 'Registro de visitas (Excel)', icono: <TableViewOutlinedIcon fontSize="small" />, alPulsar: () => void exportarVisitas() },
-          !invitado && { etiqueta: 'Etiquetas', icono: <LabelOutlinedIcon fontSize="small" />, alPulsar: () => setGestionar(true) },
-          ...masAcciones,
-        ]}
-      >
-        <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
-          <TextField
-            fullWidth
-            type="search"
-            size="small"
-            placeholder="Buscar contactos"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            sx={{ '& .MuiOutlinedInput-root': { borderRadius: 6, bgcolor: 'background.paper', height: 44 } }}
-            InputProps={{
-              startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
-              endAdornment: q ? <IconButton size="small" onClick={() => setQ('')} aria-label="Limpiar la búsqueda"><CloseIcon fontSize="small" /></IconButton> : undefined,
-            }}
-            inputProps={{ 'aria-label': 'Buscar contactos por nombre, cargo, institución, celular, correo o etiqueta' }}
-          />
+        {/* En el celular, actualizar y «⋮» van junto al buscador y las dos acciones bajan a su línea. */}
+        <Box sx={{ order: { xs: 1, md: 3 }, flexShrink: 0 }}>
+        <BarraModulo
+          mb={0}
+          alActualizar={alRecargar}
+          mas={[
+            !invitado && { etiqueta: 'Importar contactos (.vcf, .csv)', icono: <UploadFileOutlinedIcon fontSize="small" />, alPulsar: () => setImportar(true) },
+            !invitado && { etiqueta: 'Descargar contactos (Excel, Markdown, vCard)…', icono: <FileDownloadOutlinedIcon fontSize="small" />, alPulsar: () => setDescargar(true) },
+            !invitado && { etiqueta: nRepetidos ? `Revisar repetidos (${nRepetidos})` : 'Revisar repetidos', icono: <ContentCopyOutlinedIcon fontSize="small" />, alPulsar: () => setVerRepetidos(true) },
+            esAdmin && { etiqueta: 'Ordenar instituciones', icono: <AccountTreeOutlinedIcon fontSize="small" />, alPulsar: () => setVerOrdenar(true) },
+            !invitado && { etiqueta: 'Registro de visitas (Excel)', icono: <TableViewOutlinedIcon fontSize="small" />, alPulsar: () => void exportarVisitas() },
+            !invitado && { etiqueta: 'Etiquetas', icono: <LabelOutlinedIcon fontSize="small" />, alPulsar: () => setGestionar(true) },
+            ...masAcciones,
+          ]}
+        />
         </Box>
-      </BarraModulo>
+      </FranjaTitulo>
 
       {/* Filtros (2026-11-08, el rediseño: antes, una fila de pastillas): lo fijo en un control segmentado y las etiquetas
           del equipo, que pueden ser muchas, en un desplegable con su cuenta. */}
@@ -746,10 +893,27 @@ export default function VistaContactos({
             {etiquetasOrdenadas.map((e) => <MenuItem key={e.nombre} value={e.nombre}>{e.nombre} · {e.n}</MenuItem>)}
           </TextField>
         )}
+        <BotonRecoger lado="arriba" rotulo="Ocultar la búsqueda y los filtros" alPulsar={alternarBarra} sx={{ ml: 'auto' }} />
+      </Box>
+      {/* Las cifras de lo que se ve (2026-12-13, como en la Mesa de Partes): cuántos hay y qué dato tienen o les falta. Se
+          cuentan sobre la lista ya filtrada por lo de arriba; un toque deja solo esos y otro los devuelve todos. */}
+      {!cargando && (
+        <FilaTeselas etiqueta="Cifras de los contactos" minimo={140} sx={{ mb: { xs: 1.5, md: 1.5 } }}>
+          {/* La que manda, en tinta: cuántos hay con lo de arriba puesto; con una cifra elegida, un toque los devuelve todos. */}
+          <Tesela tinta etiqueta={base.length === 1 ? 'contacto' : 'contactos'} n={base.length} orden={1}
+            nota={lugares.find((l) => l.clave === lugar)?.nombre}
+            alPulsar={dato ? () => setDato('') : undefined} titulo={dato ? 'Verlos todos' : undefined} />
+          {(['celular', 'correo', 'sin_contacto', 'sin_institucion'] as const).map((d, i) => (
+            <Tesela key={d} etiqueta={ROTULO_DATO[d]} n={cifras[d]} orden={i + 2} activa={dato === d} alerta={d === 'sin_contacto' && cifras[d] > 0}
+              parte={parteDe(cifras[d], base.length)} alPulsar={() => setDato(dato === d ? '' : d)}
+              titulo={dato === d ? 'Quitar este filtro' : d === 'sin_institucion' ? 'Ver solo los que no tienen institución ni organización' : 'Ver solo estos'} />
+          ))}
+        </FilaTeselas>
+      )}
       </Box>
 
       {nRepetidos > 0 && !invitado && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, px: 1.5, py: 0.75, borderRadius: 2.5, border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, px: 2, py: 0.75, borderRadius: '16px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
           <ContentCopyOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
           <Typography variant="body2" sx={{ flex: 1 }}>
             {nRepetidos === 1 ? 'Hay un contacto repetido.' : `Hay ${nRepetidos} contactos repetidos.`}
@@ -792,20 +956,48 @@ export default function VistaContactos({
       )}
       {cargando && <LinearProgress sx={{ mb: 2 }} />}
       {!cargando && (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(320px, 420px) minmax(0, 1fr)', lg: 'minmax(360px, 480px) minmax(0, 1fr)' }, gap: { md: 2.5 }, alignItems: 'start' }}>
-          <Box sx={{ minWidth: 0, mx: { xs: -1.5, sm: 0 } }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: { xs: 1.5, sm: 2 }, mb: 0.25, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: recogida ? `${ANCHO_RIEL}px minmax(0, 1fr)` : !dosColumnas ? 'minmax(0, 1fr)'
+          : forma === 'tarjetas' ? 'minmax(0, 1fr) minmax(360px, 460px)' : anchoLista ? { xs: 'minmax(0, 1fr)', md: `${anchoLista}px minmax(0, 1fr)` } : { xs: 'minmax(0, 1fr)', md: 'minmax(320px, 420px) minmax(0, 1fr)', lg: 'minmax(360px, 480px) minmax(0, 1fr)' }, gap: { md: recogida ? 1 : 2.5 }, alignItems: 'start' }}>
+          {recogida && <RielLista rotulo="Mostrar la lista de contactos" alPulsar={alternarLista} arriba="calc(var(--marco-alto, 0px) + 16px)" />}
+          <Box ref={cajaLista} sx={{ minWidth: 0, display: recogida ? 'none' : 'block', position: 'relative' }}>
+            {dosColumnas && <AsaLista rotulo="Ocultar la lista de contactos" alPulsar={alternarLista} hueco={20} arriba="calc(var(--marco-alto, 0px) + 16px)" />}
+            {dosColumnas && forma === 'lista' && (
+              <Box role="separator" aria-orientation="vertical" aria-label="Ajustar el ancho de la lista de contactos" title="Arrastre para ajustar el ancho; doble clic, el de fábrica"
+                onPointerDown={arrastrarAncho} onDoubleClick={() => setAnchoLista(null)}
+                sx={{ display: { xs: 'none', md: 'block' }, position: 'absolute', top: 56, bottom: 0, right: -15, width: 10, cursor: 'col-resize', zIndex: 2, touchAction: 'none',
+                  '&::after': { content: '""', position: 'absolute', top: 0, bottom: 0, left: 4, width: 2, borderRadius: 1, bgcolor: 'transparent', transition: 'background-color 120ms' },
+                  '&:hover::after, &:active::after': { bgcolor: 'divider' } }} />
+            )}
+            {/* La lista, en su ficha: arriba el conteo y cómo se ve; debajo, los grupos y sus filas. */}
+            <Box sx={{ ...FICHA, overflow: 'hidden', pt: 1, pb: { xs: 0.5, md: 0.75 }, px: { md: 0.75 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: { xs: 1.5, sm: 2, md: 1.25 }, mb: 0.25, flexWrap: 'wrap' }}>
               {/* El conteo va a la izquierda y los menús a la derecha; si no caben, los menús bajan de línea y el conteo
                   se corta con puntos (2026-10-27: antes se montaban al elegir un lugar). El lugar elegido lo dice su menú. */}
+              {barraOculta && (
+                <PestanaPanel lado="arriba" rotulo="Mostrar la búsqueda y los filtros" alPulsar={alternarBarra} sx={{ mr: 0.5 }} />
+              )}
               <Typography variant="caption" color="text.secondary" component="p" sx={{ mr: 'auto', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {lista.length.toLocaleString('es-PE')} contacto{lista.length === 1 ? '' : 's'}
-                {etiqueta ? ` con la etiqueta «${etiqueta}»` : ''}{soloFavoritos ? ' favoritos' : ''}{soloVisitas ? ' con visitas' : ''}{inactivos ? ' inactivos' : ''}
+                {etiqueta ? ` con la etiqueta «${etiqueta}»` : ''}{soloFavoritos ? ' favoritos' : ''}{soloDestacados ? ' destacados' : ''}{soloVisitas ? ' con visitas' : ''}{inactivos ? ' inactivos' : ''}{dato ? ` ${ROTULO_DATO[dato]}` : ''}
+                {barraOculta && q.trim() ? ` · buscando «${q.trim()}»` : ''}
               </Typography>
+              {/* Lista o tarjetas: dos botones juntos, el elegido sobre su superficie. */}
+              <Box role="group" aria-label="Forma de ver los contactos" sx={{ display: 'inline-flex', p: 0.25, gap: 0.25, borderRadius: 999, bgcolor: 'action.hover', flexShrink: 0 }}>
+                {([['lista', 'Ver como lista', <ViewListOutlinedIcon key="l" />], ['tarjetas', 'Ver como tarjetas', <GridViewOutlinedIcon key="t" />]] as const).map(([f, rotulo, icono]) => (
+                  <Tooltip key={f} title={rotulo} disableInteractive>
+                    <ButtonBase onClick={() => setForma(f)} aria-label={rotulo} aria-pressed={forma === f} focusRipple
+                      sx={{ width: 28, height: 24, '@media (pointer: coarse)': { width: 44, height: 36 }, borderRadius: 999, color: forma === f ? 'text.primary' : 'text.secondary',
+                        bgcolor: forma === f ? 'background.paper' : 'transparent', boxShadow: forma === f ? '0 1px 2px rgba(0,0,0,.12)' : 'none', '& svg': { fontSize: 16 } }}>
+                      {icono}
+                    </ButtonBase>
+                  </Tooltip>
+                ))}
+              </Box>
               {/* Lugar y tres niveles en un panel (2026-11-08; cuatro filas desde el 2026-11-14): rótulos en una columna fija y
                   cada valor a todo el ancho de la otra, así todo queda alineado. Solo se ofrece lo que aún distingue algo
                   dentro del lugar elegido y lo que no repite un nivel de arriba. */}
               <ButtonBase onClick={(e) => setAnclaVista(e.currentTarget)} aria-label="Lugar y grupos"
-                sx={{ fontSize: 13, gap: 0.5, px: 1, py: 0.25, minHeight: 24, maxWidth: '100%', borderRadius: 999, border: '1px solid', borderColor: lugar ? 'primary.main' : 'divider', color: lugar ? 'primary.main' : 'text.secondary', flexShrink: 0 }}>
+                sx={{ fontSize: 13, gap: 0.5, px: 1, py: 0.25, minHeight: 24, maxWidth: '100%', borderRadius: 999, border: '1px solid', borderColor: lugar ? 'text.primary' : 'divider', color: lugar ? 'text.primary' : 'text.secondary', flexShrink: 0 }}>
                 <TuneIcon sx={{ fontSize: 16 }} />
                 <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {[lugares.find((l) => l.clave === lugar)?.nombre, AGRUPACIONES.find((a) => a.v === modo)?.t ?? 'Agrupar'].filter(Boolean).join(' · ')}
@@ -832,6 +1024,13 @@ export default function VistaContactos({
                       <Typography component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>Y por</Typography>
                       <Selector etiqueta="Y por" valor={ypor} alElegir={(v) => ponerNiveles([agrupacion, luego, v as Agrupacion | ''])}
                         opciones={[{ v: '', t: 'Nada' }, ...AGRUPACIONES.filter((a) => a.v !== 'letra' && a.v !== agrupacion && a.v !== luego && modoPermitido(a.v, nivelLugar)).map((a) => ({ v: a.v, t: rotuloModo(a) }))]} />
+                    </>
+                  )}
+                  {agrupacion !== 'letra' && (
+                    <>
+                      <Typography component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>Orden</Typography>
+                      <Selector etiqueta="Orden dentro de cada grupo" valor={jer.todos ? 'jerarquia' : 'nombre'} alElegir={(v) => setJer({ todos: v === 'jerarquia', grupos: [] })}
+                        opciones={[{ v: 'nombre', t: 'Alfabético' }, { v: 'jerarquia', t: 'Por jerarquía, en todos' }]} />
                     </>
                   )}
                 </Box>
@@ -865,27 +1064,29 @@ export default function VistaContactos({
                     <Box key={x.clave} component="section" aria-label={rotulo}>
                       <Encabezado titulo={x.titulo} n={x.n ?? x.contactos.length} nivel={nivel} cerrado={x.cerrado}
                         alAlternar={nivel > 1 || plegable ? () => alternar(k) : undefined}
-                        seleccion={seleccionando ? estadoGrupo(k) : undefined} alSeleccionar={() => alternarGrupo(k)} />
+                        seleccion={seleccionando ? estadoGrupo(k) : undefined} alSeleccionar={() => alternarGrupo(k)}
+                        jerarquia={porJerarquia(k)}
+                        alJerarquia={modo !== 'letra' && !x.subgrupos && x.clave !== 'favoritos' && !seleccionando && (x.n ?? x.contactos.length) > 1 ? () => alternarJerarquia(k) : undefined} />
                       {x.cerrado ? null : x.subgrupos
                         ? x.subgrupos.map((sub) => pintar(sub, [...ruta, x.clave], Math.min(nivel + 1, 3) as 2 | 3, [...titulos, x.titulo]))
-                        : x.contactos.map((p) => fila(p, x.clave, nivel))}
+                        : forma === 'tarjetas' ? (
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(auto-fill, minmax(232px, 1fr))' }, gap: 1.25, pl: SANGRIA[nivel], pr: MARGEN, pt: 0.75, pb: 1 }}>
+                            {x.contactos.map((p, i) => tarjeta(p, x.clave, i))}
+                          </Box>
+                        ) : x.contactos.map((p) => fila(p, x.clave, nivel))}
                     </Box>
                   )
                 }
                 return pintar(g, [], 1, [])
               })}
               {lista.length === 0 && (
-                <Box sx={{ textAlign: 'center', py: 5, px: 2 }}>
-                  <Typography variant="body2" color="text.secondary">
-                    {filtrando ? 'Nadie coincide con la búsqueda o el filtro.' : 'Aún no hay contactos.'}
-                  </Typography>
-                  {!filtrando && !invitado && (
-                    <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', mt: 1.5, flexWrap: 'wrap' }}>
+                <VacioFicha icono={<SearchIcon />} titulo={filtrando ? 'Nadie coincide con la búsqueda o el filtro.' : 'Aún no hay contactos.'}
+                  accion={!filtrando && !invitado ? (
+                    <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', flexWrap: 'wrap' }}>
                       <Button variant="outlined" onClick={() => setEditar({ ...PERS_VACIA })}>Nuevo contacto</Button>
                       <Button variant="outlined" onClick={() => setImportar(true)}>Importar contactos</Button>
                     </Box>
-                  )}
-                </Box>
+                  ) : undefined} />
               )}
               {pintadas < totalFilas && (
                 <Button fullWidth onClick={() => setCuantos((n) => n + POR_PAGINA)} sx={{ mt: 1 }}>
@@ -893,16 +1094,13 @@ export default function VistaContactos({
                 </Button>
               )}
             </Desplazable>
+            </Box>
           </Box>
-          {ancha && (
+          {dosColumnas && (
             // La caja pegajosa mide lo visible desde su borde (altoVisible.ts); la ficha se desplaza dentro de ella.
             <Box ref={cajaFicha} sx={{ minWidth: 0, position: 'sticky', top: 'calc(var(--marco-alto, 0px) + 12px)', maxHeight: 'calc(100dvh - 24px - var(--marco-alto, 0px))', display: 'flex', flexDirection: 'column' }}>
-              <Desplazable sx={{ flex: '0 1 auto', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 3, overflow: 'hidden' }}>
-                {ficha || (
-                  <Box sx={{ p: 5, textAlign: 'center' }}>
-                    <Typography variant="body2" color="text.secondary">Elija un contacto para ver su ficha.</Typography>
-                  </Box>
-                )}
+              <Desplazable sx={{ flex: '0 1 auto', ...FICHA, overflow: 'hidden' }}>
+                {ficha || <VacioFicha icono={<PersonAddAltOutlinedIcon />} titulo="Elija un contacto para ver su ficha." />}
               </Desplazable>
             </Box>
           )}

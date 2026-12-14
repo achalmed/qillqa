@@ -10,12 +10,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import ve_generador_prompts
+from tiqsi.modulo import opcional
+
+from app.config import config, ve_generador_prompts
 from app.db import obtener_sesion
-from app.servicios import limites_ingreso, modulos, perfil
+from app.servicios import limites_ingreso, mini_app, modulos, perfil
 from app.servicios.cuentas import DOMINIO
 from app.modelos import SolicitudClave, Usuario
 from app.seguridad import (
+    VIA_TELEGRAM,
     crear_token,
     hashear_clave,
     usuario_autenticado,
@@ -29,6 +32,12 @@ router = APIRouter(prefix="/api/auth", tags=["autenticación"])
 class Credenciales(BaseModel):
     usuario: str
     clave: str
+
+
+class IngresoTelegram(BaseModel):
+    """El `initData` que Telegram entrega a la Mini App (no es una credencial escrita por nadie: es una firma)."""
+
+    init_data: str = Field(max_length=4096)
 
 
 class CambioClavePropia(BaseModel):
@@ -95,6 +104,83 @@ async def iniciar_sesion(
 async def _pide_datos(sesion: AsyncSession, usuario: Usuario) -> bool:
     cfg = perfil.normalizar_primer_ingreso(await modulos.ajuste_cacheado(sesion, perfil.CLAVE_PRIMER_INGRESO))
     return perfil.pide_bienvenida(usuario, cfg)
+
+
+# Lo que cuenta el límite de intentos cuando se entra por la Mini App: no hay un usuario escrito que contar, así que
+# se cuenta la conexión. Un atacante que pruebe `initData` inventados queda igual de limitado que probando claves.
+_ETIQUETA_TELEGRAM = "«telegram»"
+
+
+@router.post("/telegram")
+async def iniciar_sesion_telegram(
+    datos: IngresoTelegram,
+    peticion: Request,
+    sesion: AsyncSession = Depends(obtener_sesion),
+) -> dict:
+    """La sesión de la MINI APP de Telegram (2026-12-09, `docs/plataforma/propuesta-mini-app-telegram.md`).
+
+    No es una puerta nueva: es un CANJE, como los tokens de carga y los de studios. Telegram firma con el token del
+    bot los datos de quien abrió la Mini App; el puente comprueba esa firma (el token es suyo, no de Qillqa) y dice a
+    qué cuenta de Qillqa está vinculada; Qillqa emite la sesión de siempre, con dos diferencias: lleva
+    `via: "telegram"` y dura `QILLQA_TELEGRAM_HORAS_SESION` horas en vez de las doce de la web. Lo que esa marca no
+    deja hacer está en `seguridad.vedado_en_telegram`.
+
+    Nunca dice «usuario o contraseña incorrectos», porque aquí nadie escribió ninguna: un 403 significa que esa
+    cuenta de Telegram no está vinculada a una de Qillqa, y el mensaje lo explica.
+    """
+    ip = limites_ingreso.conexion(peticion)
+    limites_ingreso.antes_de_ingresar(ip, _ETIQUETA_TELEGRAM)
+    chat = opcional("conversaciones.v1")
+    quien = getattr(chat, "ingreso_telegram", None) if chat is not None else None
+    if quien is None:
+        # El chat no está montado, o es de antes de esta capacidad: la Mini App no puede identificar a nadie.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El puente con Telegram no está disponible. Abra Qillqa en el navegador.",
+        )
+    identidad = quien(datos.init_data, config.qillqa_telegram_segundos_initdata)
+    if identidad is None:
+        limites_ingreso.ingreso_fallido(ip, _ETIQUETA_TELEGRAM)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Esta cuenta de Telegram no está vinculada a una de Qillqa. Pida que la vinculen en "
+                   "Administración, o entre al sistema desde el navegador.",
+        )
+    usuario = (
+        await sesion.execute(
+            select(Usuario).where(Usuario.nombre_usuario == identidad["usuario"])
+        )
+    ).scalar_one_or_none()
+    if usuario is None or not usuario.activo:
+        limites_ingreso.ingreso_fallido(ip, _ETIQUETA_TELEGRAM)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="La cuenta vinculada a esta cuenta de Telegram ya no está activa.",
+        )
+    if usuario.debe_cambiar_clave:
+        # Si no, queda encerrada: entraría sin poder hacer nada y sin poder arreglarlo, porque cambiar la contraseña
+        # es justamente una de las cosas que una sesión de Telegram no puede pedir.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Primero entre desde el navegador para elegir su contraseña; después podrá usar Qillqa aquí.",
+        )
+    return {
+        "token": crear_token(usuario, via=VIA_TELEGRAM, horas=config.qillqa_telegram_horas_sesion),
+        # A dónde iba el enlace que abrió la Mini App, ya autenticado (viajó dentro de la firma, no en la URL). La
+        # web lo abre con `/ir?a=<entidad>`, la misma página de siempre.
+        "entidad": mini_app.entidad_de_start_param(identidad["start_param"]),
+        "usuario": {
+            "nombre": usuario.nombre_completo,
+            # La cuenta con que se entró: la web la guarda como cualquier ingreso (`qillqa_usuario`).
+            "cuenta": usuario.nombre_usuario,
+            "rol": usuario.rol,
+            "debe_cambiar_clave": False,
+            "debe_completar_datos": await _pide_datos(sesion, usuario),
+            "generador_prompts": ve_generador_prompts(usuario.nombre_usuario),
+            # La pantalla lo usa para saludar con el nombre de Telegram cuando no coincide con el de la cuenta.
+            "telegram": identidad.get("usuario_telegram", ""),
+        },
+    }
 
 
 @router.post("/clave")

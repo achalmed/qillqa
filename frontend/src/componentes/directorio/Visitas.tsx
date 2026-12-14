@@ -7,9 +7,9 @@
  *     color; un toque pone o quita; «Otra» crea una nueva.
  *   · `CamposVisita`: fecha (hoy), motivo y dónde, lo mismo en el alta rápida y en «Registrar visita».
  *   · `DialogoVisita`: registrar una visita de un contacto que ya existe.
- *   · `ListaVisitas`: las visitas de un contacto en su ficha, con quitar (quien la anotó o el administrador).
+ *   · Las visitas de un contacto se ven en su ficha dentro del historial de trato (`HistorialDeTrato.tsx`, 2026-12-13).
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -26,8 +26,6 @@ import Typography from '@mui/material/Typography'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import { api } from '../../api'
-import { esAdmin } from '../../navegacion'
-import { idDelToken } from '@qillqa/rimay/publico'
 import { ETIQUETAS_PROPUESTAS, colorEtiqueta, plano } from './contactos'
 import { TITULO_GRUPO } from './estilos'
 
@@ -57,7 +55,6 @@ export const visitaVacia = (): DatosVisita => ({ fecha: hoyLocal(), motivo: '', 
 
 const DONDE = ['Despacho', 'Oficina', 'Semana de representación', 'Actividad en la provincia']
 
-const dma = (iso: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '')
 
 /** Una pastilla tenue con su punto de color: elegida, con el borde y un velo del color. */
 export function PastillaEtiqueta({ nombre, elegida, alPulsar, titulo, cuenta }: {
@@ -182,47 +179,5 @@ export function DialogoVisita({ persona, alCerrar, alRegistrada }: {
         <Button variant="contained" disableElevation onClick={() => void guardar()} disabled={guardando || !v.fecha}>Registrar</Button>
       </DialogActions>
     </Dialog>
-  )
-}
-
-export function ListaVisitas({ personaId, version, alAvisar }: { personaId: number; version: number; alAvisar: (tipo: 'success' | 'error', texto: string) => void }) {
-  const [lista, setLista] = useState<Visita[] | null>(null)
-  const yo = idDelToken(localStorage.getItem('qillqa_token'))
-  const admin = esAdmin()
-  const cargar = useCallback(() => {
-    api<Visita[]>(`/api/directorio/personas/${personaId}/visitas`).then(setLista).catch(() => setLista([]))
-  }, [personaId])
-  useEffect(() => { setLista(null); cargar() }, [cargar, version])
-  const quitar = async (v: Visita) => {
-    try {
-      await api(`/api/directorio/visitas/${v.id}`, { method: 'DELETE' })
-      cargar()
-    } catch (e) {
-      alAvisar('error', e instanceof Error ? e.message : 'No se pudo quitar la visita.')
-    }
-  }
-  if (!lista?.length) return null
-  return (
-    <Box sx={{ mt: 2 }}>
-      <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
-        Visitas · {lista.length}
-      </Typography>
-      <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3, bgcolor: 'background.paper' }}>
-        {lista.map((v, i) => (
-          <Box key={v.id} sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', px: 1.75, py: 1, borderTop: i ? '1px solid' : 'none', borderColor: 'divider' }}>
-            <Typography sx={{ fontSize: 14, fontWeight: 600, minWidth: 82, fontVariantNumeric: 'tabular-nums' }}>{dma(v.fecha)}</Typography>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>{v.motivo || 'Sin motivo anotado'}</Typography>
-              <Typography variant="caption" color="text.secondary">{[v.donde, v.registro && `anotó ${v.registro}`].filter(Boolean).join(' · ')}</Typography>
-            </Box>
-            {(admin || (yo && v.registrado_por === yo)) && (
-              <Tooltip title="Quitar esta visita">
-                <IconButton size="small" onClick={() => void quitar(v)} aria-label={`Quitar la visita del ${dma(v.fecha)}`}><CloseIcon sx={{ fontSize: 16 }} /></IconButton>
-              </Tooltip>
-            )}
-          </Box>
-        ))}
-      </Box>
-    </Box>
   )
 }

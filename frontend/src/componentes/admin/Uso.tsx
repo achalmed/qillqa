@@ -46,7 +46,7 @@ const cuando = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-P
 
 function Bloque({ titulo, children, nota }: { titulo: string; nota?: string; children: React.ReactNode }) {
   return (
-    <Box sx={{ border: '1px solid', borderColor: PALETA.borde, borderRadius: 2, bgcolor: PALETA.superficie, p: { xs: 1.5, sm: 2 }, minWidth: 0 }}>
+    <Box sx={{ border: '1px solid', borderColor: PALETA.borde, borderRadius: '16px', bgcolor: PALETA.superficie, p: { xs: 1.5, sm: 2 }, minWidth: 0 }}>
       <Typography sx={{ fontWeight: 600, mb: nota ? 0 : 1 }}>{titulo}</Typography>
       {nota && <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>{nota}</Typography>}
       {children}

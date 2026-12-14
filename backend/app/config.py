@@ -22,6 +22,13 @@ class Configuracion(BaseSettings):
     # guardadas de las mesas de partes quedan ilegibles).
     qillqa_boveda_clave: str = ""
     horas_sesion: int = 12
+    # La MINI APP de Telegram (2026-12-09, decisiones §Qillqa se abre dentro de Telegram): una sesión que nace en el
+    # WebView de Telegram dura menos que la de la web, porque ese WebView es menos defendible (el celular puede estar
+    # prestado; la sesión de Telegram puede estar abierta en una computadora compartida). Y su `initData` vale un
+    # minuto: se canjea al abrir, así que no necesita más, y uno copiado de un registro deja de servir. Las dos se
+    # pueden ajustar sin tocar código si la prueba en la calle dice que son incómodas.
+    qillqa_telegram_horas_sesion: int = 2
+    qillqa_telegram_segundos_initdata: int = 60
     # El esquema de la API (`/docs`, `/redoc`, `/openapi.json`) se sirve solo con DOCUMENTACION_API=1 (auditoría AD-04,
     # 2026-11-14): por el enlace público describía cada ruta y cada campo a quien lo pidiera. Para la instancia de prueba.
     documentacion_api: bool = False

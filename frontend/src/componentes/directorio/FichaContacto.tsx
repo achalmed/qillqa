@@ -4,16 +4,18 @@
  * —Llamar, WhatsApp, Correo y Mensaje (si tiene cuenta en el chat)— y una fila por dato con
  * «Copiar». La estrella marca el favorito de quien mira; «Editar» abre el formulario.
  *
- * Debajo, sus VISITAS a la entidad y «Registrar visita» (2026-10-22, registro de visitas) y sus DOCUMENTOS: lo que se le
- * envió, como destinatario o con copia, y lo recibido de él (2026-11-14, DocumentosDeFicha.tsx).
+ * Debajo, su HISTORIAL DE TRATO (2026-12-13, HistorialDeTrato.tsx): en una sola línea de tiempo, sus visitas a la entidad
+ * (2026-10-22), lo que se le envió, como destinatario o con copia, y lo recibido de él (2026-11-14), con las cifras de cada
+ * cosa arriba. La cabecera (2026-12-13): el retrato grande y una fila de acciones redondas de un toque, la primera rellena.
  *
  * Quien tiene cuenta en Qillqa: su nombre, cargo, correo y celular se cambian en Mi perfil o en
  * Administración (docs/arquitectura.md §27); la ficha lo dice y el resto se edita aquí.
  */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import ButtonBase from '@mui/material/ButtonBase'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
@@ -23,6 +25,9 @@ import MenuItem from '@mui/material/MenuItem'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import CheckIcon from '@mui/icons-material/Check'
+import CloseIcon from '@mui/icons-material/Close'
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
 import CallOutlinedIcon from '@mui/icons-material/CallOutlined'
 import ChatOutlinedIcon from '@mui/icons-material/ChatOutlined'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
@@ -42,27 +47,42 @@ import { idDelToken } from '@qillqa/rimay/publico'
 import { FilaDato } from '../perfil/TarjetaContacto'
 import { BotonCrearTarea } from '@qillqa/minka/publico'
 import AvatarContacto from './AvatarContacto'
-import { ListaVisitas, PastillaEtiqueta } from './Visitas'
-import DocumentosDeFicha from './DocumentosDeFicha'
+import { PastillaEtiqueta } from './Visitas'
+import HistorialDeTrato from './HistorialDeTrato'
+import HistorialDeCambios from './HistorialDeCambios'
+import DialogoRelevo from './Relevo'
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
+import { copiarTexto } from '../../copiar'
+import { entrada } from '@qillqa/tiqsi'
+import NotasAdhesivas from '@qillqa/tiqsi/adhesivas'
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined'
 import { enlaceLlamada, enlaceWhatsapp, telefonoLegible } from './contactos'
 import { moduloActivo } from '../../modulos'
 
-function Accion({ texto, icono, href, alPulsar }: { texto: string; icono: React.ReactNode; href?: string; alPulsar?: () => void }) {
+/** Una acción de un toque: un círculo con su icono y, debajo, su nombre. La `principal` va rellena (una sola por ficha). */
+function Accion({ texto, icono, href, alPulsar, principal }: { texto: string; icono: ReactNode; href?: string; alPulsar?: () => void; principal?: boolean }) {
   const externo = href?.startsWith('http')
   const destino = href ? { component: 'a' as const, href, target: externo ? '_blank' : undefined, rel: externo ? 'noopener noreferrer' : undefined } : { onClick: alPulsar }
   return (
-    <Button
-      variant="outlined"
+    <ButtonBase
       {...destino}
+      focusRipple
       sx={{
-        flex: '1 1 0', minWidth: 0, maxWidth: 120, flexDirection: 'column', gap: 0.4, py: 1.1, px: 0.5, borderRadius: 3, borderColor: 'divider',
-        fontSize: 13, lineHeight: 1.2, textTransform: 'none', bgcolor: 'background.paper', '& svg': { fontSize: 24 },
+        flexDirection: 'column', gap: 0.5, width: 68, flexShrink: 0, py: 0.5, borderRadius: 2, fontFamily: 'inherit', color: 'text.primary',
+        '& .accion-circulo': {
+          width: 48, height: 48, borderRadius: '50%', display: 'grid', placeItems: 'center', border: '1px solid',
+          borderColor: principal ? 'primary.main' : 'divider', bgcolor: principal ? 'primary.main' : 'background.paper', color: principal ? 'primary.contrastText' : 'text.primary',
+          transition: 'transform 180ms, box-shadow 180ms, border-color 180ms', '& svg': { fontSize: 20 },
+        },
+        '&:hover .accion-circulo': { transform: 'translateY(-2px)', boxShadow: PALETA.sombra, borderColor: principal ? 'primary.main' : PALETA.bordeFuerte },
+        '&:active .accion-circulo': { transform: 'none' },
+        '&:focus-visible .accion-circulo': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '@media (prefers-reduced-motion: reduce)': { '& .accion-circulo': { transition: 'none' }, '&:hover .accion-circulo': { transform: 'none' } },
       }}
     >
-      {icono}
-      <Box component="span" sx={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{texto}</Box>
-    </Button>
+      <Box component="span" className="accion-circulo">{icono}</Box>
+      <Box component="span" sx={{ maxWidth: '100%', fontSize: 12, lineHeight: 1.2, color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{texto}</Box>
+    </ButtonBase>
   )
 }
 
@@ -74,8 +94,10 @@ export default function FichaContacto({
   alFavorito, alDestacar,
   alVerInstitucion,
   alDesactivar,
+  alRelevar,
   alEtiqueta,
   alCerrar,
+  cerrarConEquis,
   alAvisar,
   alVisita,
   versionVisitas = 0,
@@ -89,10 +111,14 @@ export default function FichaContacto({
   alDestacar: (destacado: boolean) => void
   alVerInstitucion: (id: number) => void
   alDesactivar: () => void
+  /** Tras un relevo de personal: la ficha de quien entró (2026-12-13). */
+  alRelevar?: (nueva: Persona) => void
   /** Tocar una etiqueta filtra la lista por ella. */
   alEtiqueta?: (etiqueta: string) => void
   /** En el celular, la flecha de volver; en escritorio, sin ella (la ficha va al lado). */
   alCerrar?: () => void
+  /** Con la ficha al lado de las tarjetas, cerrar es una equis y no la flecha de volver. */
+  cerrarConEquis?: boolean
   alAvisar: (tipo: 'success' | 'error', texto: string) => void
   /** «Registrar visita» (2026-10-22): abre la ventanita de la visita. */
   alVisita?: () => void
@@ -101,6 +127,8 @@ export default function FichaContacto({
 }) {
   const navegar = useNavigate()
   const [menu, setMenu] = useState<HTMLElement | null>(null)
+  const [relevo, setRelevo] = useState(false)
+  const [copiado, setCopiado] = useState(false)
   const yo = idDelToken(localStorage.getItem('qillqa_token'))
   const invitado = localStorage.getItem('qillqa_rol') === 'invitado'
   const celular = p.celular || ''
@@ -125,12 +153,19 @@ export default function FichaContacto({
     }
   }
 
+  // Lo que se copia de un toque: el celular, o el correo si no hay número.
+  const paraCopiar = celular || p.celular2 || p.telefono || correo || ''
+  const copiar = () => {
+    void copiarTexto(paraCopiar).then(() => { setCopiado(true); window.setTimeout(() => setCopiado(false), 1600) }).catch(() => alAvisar('error', 'No se pudo copiar.'))
+  }
+  // La primera que la persona tenga es la principal (rellena); las demás, delineadas.
   const acciones = [
-    celular && <Accion key="l" texto="Llamar" icono={<CallOutlinedIcon />} href={enlaceLlamada(celular)} />,
-    whatsapp && <Accion key="w" texto="WhatsApp" icono={<WhatsAppIcon />} href={whatsapp} />,
-    correo && <Accion key="c" texto="Correo" icono={<MailOutlineIcon />} href={`mailto:${correo}`} />,
-    puedeChatear && <Accion key="m" texto="Mensaje" icono={<ChatOutlinedIcon />} alPulsar={() => void enviarMensaje()} />,
-  ].filter(Boolean)
+    celular && { k: 'l', texto: 'Llamar', icono: <CallOutlinedIcon />, href: enlaceLlamada(celular) },
+    whatsapp && { k: 'w', texto: 'WhatsApp', icono: <WhatsAppIcon />, href: whatsapp },
+    correo && { k: 'c', texto: 'Correo', icono: <MailOutlineIcon />, href: `mailto:${correo}` },
+    puedeChatear && { k: 'm', texto: 'Mensaje', icono: <ChatOutlinedIcon />, alPulsar: () => void enviarMensaje() },
+    paraCopiar && { k: 'p', texto: copiado ? 'Copiado' : 'Copiar', icono: copiado ? <CheckIcon /> : <ContentCopyOutlinedIcon />, alPulsar: copiar },
+  ].filter(Boolean) as { k: string; texto: string; icono: ReactNode; href?: string; alPulsar?: () => void }[]
 
   const filas: { etiqueta: string; valor: string; copia?: string }[] = [
     celular && { etiqueta: 'Celular', valor: telefonoLegible(celular), copia: celular },
@@ -155,7 +190,7 @@ export default function FichaContacto({
       {/* Barra de la ficha: volver (celular), favorito, editar y «⋮». */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mx: -1 }}>
         {alCerrar && (
-          <IconButton onClick={alCerrar} aria-label="Volver a la lista"><ArrowBackIcon /></IconButton>
+          <IconButton onClick={alCerrar} aria-label={cerrarConEquis ? 'Cerrar la ficha' : 'Volver a la lista'}>{cerrarConEquis ? <CloseIcon /> : <ArrowBackIcon />}</IconButton>
         )}
         <Box sx={{ flex: 1 }} />
         <Tooltip title={p.favorito ? 'Quitar de favoritos' : 'Agregar a favoritos'}>
@@ -179,6 +214,12 @@ export default function FichaContacto({
               Exportar (.vcf)
             </MenuItem>
           )}
+          {!invitado && p.activo && alRelevar && (
+            <MenuItem onClick={() => { setMenu(null); setRelevo(true) }}>
+              <ListItemIcon><SwapHorizIcon fontSize="small" /></ListItemIcon>
+              Relevo: entra otra persona
+            </MenuItem>
+          )}
           {esAdmin && p.activo && (
             <MenuItem onClick={() => { setMenu(null); alDesactivar() }} sx={{ color: 'error.main' }}>
               <ListItemIcon sx={{ color: 'inherit' }}><DeleteOutlineIcon fontSize="small" /></ListItemIcon>
@@ -186,11 +227,16 @@ export default function FichaContacto({
             </MenuItem>
           )}
         </Menu>
+        {alRelevar && <DialogoRelevo p={p} inst={inst} abierto={relevo} alCerrar={() => setRelevo(false)} alRelevar={(n) => { setRelevo(false); alRelevar(n) }} />}
       </Box>
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 0.25, mt: 0.5 }}>
-        <AvatarContacto id={p.id} nombre={p.nombre} foto={p.foto} usuarioId={p.usuario_id} tamano={104} sx={{ mb: 1.25, fontSize: 44 }} />
-        <Typography component="h2" sx={{ fontSize: { xs: 24, sm: 24 }, fontWeight: 400, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
+      {/* `key`: al pasar de una ficha a otra, la cabecera vuelve a entrar. */}
+      <Box key={p.id} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 0.25, mt: 0.5, ...entrada(0) }}>
+        {/* El destacado, como en la lista: un anillo de tinta alrededor del retrato. */}
+        <Box sx={{ borderRadius: '50%', lineHeight: 0, mb: 1.5, boxShadow: p.destacado ? `0 0 0 3px ${PALETA.superficie}, 0 0 0 5px ${PALETA.guinda}` : 'none' }}>
+          <AvatarContacto id={p.id} nombre={p.nombre} foto={p.foto} usuarioId={p.usuario_id} tamano={120} sx={{ fontSize: 48 }} />
+        </Box>
+        <Typography component="h2" sx={{ fontSize: 24, fontWeight: 600, lineHeight: 1.25, letterSpacing: '-0.01em', overflowWrap: 'anywhere' }}>
           {p.nombre}
         </Typography>
         {/* Los dos cargos (2026-10-27): el de la organización con su sigla, y el de la institución sobre su enlace. */}
@@ -211,9 +257,14 @@ export default function FichaContacto({
         )}
         {inst?.siglas && <Typography variant="caption" color="text.secondary" component="p">Siglas: {inst.siglas}</Typography>}
         {!p.activo && <Chip size="small" label="Inactivo: no se sugiere al redactar" sx={{ mt: 0.75 }} />}
+        {!invitado && <HistorialDeCambios personaId={p.id} creado={p.creado_en} actualizado={p.actualizado_en} />}
       </Box>
 
-      {acciones.length > 0 && <Box sx={{ display: 'flex', gap: 1, mt: 2.25, justifyContent: 'center' }}>{acciones}</Box>}
+      {acciones.length > 0 && (
+        <Box key={`a${p.id}`} sx={{ display: 'flex', gap: { xs: 0.25, sm: 1 }, mt: 2, justifyContent: 'center', ...entrada(1) }}>
+          {acciones.map((a, i) => <Accion key={a.k} texto={a.texto} icono={a.icono} href={a.href} alPulsar={a.alPulsar} principal={i === 0} />)}
+        </Box>
+      )}
 
       {filas.length > 0 ? (
         <Box sx={{ mt: 2.25, border: '1px solid', borderColor: 'divider', borderRadius: 3, bgcolor: 'background.paper' }}>
@@ -235,9 +286,10 @@ export default function FichaContacto({
         </Box>
       )}
 
-      <ListaVisitas personaId={p.id} version={versionVisitas} alAvisar={alAvisar} />
+      {/* Las notas adhesivas de la ficha (2026-12-13): apuntes de cada quien o compartidos, sin tocar los datos del contacto. */}
+      <NotasAdhesivas entidad={`persona:${p.id}`} rotulo={p.nombre} sx={{ mt: 2 }} />
 
-      {!invitado && <DocumentosDeFicha personaId={p.id} />}
+      <HistorialDeTrato personaId={p.id} version={versionVisitas} conDocumentos={!invitado} alAvisar={alAvisar} />
 
       {p.notas && (
         <Box sx={{ mt: 2 }}>

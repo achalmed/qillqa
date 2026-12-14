@@ -110,6 +110,11 @@ def _vista() -> dict:
 # la mesa pública. Una ruta nueva sin sesión hace fallar esta prueba: hay que decidirlo a propósito.
 PUBLICAS_CONOCIDAS = {
     "/api/health", "/api/auth/login", "/api/auth/clave", "/api/auth/olvide", "/api/colab/estado",
+    # El ingreso de la MINI APP de Telegram (2026-12-09): es una puerta de entrada, como /auth/login, así que no
+    # puede pedir sesión. Lo que la protege no es una clave sino la firma de Telegram sobre el `initData`, que el
+    # puente comprueba con el token del bot; sin firma válida y sin cuenta vinculada no emite nada, y los intentos
+    # los cuenta el mismo límite del ingreso.
+    "/api/auth/telegram",
     "/api/fototeca/{foto_id}/video", "/api/agenda.ics",
     # «Mis tareas» en JSON (Minka, 2026-10-26): la suite del autor que las lleva a Super Productivity no tiene sesión;
     # la protege la misma dirección secreta del calendario, en la cabecera X-Minka-Token, y solo lee.
@@ -155,6 +160,13 @@ PUBLICAS_CONOCIDAS = {
     # El enlace temporal de una respuesta compartida (Mesa de Partes, 2026-11-14, punku/api_hilo.py): solo el PDF de un token
     # vigente (se guarda su SHA-256); vencido, retirado o desconocido, el mismo 404.
     "/api/publico/compartido/{token}",
+    # La puerta de firma (Qillqasqa, 2026-12-11, qillqasqa/api/puerta_firma.py): la laptop que firma no puede tener
+    # Qillqa ni una sesión abierta, así que estas cuatro piden, en vez de sesión, el CÓDIGO temporal de una puerta que
+    # alguien del equipo abrió (cabecera X-Puerta-Firma; en la base, solo su SHA-256). Dan el PDF vigente de los
+    # documentos de ESA puerta y reciben su firmado, con la validación de cualquier firmado; vencido, cerrado o
+    # inventado, el mismo 404, y cada equivocación cuenta contra su origen.
+    "/api/publico/firma/entrar", "/api/publico/firma/terminar",
+    "/api/publico/firma/documentos/{documento_id}/pdf", "/api/publico/firma/documentos/{documento_id}/firmado",
 }
 
 

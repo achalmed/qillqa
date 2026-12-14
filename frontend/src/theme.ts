@@ -121,7 +121,11 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
           },
         ],
         styleOverrides: {
-          root: { borderRadius: RADIO.control, [TAB]: { fontSize: ESCALA.nota, minHeight: 32, padding: '4px 12px' }, [TACTIL]: { minHeight: 40, padding: '6px 14px' } },
+          // Al apretarlo cede un poco (2026-12-13): el botón responde antes de que llegue el resultado.
+          root: { borderRadius: RADIO.control, [TAB]: { fontSize: ESCALA.nota, minHeight: 32, padding: '4px 12px' }, [TACTIL]: { minHeight: 40, padding: '6px 14px' },
+            transition: 'background-color .18s, border-color .18s, color .18s, box-shadow .18s, transform .12s',
+            '&:active:not(.Mui-disabled)': { transform: 'scale(.97)' },
+            '@media (prefers-reduced-motion: reduce)': { '&:active:not(.Mui-disabled)': { transform: 'none' } } },
           outlined: { borderColor: PALETA.bordeFuerte, '&:hover': { borderColor: PALETA.textoTenue, backgroundColor: PALETA.primarioSuave } },
           outlinedPrimary: { color: PALETA.texto },
           text: { '&:hover': { backgroundColor: PALETA.primarioSuave } },
@@ -262,10 +266,19 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
       MuiPopover: { styleOverrides: { paper: { borderRadius: RADIO.tarjeta, boxShadow: PALETA.sombraFlotante, border: `1px solid ${PALETA.borde}`, [CEL]: { maxWidth: 'calc(100vw - 16px)' } } } },
       // En la tableta táctil la barra inferior también está (Marco.tsx): un aviso flotante sube sobre ella aunque su página
       // lo ponga a 24 px del borde en ese ancho.
-      MuiSnackbar: { styleOverrides: { root: { '@media (pointer: coarse) and (min-width: 600px) and (max-width: 899.95px)': { bottom: 'calc(var(--qillqa-barra-inferior, 0px) + 16px) !important' } } } },
-      MuiSnackbarContent: { styleOverrides: { root: { backgroundColor: PALETA.texto, color: PALETA.sobrePrimario, borderRadius: RADIO.tarjeta } } },
+      // En el celular, igual (2026-12-13, la barra flotante): todo aviso de abajo sale por encima de la cápsula; el `sx` de
+      // quien lo pinta sigue mandando.
+      MuiSnackbar: { styleOverrides: (() => {
+        const sobreLaBarra = { '@media (max-width: 599.95px)': { bottom: 'calc(var(--qillqa-barra-inferior, 0px) + 8px)' } }
+        return {
+          root: { '@media (pointer: coarse) and (min-width: 600px) and (max-width: 899.95px)': { bottom: 'calc(var(--qillqa-barra-inferior, 0px) + 16px) !important' } },
+          anchorOriginBottomCenter: sobreLaBarra, anchorOriginBottomLeft: sobreLaBarra, anchorOriginBottomRight: sobreLaBarra,
+        }
+      })() },
+      // El aviso: una cápsula oscura que flota (sombra, sin borde), con su acción a la derecha.
+      MuiSnackbarContent: { styleOverrides: { root: { backgroundColor: PALETA.texto, color: PALETA.sobrePrimario, borderRadius: 14, boxShadow: PALETA.sombraFlotante, padding: '4px 8px 4px 16px', minHeight: 44, flexWrap: 'nowrap' }, action: { paddingLeft: 12, marginRight: 0 } } },
       MuiLinearProgress: { styleOverrides: { root: { borderRadius: 2, backgroundColor: PALETA.superficieMedia }, bar: { borderRadius: 2 } } },
-      MuiSkeleton: { styleOverrides: { root: { backgroundColor: PALETA.superficieMedia } } },
+      MuiSkeleton: { defaultProps: { animation: 'wave' }, styleOverrides: { root: { backgroundColor: PALETA.superficieMedia } } },
       MuiCheckbox: { styleOverrides: { root: { color: PALETA.bordeFuerte } } },
       // La perilla de un deslizador, de 20 px aunque el deslizador sea chico (Ley de Fitts; antes 12 px).
       MuiSlider: { styleOverrides: { thumb: { width: 20, height: 20 }, sizeSmall: { '& .MuiSlider-thumb': { width: 20, height: 20 } } } },
@@ -373,7 +386,7 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
           head: { fontSize: ESCALA.pequeno, fontWeight: PESO.destacado, color: PALETA.textoSecundario, backgroundColor: PALETA.superficie },
         },
       },
-      MuiTableRow: { styleOverrides: { root: { '&.Mui-selected': { backgroundColor: PALETA.primarioSuave } } } },
+      MuiTableRow: { styleOverrides: { root: { transition: 'background-color .15s', '&.Mui-selected': { backgroundColor: PALETA.primarioSuave } } } },
     },
   })
 }

@@ -31,6 +31,8 @@ import { configOP } from './openproject'
 import { configuracionAUrl, type Configuracion } from './consolidados'
 import { moduloActivo } from './modulos'
 import { llevarAHojas } from './llevarAHojas'
+import { ANCHO_MINIMO, dividir, enPanel, guardarDivision } from './division'
+import { enMarco } from './vista'
 import { esInstanciaPrueba } from './entornoPrueba'
 import { esSuDueno } from './fondo'
 import { DESDE_MENU } from './navegacion'
@@ -67,6 +69,8 @@ const EquipoEnLinea = lazy(() => import('./componentes/EquipoEnLinea'))
 const DialogoMesaDePartes = nombrada(() => import('./componentes/MesaDePartes'), 'DialogoMesaDePartes')
 const BotonOpenProject = nombrada(() => import('./componentes/OpenProject'), 'BotonOpenProject')
 const VisorAvanzado = lazy(() => import('./componentes/VisorAvanzado'))
+// El mismo visor dentro de una ficha, con una sola barra (2026-12-11).
+const VisorIncrustado = lazy(() => import('./componentes/VisorAvanzado').then((m) => ({ default: m.VisorIncrustado })))
 const PanelTablaVinculada = lazy(() => import('./componentes/consolidados/PanelTablaVinculada'))
 const AccesosDirectorio = lazy(() => import('./componentes/directorio/Vistazo'))
 // «Copiar a prueba» en el menú del documento (2026-11-28): solo para el dueño del sistema y nunca en la instancia de
@@ -118,6 +122,15 @@ activarAnfitrionWeb({
     'consultas.guardar': ({ id, ...c }: { id?: number; vista: string; nombre: string; seleccion: unknown; compartido: boolean }) =>
       api(id ? `/api/consultas/${id}` : '/api/consultas', { method: id ? 'PUT' : 'POST', body: JSON.stringify(c) }),
     'consultas.quitar': (id: number) => api(`/api/consultas/${id}`, { method: 'DELETE' }),
+    // Las notas adhesivas de cualquier registro (`<NotasAdhesivas entidad="persona:5" />` de Tiqsi; backend/app/api/adhesivas.py).
+    'adhesivas.listar': (entidad: string, archivadas = false) =>
+      api(`/api/adhesivas?entidad=${encodeURIComponent(entidad)}${archivadas ? '&archivadas=true' : ''}`),
+    'adhesivas.guardar': ({ id, ...n }: { id?: number } & Record<string, unknown>) =>
+      api(id ? `/api/adhesivas/${id}` : '/api/adhesivas', { method: id ? 'PATCH' : 'POST', body: JSON.stringify(n) }),
+    'adhesivas.archivar': (id: number, devolver = false) => api(`/api/adhesivas/${id}/${devolver ? 'desarchivar' : 'archivar'}`, { method: 'POST' }),
+    'adhesivas.eliminar': (id: number) => api(`/api/adhesivas/${id}`, { method: 'DELETE' }),
+    'adhesivas.conteos': (entidades: string[]) => api('/api/adhesivas/conteos', { method: 'POST', body: JSON.stringify({ entidades }) }),
+    'adhesivas.mias': (archivadas = false) => api(`/api/adhesivas/mias${archivadas ? '?archivadas=true' : ''}`),
     // La ruta del Generador de consolidados para una configuración (2026-11-10, fase 4): la Mesa de Partes abre ahí lo que
     // filtró (sus facetas tienen las claves de la fuente «recibidos»). Sin este servicio, el módulo no ofrece el botón.
     'consolidados.ruta': (c: Partial<Configuracion> & { fuente: string }, nombre = '') =>
@@ -141,6 +154,20 @@ activarAnfitrionWeb({
     // Consolidados, va a ser el módulo Hojas»): una figura o un cuadro, con sus datos, nace como hoja (la figura se edita
     // con todas sus herramientas). Devuelve la ruta; quien llama navega con su enrutador.
     'hojas.llevar': llevarAHojas,
+    // TRABAJO ENFOCADO (2026-12-11, Edison: «que le salga una opción de partir en dos su Qillqa, uno para tareas y otro
+    // de gestión documental solo con los documentos asignados»): la ventana en dos paneles, `izquierda` y `derecha`.
+    // Ya dividida, `izquierda` se abre en el panel de al lado y devuelve «lado» (quien llama se queda con `derecha`).
+    'pantalla.sePuedePartir': () => enPanel() || (!enMarco() && window.innerWidth >= ANCHO_MINIMO),
+    'pantalla.partir': (izquierda: string, derecha: string): 'partida' | 'lado' | null => {
+      if (enPanel()) {
+        window.parent.postMessage({ qillqa: 'abrir-al-lado', ruta: izquierda }, window.location.origin)
+        return 'lado'
+      }
+      if (enMarco() || window.innerWidth < ANCHO_MINIMO) return null
+      guardarDivision(dividir(izquierda, 'columnas', 2, derecha))
+      window.location.assign(izquierda)
+      return 'partida'
+    },
     'recibidos.ficha': (id: number | string) => api(`/api/entradas/${id}`),
     'pegado.registrar': async (datos: Parameters<typeof import('./pegar').registrarPegado>[0]) =>
       (await import('./pegar')).registrarPegado(datos),
@@ -170,9 +197,10 @@ activarAnfitrionWeb({
     'referencias.ruta': rutaVinculo,
     'referencias.prefijos': () => ({ PREFIJO_REFERENCIA, NOMBRE_PREFIJO }),
     // Lo que pide la Mesa de Partes (Punku P4): proponer en la Agenda el evento que anuncia un recibido, o vincular el
-    // que ya existe (la API de Tareas y Agenda, que Qillqa monta).
+    // que ya existe (la API de Tareas y Agenda, que Qillqa monta). Entra por confirmar, salvo que la Mesa de Partes diga
+    // que la entidad concedió lo que el despacho pidió (2026-12-11, `estado: 'confirmado'`): eso no es una solicitud.
     'agenda.proponer_evento': (ev: Record<string, unknown>, destino: string) =>
-      api('/api/agenda/eventos', { method: 'POST', body: JSON.stringify({ ...ev, estado: 'propuesto', participantes: [], vinculos: [destino], participa: undefined, recordatorio_minutos: undefined }) }),
+      api('/api/agenda/eventos', { method: 'POST', body: JSON.stringify({ ...ev, estado: ev.estado === 'confirmado' ? 'confirmado' : 'propuesto', participantes: [], vinculos: [destino], participa: undefined, recordatorio_minutos: undefined }) }),
     'documentos.buscar_vinculo': (q: string) => api(`/api/documentos/buscar-vinculo?q=${encodeURIComponent(q)}`),
     'agenda.vincular_evento': (id: number, destino: string) =>
       api(`/api/agenda/eventos/${id}/vincular`, { method: 'POST', body: JSON.stringify({ destino }) }),
@@ -253,6 +281,7 @@ activarAnfitrionWeb({
     'mesa.Dialogo': DialogoMesaDePartes,
     'openproject.Boton': BotonOpenProject,
     'visor.Avanzado': VisorAvanzado,
+    'visor.Incrustado': VisorIncrustado,
     'mediateca.Selector': SelectorMediateca,
     'tareas.BotonAgendaDocumento': deTareas('BotonAgendaDocumento'),
     'raphi.Acciones': RaphiSiEncendida,

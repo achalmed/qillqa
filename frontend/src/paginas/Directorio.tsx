@@ -35,7 +35,6 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import TextField from '@mui/material/TextField'
 import MenuItem from '@mui/material/MenuItem'
-import Paper from '@mui/material/Paper'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
@@ -82,8 +81,8 @@ import {
   type Institucion, type Persona,
 } from '../directorio'
 import { confirmar } from '../componentes/Dialogos'
-import { Cifra as CifraComun, Segmentado } from '@qillqa/tiqsi/estilo'
-import { Desplazable } from '@qillqa/tiqsi'
+import { Segmentado } from '@qillqa/tiqsi/estilo'
+import { ANCHO_RIEL, AsaLista, Desplazable, FICHA, FilaTeselas, FranjaTitulo, RielLista, Tesela, VacioFicha, filaElegida, filaVelo, parteDe, usePanelRecogido } from '@qillqa/tiqsi'
 import { usarAltoVisible } from '../componentes/directorio/altoVisible'
 
 // --------------------------- árbol de jerarquía ---------------------------
@@ -128,27 +127,21 @@ function NodoArbol({
           underline="hover"
           color="inherit"
           onClick={() => alAbrir(inst.id)}
-          sx={{ fontSize: 14, textAlign: 'left' }}
+          sx={{ fontSize: 14, textAlign: 'left', minHeight: 24 }}
         >
           {inst.siglas ? <b>{inst.siglas} · </b> : null}
           {inst.nombre}
         </Link>
-        {inst.categoria && (
-          <Chip
-            size="small"
-            variant="outlined"
-            color="secondary"
-            label={ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria}
-            sx={{ height: 16, fontSize: 11 }}
-          />
-        )}
-        {hijos.length > 0 && (
-          <Chip size="small" label={hijos.length} sx={{ height: 16, fontSize: 11 }} />
+        {/* La categoría y cuántas dependen de ella, en texto tenue (2026-12-13; antes, dos pastillas por renglón). */}
+        {(inst.categoria || hijos.length > 0) && (
+          <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            {[inst.categoria ? ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria : '', hijos.length > 0 ? String(hijos.length) : ''].filter(Boolean).join(' · ')}
+          </Typography>
         )}
         {hijos.length > 0 && (
           <Tooltip title="Ver organigrama gráfico">
-            <IconButton size="small" onClick={() => alOrganigrama(inst.id)} sx={{ p: 0.25 }} aria-label="Ver organigrama">
-              <AccountTreeIcon sx={{ fontSize: 15 }} color="primary" />
+            <IconButton size="small" onClick={() => alOrganigrama(inst.id)} sx={{ p: 0, width: 24, height: 24, color: 'text.secondary', '&:hover': { color: 'text.primary' } }} aria-label="Ver organigrama">
+              <AccountTreeIcon sx={{ fontSize: 16 }} />
             </IconButton>
           </Tooltip>
         )}
@@ -243,7 +236,7 @@ function Arbol({
   })).filter((g) => g.lista.length > 0)
 
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 1.25, sm: 2 }, overflowX: 'auto' }}>
+    <Box sx={{ ...FICHA, p: { xs: 1.5, sm: 2.5 }, overflowX: 'auto' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
         <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1, flexBasis: { xs: '100%', md: 0 } }} title="La búsqueda de arriba encuentra cualquier dependencia y abre su ruta.">
           Estado → institución → órganos → unidades: clic en un nombre para ver su detalle.
@@ -276,7 +269,7 @@ function Arbol({
           ))}
         </Box>
       ))}
-    </Paper>
+    </Box>
   )
 }
 
@@ -319,17 +312,18 @@ function FilaInstitucion({ i, padre, faltantes, elegida, alElegir }: { i: Instit
       aria-current={elegida}
       sx={{
         display: 'flex', alignItems: 'center', gap: 1.25, width: '100%', justifyContent: 'flex-start', textAlign: 'left', px: 1.5, py: 1.1,
-        borderBottom: '1px solid', borderColor: 'divider', opacity: i.activo ? 1 : 0.55,
-        bgcolor: elegida ? PALETA.primarioSuave : 'transparent',
-        '&:hover': { bgcolor: elegida ? PALETA.veloMedio : 'action.hover' },
+        borderRadius: '12px', opacity: i.activo ? 1 : 0.55,
+        // La fila responde con un velo; la elegida, con su ficha al lado, va en tinta (el mosaico, 2026-12-13).
+        ...filaVelo, ...(elegida ? { ...filaElegida, '& .MuiChip-root.MuiChip-root': { color: 'inherit', borderColor: 'currentColor' }, '& .MuiChip-root .MuiChip-icon': { color: 'inherit' } } : {}),
       }}
     >
-      <Avatar variant="rounded" sx={{ width: 40, height: 40, fontSize: i.siglas && i.siglas.length > 4 ? 11 : 13, fontWeight: 700, bgcolor: esEntidad(i) ? PALETA.veloMedio : PALETA.superficieMedia, color: 'primary.main' }}>
+      <Avatar variant="rounded" sx={{ width: 40, height: 40, borderRadius: '12px', fontSize: i.siglas && i.siglas.length > 4 ? 11 : 13, fontWeight: 700,
+        bgcolor: elegida ? 'background.paper' : esEntidad(i) ? PALETA.veloMedio : PALETA.superficieMedia, color: 'text.primary' }}>
         {i.siglas ? i.siglas.slice(0, 6) : <IconoTipo tipo={i.tipo} />}
       </Avatar>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{i.nombre}</Typography>
-        <Typography sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 12, color: 'text.secondary', lineHeight: 1.35 }}>
+        <Typography className="fila-tenue" sx={{ overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere', fontSize: 12, color: 'text.secondary', lineHeight: 1.35 }}>
           {tipoUno(i.tipo)}
           {i.region ? ` · ${i.region}` : ''}
           {padre ? ` · de ${padre.siglas || padre.nombre}` : ''}
@@ -338,10 +332,11 @@ function FilaInstitucion({ i, padre, faltantes, elegida, alElegir }: { i: Instit
       </Box>
       {faltantes > 0 ? (
         <Tooltip title={`Le faltan ${faltantes} dato(s) que usa el sistema`}>
-          <Chip size="small" color="warning" variant="outlined" icon={<ErrorOutlineIcon />} label={faltantes} sx={{ height: 22, fontSize: 12 }} />
+          <Chip size="small" color="warning" variant="outlined" icon={<ErrorOutlineIcon />} label={faltantes}
+            sx={{ height: 22, fontSize: 12 }} />
         </Tooltip>
       ) : (
-        <ChevronRightIcon sx={{ color: 'text.disabled' }} />
+        <ChevronRightIcon sx={{ color: elegida ? 'inherit' : 'text.disabled', opacity: elegida ? 0.6 : 1 }} />
       )}
     </ButtonBase>
   )
@@ -358,6 +353,8 @@ export default function Directorio() {
   // Escritorio: la ficha va al lado de la lista; más angosto, en una ventana.
   const conPanel = useMediaQuery(tema.breakpoints.up('md'))
   const cajaFicha = usarAltoVisible(conPanel)
+  // La lista de instituciones se recoge para dejarle el ancho a la ficha (2026-12-13).
+  const [listaInstRecogida, alternarListaInst] = usePanelRecogido('directorio_instituciones_lista')
   // Todos los roles ven, buscan, crean y editan (Fase 2). Solo el administrador
   // importa en masa, desactiva y gestiona enlaces; esas acciones se ocultan al
   // resto (el backend igual las rechaza con 403). Pedido de Edison 2026-08-31.
@@ -401,6 +398,9 @@ export default function Directorio() {
 
   // --- filtros -----------------------------------------------------------
   const [q, setQ] = useState(() => consulta.get('q') ?? '')
+  // Otra pantalla pide buscar a alguien con la página ya abierta (un panel de la vista dividida): la búsqueda lo sigue.
+  const qPedida = consulta.get('q')
+  useEffect(() => { if (qPedida) setQ(qPedida) }, [qPedida])
   const [alcance, setAlcance] = useState<'entidades' | 'todas'>('entidades')
   const [tipo, setTipo] = useState('')
   const [porCompletar, setPorCompletar] = useState(false)
@@ -427,6 +427,7 @@ export default function Directorio() {
       .sort((a, b) => ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.nombre.localeCompare(b.nombre, 'es'))
   }, [instAll, q, alcance, tipo, porCompletar, conPendientes, inactivas, faltaInst])
   const nConPendientes = useMemo(() => (instAll ?? []).filter((i) => i.activo && tienePendientes(i)).length, [instAll])
+  const nInactivas = useMemo(() => (instAll ?? []).filter((i) => !i.activo).length, [instAll])
   const tiposConConteo = useMemo(() => {
     const m = new Map<string, number>()
     for (const i of todas) if (alcance === 'todas' || esEntidad(i)) m.set(i.tipo, (m.get(i.tipo) ?? 0) + 1)
@@ -530,19 +531,18 @@ export default function Directorio() {
 
   const buscador = (
     <TextField
-      fullWidth
       type="search"
-      placeholder={
-        tab === 'jerarquia' ? 'Buscar una institución, órgano u oficina en la jerarquía'
-            : 'Buscar por nombre, siglas, región o tipo'
-      }
+      size="small"
+      placeholder={tab === 'jerarquia' ? 'Buscar en la jerarquía' : 'Buscar instituciones'}
+      title={tab === 'jerarquia' ? 'Buscar una institución, órgano u oficina en la jerarquía' : 'Buscar por nombre, siglas, región o tipo'}
       value={q}
       onChange={(e) => setQ(e.target.value)}
-      sx={{ bgcolor: 'background.paper' }}
+      sx={{ flex: '1 1 160px', width: { md: 280 }, minWidth: 0, '& .MuiOutlinedInput-root': { borderRadius: '22px', bgcolor: PALETA.fondo, height: 44, '& fieldset': { borderColor: 'transparent' } } }}
       InputProps={{
         startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>,
         endAdornment: q ? <IconButton size="small" onClick={() => setQ('')} aria-label="Limpiar la búsqueda"><CloseIcon fontSize="small" /></IconButton> : undefined,
       }}
+      inputProps={{ 'aria-label': tab === 'jerarquia' ? 'Buscar una institución, órgano u oficina en la jerarquía' : 'Buscar por nombre, siglas, región o tipo' }}
     />
   )
 
@@ -567,47 +567,51 @@ export default function Directorio() {
             alDesactivar={(p) => void desactivar('personas', p.id, p.nombre)}
           />
         ) : (<>
-        {cargando && <LinearProgress sx={{ mb: 2 }} />}
-
-        {/* El estado de la base: qué hay y qué falta (un toque filtra). */}
-        {!cargando && tab === 'instituciones' && (
-          // Una sola tarjeta de cifras (2026-11-08, el rediseño: antes, cuatro cajas y tres pastillas de filtro aparte);
-          // las que filtran se tocan y se quitan con otro toque.
-          <Box sx={{ p: 1, mb: 2, borderRadius: 3, border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', display: 'grid', gap: 0.25,
-            gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(150px, 1fr))' } }}>
-            <CifraComun valor={entidades.length.toLocaleString('es-PE')} etiqueta="Entidades del Estado" />
-            <CifraComun valor={(todas.length - entidades.length).toLocaleString('es-PE')} etiqueta="Dependencias" />
-            <CifraComun valor={personasActivas.length.toLocaleString('es-PE')} etiqueta="Contactos" alPulsar={() => setConsulta(new URLSearchParams())} titulo="Ir a los contactos" />
-            <CifraComun valor={entidadesIncompletas.length.toLocaleString('es-PE')} etiqueta="Por completar" color={entidadesIncompletas.length ? PALETA.avisoOscuro : undefined}
-              activa={porCompletar} alPulsar={() => { setPorCompletar((v) => !v); setConPendientes(false); setInactivas(false) }} titulo="Las fichas a las que les falta un dato que el sistema usa" />
-            {nConPendientes > 0 && (
-              <CifraComun valor={nConPendientes.toLocaleString('es-PE')} etiqueta="Con pendientes" activa={conPendientes} alPulsar={() => { setConPendientes((v) => !v); setPorCompletar(false); setInactivas(false) }} />
-            )}
-            <CifraComun valor={(instAll ?? []).filter((i) => !i.activo).length.toLocaleString('es-PE')} etiqueta="Inactivas" activa={inactivas}
-              alPulsar={() => { setInactivas((v) => !v); setPorCompletar(false); setConPendientes(false) }} />
-          </Box>
-        )}
-
-        {/* Crear (la acción principal, en su sitio común), buscar y filtrar. */}
-        <BarraModulo
-          alActualizar={cargar}
-          mb={1}
-          principal={tab !== 'jerarquia' && (
+        {/* LA FRANJA (el mosaico, 2026-12-13): la vista con lo que la base tiene y, a la derecha, lo que iba en la barra del
+            módulo: el buscador, «Nueva institución», actualizar y «⋮». */}
+        <FranjaTitulo rotulo="Directorio" titulo={tab === 'jerarquia' ? 'Jerarquía' : 'Instituciones'} sx={{ mb: 1.5 }}
+          contexto={cargando ? undefined : [
+            { n: entidades.length, texto: 'entidades del Estado', uno: 'entidad del Estado' },
+            { n: todas.length - entidades.length, texto: 'dependencias', uno: 'dependencia' },
+            { n: personasActivas.length, texto: 'contactos', uno: 'contacto', alPulsar: () => setConsulta(new URLSearchParams()) },
+          ]}>
+          {buscador}
+          {tab !== 'jerarquia' && (
             <Button
               // Con una institución abierta al lado, la acción rellena es la de su ficha («Editar datos»): esta se
               // delinea (Von Restorff, 2026-11-14; la auditoría contaba dos rellenas).
               variant={sel ? 'outlined' : 'contained'}
+              disableElevation
               startIcon={<AddIcon />}
               onClick={() => setEdInst({ ...INST_VACIA })}
-              sx={{ whiteSpace: 'nowrap' }}
+              sx={{ order: 2, whiteSpace: 'nowrap', borderRadius: '22px', height: 44, px: 2 }}
             >
               Nueva institución
             </Button>
           )}
-          mas={accionesDirectorio}
-        >
-          <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>{buscador}</Box>
-        </BarraModulo>
+          {/* En el celular, actualizar y «⋮» van junto al buscador y la acción baja a su línea. */}
+          <Box sx={{ order: { xs: 1, md: 3 }, flexShrink: 0 }}><BarraModulo alActualizar={cargar} mb={0} mas={accionesDirectorio} /></Box>
+        </FranjaTitulo>
+        {cargando && <LinearProgress sx={{ mb: 2 }} />}
+
+        {/* El estado de la base, en teselas: qué hay y qué falta (un toque filtra, otro lo quita). Las cuentas son las de
+            siempre, de toda la base. */}
+        {!cargando && tab === 'instituciones' && (
+          <FilaTeselas etiqueta="Estado de la base de instituciones" minimo={140} sx={{ mb: { xs: 1.5, md: 2 } }}>
+            <Tesela tinta orden={1} n={entidades.length} etiqueta={entidades.length === 1 ? 'entidad' : 'entidades'} nota="del Estado"
+              alPulsar={porCompletar || conPendientes || inactivas ? () => { setPorCompletar(false); setConPendientes(false); setInactivas(false) } : undefined}
+              titulo={porCompletar || conPendientes || inactivas ? 'Verlas todas' : undefined} />
+            <Tesela orden={2} n={entidadesIncompletas.length} etiqueta="Por completar" alerta={entidadesIncompletas.length > 0} activa={porCompletar} parte={parteDe(entidadesIncompletas.length, entidades.length)}
+              alPulsar={() => { setPorCompletar((v) => !v); setConPendientes(false); setInactivas(false) }} titulo="Las fichas a las que les falta un dato que el sistema usa" />
+            {nConPendientes > 0 && (
+              <Tesela orden={3} n={nConPendientes} etiqueta="Con pendientes" activa={conPendientes} parte={parteDe(nConPendientes, todas.length)}
+                alPulsar={() => { setConPendientes((v) => !v); setPorCompletar(false); setInactivas(false) }} />
+            )}
+            <Tesela orden={4} n={nInactivas} etiqueta="Inactivas" activa={inactivas}
+              alPulsar={() => { setInactivas((v) => !v); setPorCompletar(false); setConPendientes(false) }} />
+          </FilaTeselas>
+        )}
+
         {tab === 'instituciones' && (
           <Box sx={{ display: 'flex', gap: 1, mb: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
             <Segmentado etiqueta="Alcance" valor={alcance} alElegir={(v) => setAlcance(v)} opciones={[{ v: 'entidades', t: 'Entidades' }, { v: 'todas', t: 'Con dependencias' }]} />
@@ -619,15 +623,17 @@ export default function Directorio() {
         )}
         {/* ------------------------- instituciones ------------------------- */}
         {tab === 'instituciones' && !cargando && (
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(340px, 440px) minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.75 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: conPanel && listaInstRecogida ? `${ANCHO_RIEL}px minmax(0, 1fr)` : { xs: '1fr', md: 'minmax(340px, 440px) minmax(0, 1fr)' }, gap: conPanel && listaInstRecogida ? 1 : 2, alignItems: 'start' }}>
+            {conPanel && listaInstRecogida && <RielLista rotulo="Mostrar la lista de instituciones" alPulsar={alternarListaInst} arriba="calc(var(--marco-alto, 0px) + 16px)" />}
+            <Box sx={{ minWidth: 0, display: conPanel && listaInstRecogida ? 'none' : 'block' }}>
+              {conPanel && <AsaLista rotulo="Ocultar la lista de instituciones" alPulsar={alternarListaInst} hueco={16} arriba="calc(var(--marco-alto, 0px) + 16px)" />}
+              <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.75, px: 0.5 }}>
                 {listaInst.length.toLocaleString('es-PE')} {listaInst.length === 1 ? 'resultado' : 'resultados'}
                 {porCompletar ? ' · les falta algún dato que usa el sistema' : ''}
                 {alcance === 'entidades' && !q.trim() && !inactivas ? ' · sus dependencias están dentro de cada ficha' : ''}
               </Typography>
-              <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
-                <Desplazable sx={{ maxHeight: { md: 'calc(100vh - 330px)' }, minHeight: { xs: 'auto', md: 0 } }}>
+              <Box sx={{ ...FICHA, overflow: 'hidden', p: 0.75 }}>
+                <Desplazable sx={{ maxHeight: { md: 'calc(100vh - 380px)' }, minHeight: { xs: 'auto', md: 0 } }}>
                 {listaInst.slice(0, cuantas).map((i) => (
                   <FilaInstitucion
                     key={i.id}
@@ -639,13 +645,13 @@ export default function Directorio() {
                   />
                 ))}
                 {listaInst.length === 0 && (
-                  <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 4, px: 2 }}>
-                    {q.trim() || porCompletar || inactivas || tipo ? 'Ninguna institución coincide con la búsqueda o los filtros.' : 'Sin instituciones. Use «Nueva institución» o «Importar de marcadores».'}
-                  </Typography>
+                  <VacioFicha icono={<ApartmentOutlinedIcon />} sx={{ py: 4 }}
+                    titulo={q.trim() || porCompletar || conPendientes || inactivas || tipo ? 'Ninguna institución coincide con la búsqueda o los filtros.' : 'Sin instituciones.'}
+                    texto={q.trim() || porCompletar || conPendientes || inactivas || tipo ? undefined : 'Use «Nueva institución» o «Importar de marcadores».'} />
                 )}
                 <MasFilas visibles={cuantas} total={listaInst.length} alMostrar={() => setCuantas((n) => n + POR_PAGINA)} />
                 </Desplazable>
-              </Paper>
+              </Box>
             </Box>
             {conPanel && (
               // La caja pegajosa mide lo visible desde su borde (componentes/directorio/altoVisible.ts).
@@ -661,7 +667,7 @@ export default function Directorio() {
                     )}
                   </>
                 ) : (
-                  <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>Elija una institución para ver su ficha.</Typography>
+                  <Box sx={{ ...FICHA }}><VacioFicha icono={<ApartmentOutlinedIcon />} titulo="Elija una institución para ver su ficha." /></Box>
                 )}
               </Desplazable>
               </Box>

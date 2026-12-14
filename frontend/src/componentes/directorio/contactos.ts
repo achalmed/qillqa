@@ -231,6 +231,47 @@ export interface Grupo<T> {
  *  nivel («Y por», 2026-11-14), «grupo›subgrupo›subsubgrupo». */
 export const claveCierre = (...ruta: string[]): string => ruta.join('›')
 
+// EL ORDEN POR JERARQUÍA dentro de una entidad (2026-12-13, Edison: «¿puedo ordenar de acuerdo a su jerarquía? Ahora
+// están ordenados alfabéticamente; ese orden debe ser por cada entidad u organización»). El rango sale del cargo: quien
+// encabeza va primero, después quien dirige una parte, y al final el personal. Un cargo que empieza por «sub», «vice» o
+// «adjunto» baja medio escalón; uno «(e)» o encargado vale lo que su cargo.
+const ESCALONES: [number, RegExp][] = [
+  [10, /^(president[ea]|gobernador|alcalde|ministr[oa]|rector|congresista|contralor|fiscal de la nacion|defensor[a]? del pueblo|titular|obispo|arzobispo|prefect[oa])/],
+  [20, /^(gerent[ea] general|director[a]? general|director[a]? ejecutiv[oa]|director[a]? regional|director[a]? nacional|secretari[oa] general|administrador[a]? general|comandante general|jef[ea] institucional|jef[ea] zonal|jef[ea] de la unidad zonal|superintendente|intendente|coordinador[a]? general)/],
+  [30, /^(vicepresident[ea]|vicegobernador|teniente alcalde|vicerrector|viceministr[oa]|regidor|consejer[oa]|decan[oa]|comisari[oa]|juez|jueza|fiscal)/],
+  [40, /^(gerent[ea]|director|procurador|secretari[oa] tecnic[oa]|jef[ea] de gabinete)/],
+  [50, /^(subgerent[ea]|subdirector|jef[ea]|responsable|coordinador|administrador|secretari[oa]|tesorer[oa]|fiscalizador|vocal)/],
+  [60, /^(especialista|asesor|analista|supervisor|residente|inspector|abogad[oa]|ingenier[oa]|medic[oa]|contador|economista|docente|profesor)/],
+  [70, /^(asistente|tecnic[oa]|auxiliar|trabajador|operari[oa]|chofer|practicante|apoyo|miembro|integrante|delegad[oa])/],
+]
+
+/** El escalón de un cargo: menor = más arriba; 90 si no se reconoce o no hay cargo. Vale en masculino y en femenino,
+ *  con «(e)» o «encargado de», y con «sub gerente» escrito en dos palabras. Pura. */
+export function rangoDeCargo(cargo: string | null | undefined): number {
+  const t = (cargo ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/\(e\)/g, ' ').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^encargad[oa] (de la|del|de) /, '').replace(/^(sub|vice) /, '$1')
+  if (!t) return 90
+  for (const [n, patron] of ESCALONES) if (patron.test(t)) return n
+  return 90
+}
+
+/** Los contactos por jerarquía de su cargo; a igual escalón, como venían (por nombre). Pura. */
+export function ordenarPorJerarquia<T extends { cargo: string; organizacion_cargo?: string }>(lista: readonly T[]): T[] {
+  const rango = (c: T) => Math.min(rangoDeCargo(c.cargo), rangoDeCargo(c.organizacion_cargo))
+  return lista.map((c, i) => ({ c, i, r: rango(c) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.c)
+}
+
+/** Los grupos con sus contactos por jerarquía donde `aplica(clave del grupo)`; solo en los que no tienen subgrupos
+ *  (ahí es donde se ven las filas). «Favoritos» queda como está. Pura. */
+export function conJerarquia<T extends { cargo: string; organizacion_cargo?: string }>(grupos: Grupo<T>[], aplica: (clave: string) => boolean, ruta: string[] = []): Grupo<T>[] {
+  return grupos.map((g) => {
+    const r = [...ruta, g.clave]
+    if (g.subgrupos) return { ...g, subgrupos: conJerarquia(g.subgrupos, aplica, r) }
+    return g.clave !== 'favoritos' && aplica(claveCierre(...r)) ? { ...g, contactos: ordenarPorJerarquia(g.contactos) } : g
+  })
+}
+
 /** Hasta cuántos contactos una lista se muestra abierta (2026-10-28, Edison: «cuando son muchos, como Huamanga, todo
  *  cerrado; cuando son pocos, abierto»): unas dos pantallas de filas. */
 export const UMBRAL_ABIERTO = 30
@@ -468,9 +509,20 @@ export const dentroDeLugar = (c: ConLugar, clave: string): boolean => {
 
 /** Búsqueda por palabras sin tildes en nombre, cargo, institución, contacto y etiquetas; todas las
  *  palabras deben aparecer (como la búsqueda del servidor). `institucion` da el nombre y las
- *  siglas de la institución de cada persona. */
+ *  siglas de la institución de cada persona.
+ *
+ *  Cada palabra ha de EMPEZAR una palabra del contacto, no aparecer dentro de otra (2026-12-09, Edison, sobre los
+ *  buscadores del sistema: «pongo una palabra y muestra documentos que nada tienen que ver»). Antes era
+ *  `texto.includes`, así que «ana» traía a Juana, a Mariana y a Anaya, y con 1012 contactos eso es una lista
+ *  inservible. Sigue siendo prefijo —«manri» encuentra a Manrique, «gob reg» al Gobierno Regional—, y un número de
+ *  tres cifras o más se sigue buscando dentro del teléfono pegado, que es como se tipea. */
 export function filtrar<T extends ContactoLista>(lista: T[], f: Filtro, institucion: (id: number | null) => string = () => ''): T[] {
-  const palabras = plano(f.q ?? '').split(' ').filter(Boolean)
+  // Los patrones se compilan UNA vez por búsqueda, no una por contacto: la lista pasa de mil.
+  const patrones = plano(f.q ?? '').split(' ').filter(Boolean).map((p) => ({
+    palabra: p,
+    empieza: new RegExp(`(^|[^a-z0-9ñ])${p.replace(/[^a-z0-9ñ]/g, '\\$&')}`),
+    esNumero: /^\d{3,}$/.test(p),
+  }))
   const etiqueta = plano(f.etiqueta ?? '')
   const lugar = plano(f.lugar ?? '')
   return lista.filter((c) => {
@@ -479,12 +531,29 @@ export function filtrar<T extends ContactoLista>(lista: T[], f: Filtro, instituc
     if (f.soloDestacados && !c.destacado) return false
     if (lugar && !dentroDeLugar(c, lugar)) return false
     if (etiqueta && !(c.etiquetas ?? []).some((e) => plano(e) === etiqueta)) return false
-    if (!palabras.length) return true
+    if (!patrones.length) return true
     const texto = plano([c.nombre, c.cargo, c.area, c.oficina, c.email, c.email_alterno, c.celular, c.celular2, c.telefono, c.anexo,
       institucion(c.institucion_id), c.organizacion, c.organizacion_siglas, c.organizacion_cargo, c.lugar, c.formacion, ...(c.etiquetas ?? [])].filter(Boolean).join(' '))
     const soloDigitos = texto.replace(/\s/g, '')
-    return palabras.every((p) => texto.includes(p) || (/^\d{3,}$/.test(p) && soloDigitos.includes(p)))
+    return patrones.every((x) => x.empieza.test(texto) || (x.esNumero && soloDigitos.includes(x.palabra)))
   })
+}
+
+/** Las cifras de arriba de la lista (2026-12-13): un dato que la ficha tiene o le falta. Cada una es un filtro. */
+export type Dato = 'celular' | 'correo' | 'sin_contacto' | 'sin_institucion'
+const tiene = (v?: string | null) => Boolean((v ?? '').trim())
+/** Si el contacto cumple la cifra: con celular, con correo, sin teléfono ni correo, o sin institución ni organización. */
+export function cumpleDato(c: ContactoLista, dato: Dato): boolean {
+  if (dato === 'celular') return tiene(c.celular) || tiene(c.celular2)
+  if (dato === 'correo') return tiene(c.email) || tiene(c.email_alterno)
+  if (dato === 'sin_contacto') return ![c.celular, c.celular2, c.telefono, c.email, c.email_alterno].some(tiene)
+  return !c.institucion_id && !tiene(c.organizacion)
+}
+/** Cuántos de la lista cumplen cada cifra: se cuenta sobre lo mismo que se pinta, así la cifra y las filas cuadran. */
+export function contarDatos(lista: readonly (ContactoLista)[]): Record<Dato, number> {
+  const n: Record<Dato, number> = { celular: 0, correo: 0, sin_contacto: 0, sin_institucion: 0 }
+  for (const c of lista) for (const d of Object.keys(n) as Dato[]) if (cumpleDato(c, d)) n[d] += 1
+  return n
 }
 
 /** Las etiquetas en uso, con cuántos contactos activos tiene cada una, en orden alfabético. */
@@ -630,4 +699,19 @@ export function lineaSecundaria(c: ContactoLista, inst?: { nombre: string; sigla
 export function numeroDeLista(c: ContactoLista): string {
   const n = [c.celular, c.celular2, c.telefono].map((x) => (x ?? '').trim()).find(Boolean) ?? ''
   return n ? telefonoLegible(n) : ''
+}
+
+/** Los datos de contacto que hay, una vez cada uno: sin mirar mayúsculas ni espacios (ni, en un teléfono, su formato). */
+export function sinRepetir(datos: (string | null | undefined)[]): string[] {
+  const vistos = new Set<string>()
+  const salida: string[] = []
+  for (const d of datos) {
+    const texto = (d ?? '').trim()
+    if (!texto) continue
+    const clave = texto.includes('@') ? texto.toLowerCase() : texto.replace(/[^0-9a-z]/gi, '').toLowerCase()
+    if (vistos.has(clave)) continue
+    vistos.add(clave)
+    salida.push(texto)
+  }
+  return salida
 }
