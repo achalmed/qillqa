@@ -33,6 +33,7 @@ function rellenarConQillqa() {
     try { paquete = JSON.parse(texto) } catch { paquete = null }
     const d = paquete && paquete.qillqa === 1 ? paquete.datos : null
     if (!d) { avisar('Qillqa: primero pulse «Preparar autocompletado» en la ventana de apoyo.'); return }
+    if (!d.apellidos) d.apellidos = [d.apellido_paterno, d.apellido_materno].filter(Boolean).join(' ')
     // ¿El formulario pide un documento de IDENTIDAD? (un «Tipo de documento» con DNI entre sus
     // opciones): entonces «Número de documento» es el DNI, no el número del oficio.
     const pideIdentidad = Array.from(document.querySelectorAll('select')).some((s) =>
@@ -41,6 +42,8 @@ function rellenarConQillqa() {
       [/apellido paterno|primer apellido|ap\.? paterno/, 'apellido_paterno'],
       [/apellido materno|segundo apellido|ap\.? materno/, 'apellido_materno'],
       [/razon social|nombre completo|nombres? y apellidos|apellidos y nombres|remitente|solicitante/, 'nombre_completo'],
+      // «Apellidos» a secas (2026-12-14, la mesa del INIA): los dos juntos.
+      [/\bapellidos?\b/, 'apellidos'],
       [/tipo de documento de identidad|tipo de doc.*identidad/, 'tipo_documento'],
       [/digito|verificador/, 'digito_verificador'],
       [/emision/, 'fecha_emision'],
@@ -85,7 +88,9 @@ function rellenarConQillqa() {
         if (previo) propias.push((previo.textContent || '').slice(0, 80))
       }
       // camelCase y guiones de los nombres técnicos → palabras («apMaterno» → «ap materno»).
-      const tec = tecnicas.join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ')
+      // «solicitante.correo», «remitente_direccion»: el prefijo dice de quién es el campo, no qué es; con él, todo el
+      // formulario del INIA se llenaba con el nombre completo (2026-12-14).
+      const tec = tecnicas.join(' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.-]/g, ' ').replace(/\b(solicitante|remitente|administrado)\b(?=\s+\S)/gi, ' ')
       return norm(`${propias.join(' ')} ${tec}`)
     }
     const visible = (el: HTMLElement) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)

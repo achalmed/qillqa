@@ -23,6 +23,7 @@
  * a un contacto desde la agenda, el mapa o un aviso. Todo se carga una vez (la página) y se filtra
  * aquí (contactos.ts).
  */
+import { createPortal } from 'react-dom'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as PunteroReact, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import Box from '@mui/material/Box'
@@ -63,6 +64,7 @@ import DoneAllIcon from '@mui/icons-material/DoneAll'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import { rotuloDeTrato, type TratoDeContacto } from './historial'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
+import PlaylistAddOutlinedIcon from '@mui/icons-material/PlaylistAddOutlined'
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import TableViewOutlinedIcon from '@mui/icons-material/TableViewOutlined'
@@ -76,6 +78,7 @@ import FichaContacto from './FichaContacto'
 import { usarAltoVisible } from './altoVisible'
 import FormularioContacto from './FormularioContacto'
 import ImportarContactos from './ImportarContactos'
+import CargarLista from './CargarLista'
 import DescargarContactos from './DescargarContactos'
 import EditarEnMasa from './EditarEnMasa'
 import { PAPEL_LISTA } from './estilos'
@@ -491,10 +494,19 @@ export default function VistaContactos({
   // Otra pantalla pide buscar a alguien (`?q=`: el destinatario de un documento que no guarda su ficha, desde el panel
   // de al lado, 2026-12-13): la búsqueda lo sigue. Antes solo lo atendían las otras pestañas y esta se quedaba igual.
   const qPedida = consulta.get('q')
-  useEffect(() => { if (qPedida) setQ(qPedida) }, [qPedida]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Puesta en el buscador, la `q` sale de la dirección (2026-12-14): la vista dividida recuerda la dirección de cada
+  // panel y, con `?q=` ahí, la búsqueda volvía en cada recarga aunque se hubiera borrado.
+  useEffect(() => {
+    if (!qPedida) return
+    setQ(qPedida)
+    setConsulta((previa) => { const n = new URLSearchParams(previa); n.delete('q'); return n }, { replace: true })
+  }, [qPedida]) // eslint-disable-line react-hooks/exhaustive-deps
   const [etiqueta, setEtiqueta] = useState('')
   const [soloFavoritos, setSoloFavoritos] = useState(false)
   const [barraOculta, alternarBarra] = usePanelRecogido('directorio_barra')
+  // La pestaña que devuelve la búsqueda va en la barra de arriba, donde el marco pone las suyas; sin marco, en la lista.
+  const [hueco, setHueco] = useState<HTMLElement | null>(null)
+  useEffect(() => { setHueco(document.getElementById('qillqa-hueco-recoger')) }, [])
   // La lista se recoge para dejarle todo el ancho a la ficha (2026-12-13; AsaLista y RielLista de Tiqsi).
   const [listaRecogida, alternarLista] = usePanelRecogido('directorio_lista')
   const [soloVisitas, setSoloVisitas] = useState(false)
@@ -537,6 +549,7 @@ export default function VistaContactos({
   const [cuantos, setCuantos] = useState(POR_PAGINA)
   const [editar, setEditar] = useState<Persona | null>(null)
   const [importar, setImportar] = useState(false)
+  const [cargarLista, setCargarLista] = useState(false)
   const [gestionar, setGestionar] = useState(false)
   // ¿La ficha se abrió desde la lista en esta pantalla? Entonces «atrás» vuelve a la lista.
   const abiertaAqui = useRef(false)
@@ -861,6 +874,7 @@ export default function VistaContactos({
           mb={0}
           alActualizar={alRecargar}
           mas={[
+            !invitado && { etiqueta: 'Cargar una lista de contactos…', icono: <PlaylistAddOutlinedIcon fontSize="small" />, alPulsar: () => setCargarLista(true) },
             !invitado && { etiqueta: 'Importar contactos (.vcf, .csv)', icono: <UploadFileOutlinedIcon fontSize="small" />, alPulsar: () => setImportar(true) },
             !invitado && { etiqueta: 'Descargar contactos (Excel, Markdown, vCard)…', icono: <FileDownloadOutlinedIcon fontSize="small" />, alPulsar: () => setDescargar(true) },
             !invitado && { etiqueta: nRepetidos ? `Revisar repetidos (${nRepetidos})` : 'Revisar repetidos', icono: <ContentCopyOutlinedIcon fontSize="small" />, alPulsar: () => setVerRepetidos(true) },
@@ -973,9 +987,11 @@ export default function VistaContactos({
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: { xs: 1.5, sm: 2, md: 1.25 }, mb: 0.25, flexWrap: 'wrap' }}>
               {/* El conteo va a la izquierda y los menús a la derecha; si no caben, los menús bajan de línea y el conteo
                   se corta con puntos (2026-10-27: antes se montaban al elegir un lugar). El lugar elegido lo dice su menú. */}
-              {barraOculta && (
+              {barraOculta && !hueco && (
                 <PestanaPanel lado="arriba" rotulo="Mostrar la búsqueda y los filtros" alPulsar={alternarBarra} sx={{ mr: 0.5 }} />
               )}
+              {barraOculta && hueco && createPortal(
+                <PestanaPanel lado="arriba" rotulo="Mostrar la búsqueda y los filtros" alPulsar={alternarBarra} flotante={false} sx={{ flexShrink: 0 }} />, hueco)}
               <Typography variant="caption" color="text.secondary" component="p" sx={{ mr: 'auto', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {lista.length.toLocaleString('es-PE')} contacto{lista.length === 1 ? '' : 's'}
                 {etiqueta ? ` con la etiqueta «${etiqueta}»` : ''}{soloFavoritos ? ' favoritos' : ''}{soloDestacados ? ' destacados' : ''}{soloVisitas ? ' con visitas' : ''}{inactivos ? ' inactivos' : ''}{dato ? ` ${ROTULO_DATO[dato]}` : ''}
@@ -1084,6 +1100,7 @@ export default function VistaContactos({
                   accion={!filtrando && !invitado ? (
                     <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', flexWrap: 'wrap' }}>
                       <Button variant="outlined" onClick={() => setEditar({ ...PERS_VACIA })}>Nuevo contacto</Button>
+                      <Button variant="outlined" onClick={() => setCargarLista(true)}>Cargar una lista</Button>
                       <Button variant="outlined" onClick={() => setImportar(true)}>Importar contactos</Button>
                     </Box>
                   ) : undefined} />
@@ -1142,6 +1159,7 @@ export default function VistaContactos({
         alAvisar={(t, x) => alAvisar(t, x)} />
       <OrdenarInstituciones abierto={verOrdenar} alCerrar={() => setVerOrdenar(false)} alCambio={alRecargar} alAvisar={(t, x) => alAvisar(t, x)} />
       <ImportarContactos abierto={importar} alCerrar={() => setImportar(false)} alTerminar={(t) => { setImportar(false); alAvisar('success', t); alRecargar() }} />
+      <CargarLista abierto={cargarLista} alCerrar={() => setCargarLista(false)} alTerminar={(t) => { setCargarLista(false); alAvisar('success', t); alRecargar() }} />
       <DialogoEtiquetas abierto={gestionar} etiquetas={etiquetas} alCerrar={() => setGestionar(false)} alCambiar={(t) => { alAvisar('success', t); alRecargar() }} />
     </Box>
   )

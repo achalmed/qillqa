@@ -91,6 +91,21 @@ def test_fuera_de_yachay_no_abre_nada(ruta):
     assert e.value.status_code == 403
 
 
+@pytest.mark.parametrize("ruta", ["/api/fototeca/subir", "/api/fototeca/existen"])
+def test_el_de_la_mediateca_sube_fotos(ruta):
+    token, fila, usuario = _emitido(alcance="mediateca", nombre="iPhone")
+    assert _usar(token, _Sesion(fila, usuario), metodo="POST", ruta=ruta) is usuario
+
+
+@pytest.mark.parametrize("ruta", ["/api/fototeca", "/api/fototeca/12/original", "/api/fototeca/lote",
+                                  "/api/fototeca/subirX", "/api/inteligencia/fichas"])
+def test_el_de_la_mediateca_no_lee_ni_toca_otra_cosa(ruta):
+    token, fila, usuario = _emitido(alcance="mediateca")
+    with pytest.raises(HTTPException) as e:
+        _usar(token, _Sesion(fila, usuario), ruta=ruta)
+    assert e.value.status_code == 403 and "subir fotos" in e.value.detail
+
+
 def test_de_solo_lectura_no_escribe():
     token, fila, usuario = _emitido(escritura=False)
     assert _usar(token, _Sesion(fila, usuario)) is usuario

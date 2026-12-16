@@ -421,7 +421,17 @@ async def administrador_o_carga(usuario: Usuario = Depends(usuario_o_carga)) -> 
 PREFIJO_STUDIO = "qst_"
 # alcance → prefijos de ruta donde vale. El de los studios cubre Yachay y, desde el 2026-11-18, la LECTURA de Consolidados
 # en el formato de datafw (`/api/consolidados/datafw`: el puente con Data Studio, que abre allí lo que el equipo arma en Qillqa).
-ALCANCES_STUDIO = {"yachay": ("/api/inteligencia", "/api/consolidados/datafw")}
+# El de la Mediateca (2026-12-15) solo SUBE fotos: lo usa el Atajo del iPhone que manda solas las favoritas de la galería
+# (`/existen` para no reenviar lo que ya está); no lee, no lista ni borra nada.
+ALCANCES_STUDIO = {
+    "yachay": ("/api/inteligencia", "/api/consolidados/datafw"),
+    "mediateca": ("/api/fototeca/subir", "/api/fototeca/existen"),
+}
+# Dónde vale cada uno, para el 403 de una ruta ajena.
+DONDE_VALE_STUDIO = {
+    "yachay": "solo en Yachay y en la lectura de Consolidados para Data Studio",
+    "mediateca": "solo para subir fotos a la Mediateca",
+}
 DIAS_STUDIO = 365        # lo que dura si no se pide otra cosa: un año
 DIAS_STUDIO_MAX = 730    # nunca más de dos: un token olvidado deja de servir solo
 _METODOS_LECTURA = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -466,7 +476,7 @@ async def _usuario_de_studio(
     if fila is None or fila.revocado_en is not None or fila.vence_en <= ahora:
         raise _token_studio_invalido()
     if not ruta_del_alcance(fila.alcance, peticion.url.path):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Este token de studio vale solo en Yachay y en la lectura de Consolidados para Data Studio.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Este token vale {DONDE_VALE_STUDIO.get(fila.alcance, 'en otro sitio')}.")
     if not fila.escritura and peticion.method.upper() not in _METODOS_LECTURA:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Este token de studio es de solo lectura.")
     usuario = await sesion.get(Usuario, fila.usuario_id)

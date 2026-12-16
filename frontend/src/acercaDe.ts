@@ -65,6 +65,25 @@ export function enFuncionamiento(hoy = new Date()): string {
   return `En funcionamiento desde el ${fecha} · ${dias} ${dias === 1 ? 'día' : 'días'}`
 }
 
+/** Las tres cifras de la ventana: la versión, los días en funcionamiento y desde cuándo. */
+export function cifras(hoy = new Date()): { valor: string; rotulo: string }[] {
+  const [a, m, d] = QILLQA.desde.split('-').map(Number)
+  const inicio = new Date(a, m - 1, d)
+  const dias = Math.max(0, Math.floor((new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).getTime() - inicio.getTime()) / 86_400_000))
+  return [
+    { valor: QILLQA.construccion.version, rotulo: 'versión' },
+    { valor: dias.toLocaleString('es-PE'), rotulo: dias === 1 ? 'día en funcionamiento' : 'días en funcionamiento' },
+    { valor: inicio.toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, ''), rotulo: 'en marcha desde' },
+  ]
+}
+
+/** ¿La web y el servidor salen del mismo código? `null` mientras no se sabe (sin respuesta, o sin commit). */
+export function alDia(servidor: FichaServidor | null): boolean | null {
+  const web = QILLQA.construccion.commit
+  if (!servidor?.commit || !web) return null
+  return servidor.commit === web
+}
+
 /** La versión con su commit: «0.2.0 (a61e3f5)». */
 export const versionConCommit = (version: string, commit: string | null) => (commit ? `${version} (${commit})` : version)
 

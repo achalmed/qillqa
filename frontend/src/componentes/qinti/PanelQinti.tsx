@@ -30,7 +30,8 @@ import TuneIcon from '@mui/icons-material/Tune'
 import { Segmentado } from '@qillqa/tiqsi/estilo'
 import { DESDE_MENU, type Modulo } from '../../navegacion'
 import { PALETA } from '../../paleta'
-import { ACCESORIOS, diaDe, enConcentracion, guardar, LUGARES, NIVELES, partes, PLUMAJES, TAMANOS, TEXTOS, type Ayuda, type Contexto, type Preferencias } from '../../qinti'
+import { miPanel } from '../../entrePaneles'
+import { ACCESORIOS, diaDe, enConcentracion, guardar, ponerCasa, LUGARES, NIVELES, partes, PLUMAJES, TAMANOS, TEXTOS, type Ayuda, type Contexto, type Preferencias } from '../../qinti'
 import { ORDEN, PERSONALIDADES, type Personalidad } from '../../qintiPersonalidad'
 import { useGestoOcultar } from '../useGestoOcultar'
 import Dibujo, { tonosDe } from './Dibujo'
@@ -202,6 +203,22 @@ function Ajustes({ p, personalidad, alVolver }: { p: Preferencias; personalidad:
         <Segmentado etiqueta="Dónde está" valor={p.lugar} alElegir={(v) => guardar({ lugar: v })} opciones={LUGARES.map(([v, t]) => ({ v, t }))} />
         <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>Oculta, se recupera en el menú de su cuenta.</Typography>
       </Box>
+      <Box sx={{ ...campo, display: 'flex', alignItems: 'center' }}>
+        <Box sx={{ flex: 1 }}>
+          <Typography sx={{ fontSize: 13 }}>En la vista dividida, va al panel que uso</Typography>
+          <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Apagado, se queda en este panel. Arrastrarla a un sitio también la deja ahí.</Typography>
+        </Box>
+        <Switch size="small" checked={p.sigue} onChange={(_, v) => { const panel = miPanel(); if (!v && panel) ponerCasa(panel); guardar({ sigue: v }) }} inputProps={{ 'aria-label': 'En la vista dividida, va al panel que uso' }} />
+      </Box>
+      {p.punto && (
+        <Box sx={{ ...campo, display: 'flex', alignItems: 'center' }}>
+          <Box sx={{ flex: 1 }}>
+            <Typography sx={{ fontSize: 13 }}>Está donde la dejó</Typography>
+            <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>Se queda en ese punto en todas las pantallas.</Typography>
+          </Box>
+          <Button size="small" onClick={() => guardar({ punto: null })}>Volver a su sitio</Button>
+        </Box>
+      )}
       <Box sx={{ ...campo, display: 'flex', alignItems: 'center' }}>
         <Typography sx={{ flex: 1, fontSize: 13 }}>Travesuras si nadie usa la pantalla</Typography>
         <Switch size="small" checked={p.travesuras} onChange={(_, v) => guardar({ travesuras: v })} inputProps={{ 'aria-label': 'Travesuras si nadie usa la pantalla' }} />

@@ -5,31 +5,36 @@
  */
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Paper from '@mui/material/Paper'
-import Typography from '@mui/material/Typography'
 import { useNavigate } from 'react-router'
 import Marco from './Marco'
+import PantallaAviso from './PantallaAviso'
 import { useModulos } from './usarModulos'
 import { mensajeModulo, moduloActivo } from '../modulos'
 import { DESDE_MENU, esAdmin, modulo as moduloDe, type IdModulo } from '../navegacion'
 import { PALETA } from '../paleta'
+
+const SIN_MENSAJE = 'Este módulo no está disponible por el momento.'
 
 export function ModuloApagado({ id }: { id: IdModulo }) {
   const navegar = useNavigate()
   const m = moduloDe(id)
   const Icono = m.icono
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', px: 2, py: { xs: 4, sm: 8 } }}>
-      <Paper variant="outlined" sx={{ maxWidth: 440, width: '100%', p: { xs: 2.5, sm: 3 }, textAlign: 'center', borderColor: PALETA.borde }}>
-        <Icono sx={{ fontSize: 40, color: PALETA.apagado }} />
-        <Typography component="h2" sx={{ fontWeight: 600, fontSize: 16, mt: 1 }}>{m.nombre}</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{mensajeModulo(id)}</Typography>
-        <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', flexWrap: 'wrap', mt: 2 }}>
-          <Button variant="contained" onClick={() => navegar('/', DESDE_MENU)}>Ir al inicio</Button>
-          {esAdmin() && <Button onClick={() => navegar('/admin?seccion=modulos')}>Encender</Button>}
+    <PantallaAviso
+      ilustracion={(
+        <Box sx={{ width: 88, height: 88, borderRadius: '50%', bgcolor: PALETA.superficieMedia, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Icono sx={{ fontSize: 40, color: PALETA.apagado }} />
         </Box>
-      </Paper>
-    </Box>
+      )}
+      titulo={`${m.nombre} no está disponible`}
+      texto={mensajeModulo(id) === SIN_MENSAJE ? 'Está apagado en Administración. Lo que guardó ahí sigue en su sitio.' : mensajeModulo(id)}
+      acciones={(
+        <>
+          <Button variant="contained" disableElevation onClick={() => navegar('/', DESDE_MENU)}>Ir al inicio</Button>
+          {esAdmin() && <Button onClick={() => navegar('/admin?seccion=modulos')}>Encender</Button>}
+        </>
+      )}
+    />
   )
 }
 

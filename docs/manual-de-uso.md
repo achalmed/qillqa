@@ -546,7 +546,19 @@ que hay que borrar de esa laptop: eso lo hace usted, Qillqa no puede. La puerta 
 «Cerrar puerta».
 
 **Varios documentos.** En la bandeja, al marcar varios: «Qué bajar» elige PDF, firmados, cargos o
-expedientes, y «Comparar» los muestra lado a lado (hasta cuatro).
+expedientes, y «Revisar» abre la Mesa de revisión.
+
+**Mesa de revisión.** Para mirar juntos los oficios de un caso antes de firmarlos y enviarlos. Se marcan en la bandeja (o
+se filtra por una etiqueta y se marcan todos) y se pulsa «Revisar»; también abre con el enlace
+`/documentos/revisar?ids=12,13,14`. En una pantalla ancha van tres o cuatro lado a lado, con la lista de todos a la
+izquierda; en una mediana, en pestañas; en el celular, uno a la vez y se pasa con el dedo. Cada columna elige qué mirar:
+el documento, el firmado, «Cambios» (qué cambió desde la versión anterior: destinatario, asunto, fecha, texto), los
+cargos, el recibido al que responde (su escaneo) y el evento de la agenda (día, hora, lugar; «Traer los otros
+documentos del evento»). El botón de dos columnas abre otra pieza del mismo documento al lado, por ejemplo el oficio y su
+recibido. Debajo del número, el cotejo: tiene número; la firma es válida, de quién y a qué hora, y cubre todo el
+documento; el firmado dice lo mismo que el PDF vigente (si se firmó una versión anterior, un aviso dice qué palabras
+cambian); día, hora y lugar como en la agenda; el destinatario es quien envió el recibido; tiene su cargo. Cada punto
+dice Bien, Revisar, Falta o No aplica. La Mesa solo lee: lo que haya que corregir se corrige en el documento.
 
 ### Si cambia un documento ya firmado o uno de sus adjuntos
 

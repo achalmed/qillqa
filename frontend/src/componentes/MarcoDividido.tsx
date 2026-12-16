@@ -60,12 +60,12 @@ import { PALETA } from '../paleta'
 import { alternarPantallaCompleta, comoAplicacion, usePantallaCompleta } from '../pantalla'
 import {
   ANCHO_MINIMO, ATRAS_PANEL, DISPOSICIONES, MAX_PANELES, NOMBRE_PANEL, SEPARADOR,
-  alCargar, permutar, panelRelacionado, anadirPanel, anotarRuta, cambiarDisposicion, cerrarPanel, forma, guardarDivision, igualar, leerDivision,
+  alCargar, destinoPorModulo, dividir, permutar, panelRelacionado, anadirPanel, anotarRuta, cambiarDisposicion, cerrarPanel, forma, guardarDivision, igualar, leerDivision,
   elegirEnFoco, intercambiar, intercambiarJuntos, maximizar, moverCorteJunto, moverPanel, parALaVista, verJuntos, moverSeparador, panelDeAlLado, ponerGrande, rotulo, rutaDeSalida, rutaDivisible, rutaInterna, trazado,
   type Disposicion, type Division, type Lado,
 } from '../division'
 import {
-  MAX_GRUPOS, anotar, baseQueFalta, cambioLaVista, conIdsDesde, crearGrupo, divisionDe, eliminarGrupo, fijarVista, grupoDe, vistaFijada, guardarGrupos, leerGrupos, renombrarGrupo, resumenDe,
+  MAX_GRUPOS, recordarSalida, anotar, baseQueFalta, cambioLaVista, conIdsDesde, crearGrupo, divisionDe, eliminarGrupo, fijarVista, grupoDe, vistaFijada, guardarGrupos, leerGrupos, renombrarGrupo, resumenDe,
   type Grupos,
   cambiaronLosGrupos, compararConLaCuenta, guardarCuando, leerCuando, normalizarGrupos,
 } from '../grupos'
@@ -153,7 +153,7 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
   // «Abrir al lado» con tres o cuatro paneles (2026-12-13, Edison: «se abre donde sea; que me dé opción para colocarlo en
   // el lugar correcto»): la primera vez se pregunta sobre los propios paneles; lo elegido se recuerda para ese panel de
   // origen y el aviso de después deja elegir otro (y devuelve al equivocado lo que tenía).
-  const [eligiendo, setEligiendo] = useState<{ desde: number; ruta: string; sugerido: number } | null>(null)
+  const [eligiendo, setEligiendo] = useState<{ desde: number; ruta: string; sugerido: number; aqui?: boolean; propuestos?: number[] } | null>(null)
   const preferido = useRef(new Map<number, number>())
   const numeroDe = (id: number) => (leerDivision()?.paneles.findIndex((x) => x.id === id) ?? -1) + 1
   const abrirEn = useCallback((desde: number, destino: number, ruta: string, delPar = false) => {
@@ -170,8 +170,9 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
     const e = eligiendo
     if (!e) return
     setEligiendo(null)
-    if (destino === e.desde) return
-    preferido.current.set(e.desde, destino)
+    // «Aquí mismo» (cada cosa en su módulo): el panel que lo pidió va él; en «abrir al lado», tocarlo es cancelar.
+    if (destino === e.desde) { if (e.aqui) marcos.current.get(destino)?.contentWindow?.postMessage({ qillqa: 'ir', ruta: e.ruta }, window.location.origin); return }
+    if (!e.aqui) preferido.current.set(e.desde, destino)
     abrirEn(e.desde, destino, e.ruta)
   }
   useEffect(() => {
@@ -388,6 +389,24 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
           return
         }
         if (!m.abrir) return
+      } else if (m?.qillqa === 'a-su-modulo' && typeof m.ruta === 'string') {
+        // Cada cosa en su módulo (division.ts): al panel que ya está en ese módulo; con varios, con uno ocupado en un
+        // trabajo o sin ninguno, se pregunta, y el propio panel que lo pidió también es una respuesta.
+        const ruta = rutaInterna(m.ruta, window.location.origin)
+        const d = leerDivision()
+        if (!ruta || !d) return
+        const aqui = () => marcos.current.get(desde)?.contentWindow?.postMessage({ qillqa: 'ir', ruta }, window.location.origin)
+        const { directo, propuestos } = destinoPorModulo(d, desde, ruta)
+        // Con uno en grande los demás no se ven: no hay dónde elegir; va al único de ese módulo o sigue en el suyo.
+        if (d.maximizado !== undefined) { if (directo !== null) abrirEn(desde, directo, ruta); else aqui(); return }
+        if (directo === null) { setEligiendo({ desde, ruta, sugerido: propuestos[0] ?? desde, aqui: true, propuestos }); return }
+        const antes = d.paneles.find((p) => p.id === directo)?.ruta
+        abrirEn(desde, directo, ruta)
+        avisoBreve(`Abierto en el panel ${numeroDe(directo)}, que ya estaba en ese módulo`, { etiqueta: 'Elegir otro', alHacer: () => {
+          if (antes && antes !== ruta) abrirEn(desde, directo, antes)
+          setEligiendo({ desde, ruta, sugerido: desde, aqui: true, propuestos: [] })
+        } })
+        return
       } else if (m?.qillqa !== 'abrir-al-lado' || typeof m.ruta !== 'string') return
       const ruta = rutaInterna(m.ruta, window.location.origin)
       const d = leerDivision()
@@ -508,6 +527,20 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
   const nuevoGrupo = () => {
     setMenuGrupos(null)
     const r = crearGrupo(anotar(grupos, division), `g${Date.now().toString(36)}`, '', division)
+    setGrupos(r.grupos)
+    setDivision(r.division)
+    porNombrar.current = grupoDe(r.grupos, r.division)?.nombre ?? ''
+  }
+  /** Un grupo nuevo que empieza de cero, en el Inicio (2026-12-13, Edison: uno que no sea copia de la vista de ahora):
+   *  el de ahora queda guardado y los paneles del nuevo nacen con otro `id`. */
+  const nuevoGrupoEnBlanco = () => {
+    setMenuGrupos(null)
+    const blanca = conIdsDesde(dividir('/', 'columnas'), Math.max(...division.paneles.map((p) => p.id)))
+    const r = crearGrupo(anotar(grupos, division), `g${Date.now().toString(36)}`, '', { ...blanca, afuera: rutaDeSalida(blanca) })
+    if (r.division.grupo === undefined) return
+    origenes.current.clear()
+    setTitulos({})
+    setConAtras({})
     setGrupos(r.grupos)
     setDivision(r.division)
     porNombrar.current = grupoDe(r.grupos, r.division)?.nombre ?? ''
@@ -652,7 +685,7 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
             </IconButton>
           </Tooltip>
         )}
-        <Button size="small" color="inherit" onClick={() => salir(rutaDeSalida(division))} sx={{ ml: 0.5, fontSize: ESCALA.nota, whiteSpace: 'nowrap' }}>
+        <Button size="small" color="inherit" onClick={() => { recordarSalida(grupo?.id ?? null); salir('/') }} title="Va al Inicio; desde ahí se vuelve a esta vista de un toque" sx={{ ml: 0.5, fontSize: ESCALA.nota, whiteSpace: 'nowrap' }}>
           Salir de la vista dividida
         </Button>
         <Box sx={{ width: '1px', height: 20, bgcolor: 'divider', mx: 0.5, flexShrink: 0 }} />
@@ -677,6 +710,12 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
         <Divider />
         {grupos.lista.length < MAX_GRUPOS && (
           <MenuItem onClick={nuevoGrupo}><ListItemIcon><AddIcon fontSize="small" /></ListItemIcon> Nuevo grupo con esta vista</MenuItem>
+        )}
+        {grupos.lista.length < MAX_GRUPOS && (
+          <MenuItem onClick={nuevoGrupoEnBlanco}>
+            <ListItemIcon><AddIcon fontSize="small" /></ListItemIcon>
+            <ListItemText primary="Nuevo grupo en blanco" secondary="Empieza en el Inicio; esta vista queda guardada" primaryTypographyProps={{ fontSize: 'inherit' }} secondaryTypographyProps={{ fontSize: ESCALA.pequeno }} />
+          </MenuItem>
         )}
         {/* Guardar lo personalizado (anchos, paneles, pantallas) y volver a ello: solo cuando la pantalla ya no es la guardada. */}
         {grupo && vistaCambiada && (
@@ -752,16 +791,17 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
                 position: 'relative', opacity: llevando?.id === p.id ? 0.55 : 1, transition: 'opacity .12s',
                 ...(llevando?.sobre === p.id ? { boxShadow: `0 0 0 3px ${PALETA.acento}`, '&::after': { content: '"Soltar aquí: cambian de lugar"', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'rgba(255,255,255,.72)', color: PALETA.texto, fontSize: ESCALA.nota, fontWeight: PESO.destacado, borderRadius: 'inherit', pointerEvents: 'none' } } : {}) }}>
               {eligiendo && lugar >= 0 && (
-                <ButtonBase onClick={() => elegirPanel(p.id)} aria-label={p.id === eligiendo.desde ? 'Cancelar' : `Abrir en el panel ${i + 1}: ${titulos[p.id] ?? ''}`}
+                <ButtonBase onClick={() => elegirPanel(p.id)} aria-label={p.id === eligiendo.desde ? (eligiendo.aqui ? 'Abrir aquí mismo' : 'Cancelar') : `Abrir en el panel ${i + 1}: ${titulos[p.id] ?? ''}`}
                   sx={{ position: 'absolute', inset: 0, zIndex: 2, flexDirection: 'column', gap: 0.5, px: 2, textAlign: 'center', backdropFilter: 'blur(3px)',
                     bgcolor: p.id === eligiendo.desde ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.86)', color: p.id === eligiendo.desde ? PALETA.textoTenue : PALETA.texto,
-                    boxShadow: p.id === eligiendo.sugerido ? `inset 0 0 0 2px ${PALETA.acento}` : 'none', transition: 'background-color .12s',
+                    boxShadow: p.id === eligiendo.sugerido || eligiendo.propuestos?.includes(p.id) ? `inset 0 0 0 2px ${PALETA.acento}` : 'none', transition: 'background-color .12s',
                     '&:hover': p.id === eligiendo.desde ? {} : { bgcolor: 'rgba(255,255,255,.96)', boxShadow: `inset 0 0 0 3px ${PALETA.acento}` } }}>
                   {p.id === eligiendo.desde ? (
-                    <Typography sx={{ fontSize: ESCALA.base }}>Desde aquí · Esc cancela</Typography>
+                    <Typography sx={{ fontSize: ESCALA.base }}>{eligiendo.aqui ? `Abrir aquí mismo${p.id === eligiendo.sugerido ? ' · Intro' : ''} · Esc cancela` : 'Desde aquí · Esc cancela'}</Typography>
                   ) : (<>
                     <Typography sx={{ fontSize: 40, lineHeight: 1, fontWeight: PESO.titulo }}>{i + 1}</Typography>
                     <Typography noWrap sx={{ fontSize: ESCALA.base, color: PALETA.textoSecundario, maxWidth: '100%' }}>{titulos[p.id] ?? 'Abriendo…'}</Typography>
+                    {eligiendo.propuestos?.includes(p.id) && <Typography sx={{ fontSize: ESCALA.pequeno, color: PALETA.acento, fontWeight: PESO.destacado }}>Ya está en ese módulo</Typography>}
                     <Typography sx={{ fontSize: ESCALA.base, fontWeight: PESO.destacado }}>Abrir aquí{p.id === eligiendo.sugerido ? ' · Intro' : ''}</Typography>
                   </>)}
                 </ButtonBase>

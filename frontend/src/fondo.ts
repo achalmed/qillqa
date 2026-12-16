@@ -10,18 +10,22 @@
  * fondos casi sin color y parejos en toda la página (lo que es parejo no se lee como mancha): Papel, Piedra, Acero, Medianoche y
  * Retícula.
  *
+ * BRUMA (2026-12-13; Edison, con los paneles de ejemplo a la vista: «escoge el más adecuado de acuerdo a los modelos del video»). El
+ * fondo del panel que inspiró el mosaico del Inicio: un gris neutro con franjas anchas de luz en diagonal, como la de una ventana
+ * sobre una pared. Sin color y quieto; las fichas blancas y las de tinta se despegan de él.
+ *
  * Se elige en ADMINISTRACIÓN → Fondo y lo guarda el servidor (servicios/fondo.py): para la cuenta de su dueño o para todos. EN
  * PRUEBA: mientras no se abra a todos, los demás ni lo ven ni saben que existe (sin mención en Novedades ni en el manual).
  */
 export type Luz = 'rojo' | 'miel' | 'atardecer' | 'rosa' | 'lavanda' | 'noche' | 'azul' | 'laguna' | 'menta' | 'aurora' | 'perla'
-export type Sobrio = 'papel' | 'piedra' | 'acero' | 'medianoche' | 'reticula'
+export type Sobrio = 'papel' | 'piedra' | 'acero' | 'medianoche' | 'reticula' | 'bruma'
 export type ColorFondo = Luz | Sobrio | 'hora' | 'ninguno'
 
 /** Lo que se ofrece en Administración: los sobrios primero. «rojo» y «azul» son las claves de siempre de Alba y Cielo. */
 export const GRUPOS: { titulo: string; texto: string; fondos: [ColorFondo, string, string][] }[] = [
   { titulo: 'Sobrios', texto: 'Casi sin color y parejos en toda la página.', fondos: [
     ['ninguno', 'Liso', 'El gris de siempre'], ['piedra', 'Piedra', 'Gris neutro con luz de lo alto'], ['acero', 'Acero', 'Gris azulado, frío y parejo'],
-    ['medianoche', 'Medianoche', 'Azul marino apagado en lo alto'], ['papel', 'Papel', 'Hoja verjurada, apenas cálida'], ['reticula', 'Retícula', 'Puntos finos, como papel técnico'],
+    ['medianoche', 'Medianoche', 'Azul marino apagado en lo alto'], ['papel', 'Papel', 'Hoja verjurada, apenas cálida'], ['reticula', 'Retícula', 'Puntos finos, como papel técnico'], ['bruma', 'Bruma', 'Gris con franjas de luz en diagonal'],
   ] },
   { titulo: 'De color', texto: 'Luz en lo alto de la página.', fondos: [
     ['hora', 'Según la hora', 'Recorre el día'], ['rojo', 'Alba', ''], ['miel', 'Miel', ''], ['atardecer', 'Atardecer', ''], ['rosa', 'Buganvilia', ''], ['lavanda', 'Lavanda', ''],
@@ -167,6 +171,7 @@ export const SOBRIOS: Record<Modo, Record<Sobrio, { tramos: [hex: string, en: nu
     acero: { tramos: [['#E9EDF1', 0], ['#EEF1F4', 100]] },
     medianoche: { tramos: [['#E2E7EF', 0], ['#ECEFF5', 24], ['#F3F4F7', 60], ['#F3F4F7', 100]] },
     reticula: { tramos: [['#F6F6F8', 0], ['#F6F6F8', 100]], textura: 'radial-gradient(circle at 12px 12px, rgba(29, 29, 31, .11) .8px, transparent 1.3px) 0 0 / 24px 24px' },
+    bruma: { tramos: [['#E7E9E8', 0], ['#EDEEEE', 55], ['#E9EAEA', 100]], textura: 'linear-gradient(116deg, transparent 8%, rgba(255, 255, 255, .62) 21%, transparent 35%, transparent 50%, rgba(255, 255, 255, .4) 62%, transparent 75%), linear-gradient(116deg, rgba(52, 60, 57, .1) 0%, transparent 24%, transparent 80%, rgba(52, 60, 57, .08) 100%)' },
   },
   oscuro: {
     papel: { tramos: [['#24201E', 0], ['#1F1C1A', 100]], textura: 'repeating-linear-gradient(0deg, rgba(255, 230, 214, .014) 0 1px, transparent 1px 4px)' },
@@ -174,6 +179,7 @@ export const SOBRIOS: Record<Modo, Record<Sobrio, { tramos: [hex: string, en: nu
     acero: { tramos: [['#1E242B', 0], ['#1B2026', 100]] },
     medianoche: { tramos: [['#1A2234', 0], ['#1C212D', 26], ['#1D1F23', 62], ['#1D1F23', 100]] },
     reticula: { tramos: [['#1D1D1F', 0], ['#1D1D1F', 100]], textura: 'radial-gradient(circle at 12px 12px, rgba(255, 255, 255, .085) .8px, transparent 1.3px) 0 0 / 24px 24px' },
+    bruma: { tramos: [['#1C1D1D', 0], ['#191A1A', 55], ['#161717', 100]], textura: 'linear-gradient(116deg, transparent 8%, rgba(255, 255, 255, .05) 21%, transparent 35%, transparent 50%, rgba(255, 255, 255, .032) 62%, transparent 75%), linear-gradient(116deg, rgba(0, 0, 0, .22) 0%, transparent 24%, transparent 80%, rgba(0, 0, 0, .18) 100%)' },
   },
 }
 export const esSobrio = (c: ColorFondo): c is Sobrio => c in SOBRIOS.claro

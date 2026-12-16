@@ -55,9 +55,12 @@ def _foto(**k):
 def test_item_de_la_fototeca_para_el_editor():
     it = pr.item_foto(_foto(titulo="Visita a Huanta", album="Prensa"), "/api/fotos")
     assert it["url"] == "/api/fotos/banco/fototeca/ft-5-0.jpg"
-    assert it["name"].startswith("Fototeca / Prensa / Visita a Huanta")
-    assert it["carpeta"] == "Fototeca"
-    assert pr.item_foto(_foto(), "/api/fotos")["name"] == "Fototeca / Sin álbum / IMG_0001 (n.º 5)"
+    assert it["name"].startswith("Mediateca / Prensa / Visita a Huanta")
+    assert it["carpeta"] == "Mediateca" and it["mediateca"]["id"] == 5 and it["mediateca"]["album"] == "Prensa"
+    assert pr.item_foto(_foto(), "/api/fotos")["name"] == "Mediateca / Sin álbum / IMG_0001 (n.º 5)"
+    # Un video de la Mediateca va al banco como su original (2026-12-15).
+    video = pr.item_foto({**_foto(), "medio": "video", "archivo": "2026/20260826_074430.mp4"}, "/api/fotos")
+    assert video["url"] == "/api/fotos/banco/fototeca/fv-5.mp4" and video["mediateca"]["medio"] == "video"
 
 
 def test_fusionar_pone_la_fototeca_primero_y_quita_copias():

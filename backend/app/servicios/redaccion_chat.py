@@ -84,6 +84,7 @@ CABECERA_DOCUMENTO = {
     "ARCHIVADO": ("🗄️", "DOCUMENTO ARCHIVADO", ""),
     "ACTA": ("📝", "ACTA Y ACUERDOS", "cumplir los acuerdos y anotarlos en la agenda."),
 }
+FIRMA_ANULADA = ("🔁", "FIRMA ANULADA — VOLVER A FIRMAR", "firmar la versión corregida; la anterior ya no vale.")
 CLASE_ACTUACION = {"envio": "ENVÍO", "reiteracion": "REITERACIÓN", "llamada": "LLAMADA", "reunion": "REUNIÓN", "respuesta": "RESPUESTA",
                    "compromiso": "COMPROMISO", "derivacion": "DERIVACIÓN", "nota": "NOTA"}
 
@@ -618,6 +619,10 @@ def documento(d: dict, que: str) -> str:
         hechos = sum(1 for e in lista if e.get("entregado"))
         emoji, rotulo, sigue = ("📤", f"DOCUMENTO ENVIADO A {hechos} DE {len(lista)}" if lista else "DOCUMENTO EN ENVÍO",
                                 "enviarlo a los que faltan y guardar sus cargos.")
+    elif que == "APROBADO" and d.get("firma_anulada"):
+        # Se corrigió un documento ya firmado (2026-12-15): el aviso reemplaza al «Firmado — listo para enviar» de la
+        # versión anulada, que no debe enviarse.
+        emoji, rotulo, sigue = FIRMA_ANULADA
     else:
         emoji, rotulo, sigue = CABECERA_DOCUMENTO.get(que, ("🔄", f"DOCUMENTO {que.replace('_', ' ')}".upper(), ""))
     institucion = _t(d, "institucion") if _t(d, "institucion") not in _t(d, "destinatario") else ""

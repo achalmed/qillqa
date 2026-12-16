@@ -219,8 +219,25 @@ export function resumenDe(d: Division): string {
   }).join(' · ')
 }
 
+/** La vista de la que se salió (2026-12-13, Edison: «salir me lleva al Inicio, y en el Inicio quiero volver rápidamente
+ *  al grupo»): el id del grupo, o vacío si era la vista libre. El Inicio ofrece volver a ella. */
+const CLAVE_ULTIMA = 'qillqa_division_ultima'
+export function recordarSalida(grupo: string | null): void {
+  try { localStorage.setItem(CLAVE_ULTIMA, grupo ?? '') } catch { /* sin almacenamiento */ }
+}
+/** A dónde se puede volver: el grupo (o la vista libre) que se dejó, si sigue existiendo. Pura sobre lo leído. */
+export function vistaParaVolver(g: Grupos, marca: string | null): { id: string | null; nombre: string } | null {
+  if (marca === null) return null
+  if (marca === '') return g.libre ? { id: null, nombre: '' } : null
+  const x = g.lista.find((y) => y.id === marca)
+  return x ? { id: x.id, nombre: x.nombre } : null
+}
+export function ultimaVista(): { id: string | null; nombre: string } | null {
+  try { return vistaParaVolver(leerGrupos(), localStorage.getItem(CLAVE_ULTIMA)) } catch { return null }
+}
+
 /** Entrar a un grupo desde la ventana SIN dividir: se guarda su vista y la ventana abre ya repartida. */
-export function entrarAGrupo(id: string): void {
+export function entrarAGrupo(id: string | null): void {
   const d = divisionDe(leerGrupos(), id)
   if (!d) return
   guardarDivision(d)

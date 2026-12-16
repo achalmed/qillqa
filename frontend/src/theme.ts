@@ -317,9 +317,11 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
           // Sin «barrita de escribir» donde no se escribe (2026-11-24, Edison): con la navegación con cursor del navegador (F7)
           // aparecía en botones, tarjetas y títulos. Se oculta en toda la web y vuelve en los campos y editores; `:where` deja
           // la especificidad en cero, así el cursor propio de un editor sigue mandando.
-          'body': { caretColor: 'transparent', backgroundColor: 'transparent' },
+          // `overscroll-behavior-y: contain` (2026-12-14, Edison, sobre el táctil en el celular): corta el rebote elástico
+          // y el «tirar para recargar» de la página, que disparaban recargas y saltos al desplazar rápido; se siente como app.
+          'body': { caretColor: 'transparent', backgroundColor: 'transparent', overscrollBehaviorY: 'contain' },
           // El fondo: el gris de siempre, con la luz de componentes/Fondo.tsx por detrás de todo (2026-11-24).
-          'html': { backgroundColor: PALETA.fondo },
+          'html': { backgroundColor: PALETA.fondo, overscrollBehaviorY: 'contain' },
           // index.html pinta el body oscuro mientras arranca, con más especificidad: taparía el fondo.
           'html[data-tema] body': { background: 'transparent' },
           '@media print': { '[data-fondo]': { display: 'none' } },

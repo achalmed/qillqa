@@ -33,14 +33,14 @@ export interface VisitaDeFicha { id: number; fecha: string; motivo: string; dond
 
 const dia = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso ?? '') ? iso.slice(0, 10) : '')
 
-const COMO_MEDIO: Record<string, string> = { mesa_partes: 'en mesa de partes', correo: 'por correo', whatsapp: 'por WhatsApp', presencial: 'en físico' }
+const COMO_MEDIO: Record<string, string> = { mesa_partes: 'por mesa de partes', correo: 'por correo', whatsapp: 'por WhatsApp', presencial: 'en físico' }
 const AUN_NO_SALE = new Set(['borrador', 'en_revision', 'aprobado', 'observado', 'por_firmar', 'firmado'])
 const enLista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`)
 
 /**
  * En qué va un documento enviado, en una línea (2026-12-13, Edison: «que me indique sutil y elegantemente el estado del
- * documento y por qué medios se envió»): «Firmado», «Enviado por WhatsApp», «Recibido en mesa de partes y por correo ·
- * respondido». `undefined` si el dueño del documento no lo dice (un servidor de antes).
+ * documento y por qué medios se envió»): «Firmado», «Enviado por WhatsApp», «Enviado por mesa de partes y por correo ·
+ * con cargo · respondido». `undefined` si el dueño del documento no lo dice (un servidor de antes).
  */
 export function estadoDeEnviado(d: DocumentoDeFicha): Hecho['estado'] {
   if (!d.situacion) return undefined
@@ -49,7 +49,10 @@ export function estadoDeEnviado(d: DocumentoDeFicha): Hecho['estado'] {
   const respondido = !!d.respondido && !AUN_NO_SALE.has(d.situacion.clave)
   // Lo que falta también se dice (2026-12-13, Edison: «¿fue respondida o no? ¿Puedo darme cuenta solo viendo?»).
   const cola = AUN_NO_SALE.has(d.situacion.clave) ? (d.situacion.clave === 'firmado' ? 'falta enviarlo' : 'aún no sale') : respondido ? 'respondido' : 'sin respuesta'
-  const texto = [[d.situacion.texto, medios].filter(Boolean).join(' '), cola].filter(Boolean).join(' · ')
+  // «Recibido» es del destinatario, y en la ficha de un contacto se leía como si lo hubiera recibido uno (2026-12-13,
+  // Edison: «¿no tendría que decir enviado por mesa de partes?»): aquí es «Enviado … · con cargo».
+  const conCargo = d.situacion.clave === 'recibido'
+  const texto = [[conCargo ? 'Enviado' : d.situacion.texto, medios].filter(Boolean).join(' '), conCargo ? 'con cargo' : '', cola].filter(Boolean).join(' · ')
   return { clave: respondido ? 'completo' : d.situacion.clave, texto, ayuda: d.situacion.ayuda }
 }
 

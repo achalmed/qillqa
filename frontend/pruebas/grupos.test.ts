@@ -99,3 +99,14 @@ test('entre este equipo y la cuenta gana el cambio más reciente', async () => {
   assert.equal(compararConLaCuenta(60, { grupos: null, en: 0 }), 'subir')
   assert.equal(compararConLaCuenta(50, { grupos: { lista: [] }, en: 50 }), 'nada')
 })
+
+test('del Inicio se vuelve a la vista que se dejó, si sigue existiendo', async () => {
+  const { vistaParaVolver, normalizarGrupos } = await import('../src/grupos.ts')
+  const d = { disposicion: 'columnas', paneles: [{ id: 1, ruta: '/agenda' }, { id: 2, ruta: '/documentos' }], partes: [1, 1], activo: 1 }
+  const g = normalizarGrupos({ lista: [{ id: 'semana', nombre: 'Semana', division: d }], libre: d })
+  assert.equal(vistaParaVolver(g, null), null)
+  assert.deepEqual(vistaParaVolver(g, 'semana'), { id: 'semana', nombre: 'Semana' })
+  assert.deepEqual(vistaParaVolver(g, ''), { id: null, nombre: '' })
+  assert.equal(vistaParaVolver(g, 'borrado'), null)
+  assert.equal(vistaParaVolver(normalizarGrupos({ lista: [] }), ''), null)
+})

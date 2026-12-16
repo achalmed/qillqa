@@ -402,7 +402,7 @@ cambiar los dos lados a la vez.
 | Qillqasqa (cliente; 2026-11-12) | `directorio.v1.reconocer(nombre, institucion, persona_id=None, institucion_id=None)` → {persona, institucion, motivo: {persona, institucion}} («elegida», «nombre», «persona» o None): el reconocedor único del destinatario con el criterio del Directorio; los números los da quien llama, ya comprobados contra el texto (`destinatario_vinculo.py`) | `../qillqasqa/qillqasqa/servicios/verificacion.py` (por `puertos.reconocer`) |
 | el Mapa de relaciones (2026-11-12) | `proyectos.v1.mapa` con `numero_oficial` en cada proyecto y `normas.v1.proyecto(numero)` para el que falte; la arista «presentado como» entre `pl:N` y `congreso:<número>` | `backend/app/servicios/grafo.py::unir_con_el_congreso` |
 | quien pida `directorio.v1.fichas` o `personas.v1.nombres` (2026-11-12) | una persona unida a otra se responde, bajo su número, con la ficha (o el nombre) de la que quedó, siguiendo `unido_a` | Punku, Qillqasqa, Rimay; Minka (`nombres`) |
-| Biblioteca Studio, LaTeX Studio y Datafw Studio (clientes; 2026-11-17) | el **token de los studios**: `Authorization: Bearer qst_…` sobre `/api/inteligencia/*` (en otro módulo, 403; en la API de Qillqa, 401), a nombre de quien lo emitió en Mi perfil, con su rol y su privacidad de hoy; vence al año, se revoca ahí y cae si cambia la clave (`docs/decisiones.md` §Tokens de los studios). Lo que leen y escriben con él es el contrato de Yachay: `GET /api/inteligencia/cambios?desde=` y la escritura con `version_base` (`../yachay/docs/studios-por-la-api.md`), por `../yachay/cliente/yachay_cliente.py` | `backend/app/seguridad.py` (`usuario_o_studio`), `backend/app/api/tokens_studios.py` |
+| Biblioteca Studio, LaTeX Studio y Datafw Studio (clientes; 2026-11-17) | el **token de los studios**: `Authorization: Bearer qst_…` sobre `/api/inteligencia/*` (en otro módulo, 403; en la API de Qillqa, 401), a nombre de quien lo emitió en Mi perfil, con su rol y su privacidad de hoy; vence al año, se revoca ahí y cae si cambia la clave (`docs/decisiones.md` §Tokens de los studios; el alcance «mediateca», desde el 2026-12-15, vale solo en `POST /api/fototeca/subir` y `/existen`: el Atajo del iPhone que sube las favoritas). Lo que leen y escriben con él es el contrato de Yachay: `GET /api/inteligencia/cambios?desde=` y la escritura con `version_base` (`../yachay/docs/studios-por-la-api.md`), por `../yachay/cliente/yachay_cliente.py` | `backend/app/seguridad.py` (`usuario_o_studio`), `backend/app/api/tokens_studios.py` |
 
 Lo que Qillqa consume de otros, con su contrato en el proveedor, está en `README.md` §Contratos con
 otros repos.
@@ -464,8 +464,11 @@ de Prensa (`frontend/src/paginas/Prensa.tsx`), que carga la pantalla de cada uno
 - **Ruta.** `ruta_segura` decodifica otra vez y rechaza `..`, `.`, `//`, `\\`, NUL y rutas absolutas; cada editor no sale
   de sus carpetas ni sirve el código del servidor.
 - **La Mediateca es la única biblioteca** (`ruray.mediateca`, solo por «medios.v1»): el
-  selector la incluye (públicas y álbum «Prensa»), sus fotos se materializan en `<banco>/fototeca/`
-  (`ft-<id>-<versión de ajustes>.jpg`) y su miniatura sale de ella; lo subido entra a ella; **lo que se exporta vive
+  banco de cada editor recibe lo mismo que ella muestra en «Todas», fotos y videos, en su orden y con su ficha (fecha,
+  álbum, etiquetas, lugar, pie), y `estudio-banco.js` lo busca y lo agrupa por día como ella (2026-12-15; antes, solo
+  las públicas y el álbum «Prensa», con tope de 300). Sus fotos se materializan en `<banco>/fototeca/`
+  (`ft-<id>-<versión de ajustes>.jpg`; un video, `fv-<id>.<ext>`) como **enlace duro** al archivo de la Mediateca, sin
+  copiar bytes, y su miniatura sale de ella; lo subido entra a ella; **lo que se exporta vive
   solo en ella** (ámbito «prensa», nombre `AAAA/AAAAMMDD_HHMMSS.ext`, formato en `categoria`, etiquetas del formato y la
   red, `media_usos` `red:<canal>` y `pieza:<id>`, versión de su foto de origen), y se descarga por
   `<carpeta>/mediateca/<archivo>`. «Usar en Prensa» de la Mediateca es `POST /api/fotos/traer/{id}`.
@@ -503,7 +506,7 @@ versión, recompilar heredado, reemplazar PDF manual, subir / quitar / reemplaza
 incrustar adjunto. Si cambió lo impreso **y** hay ciclo de firma (firmado, cargo, registro STD o estado
 FIRMADO/ENVIADO/OBSERVADO_ENVIADO aunque se haya puesto a mano) llama a `firma.anular_firma`: firmados a
 «adjuntos/anulados/», cargos a la categoría `recepcion_anulada` (se ven, no cuentan: todo lo que cuenta
-cargos filtra `recepcion`), registro STD retirado (queda en `std_nota` y la bitácora), expediente firmado
+cargos filtra `recepcion`), registro STD retirado (queda en `std_nota` y la bitácora), envíos declarados de vuelta a pendiente, expediente firmado
 a «expediente/anulados/» y estado a APROBADO. Si solo cambió la composición del expediente, la firma
 sigue y `estado_expediente` lo da por desactualizado con sus motivos.
 

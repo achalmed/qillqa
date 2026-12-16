@@ -197,7 +197,7 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
             component="button"
             aria-label={`Ver la lista de archivos (${archivos.length})`}
             onClick={() => (celular ? setListaMovil(true) : setConLista(true))}
-            sx={{ position: 'absolute', right: 16, bottom: celular ? 76 : 16, display: 'flex', alignItems: 'center', gap: 0.75, px: 1.5, py: 1, border: 0, borderRadius: 5, bgcolor: PALETA.guinda, color: PALETA.sobrePrimario, font: 'inherit', fontSize: 14, fontWeight: 600, boxShadow: 3, cursor: 'pointer' }}
+            sx={{ position: 'absolute', right: 16, bottom: celular ? 76 : 16, zIndex: 3, display: 'flex', alignItems: 'center', gap: 0.75, px: 1.5, py: 1, border: 0, borderRadius: 5, bgcolor: PALETA.guinda, color: PALETA.sobrePrimario, font: 'inherit', fontSize: 14, fontWeight: 600, boxShadow: 3, cursor: 'pointer' }}
           >
             <ViewSidebarOutlinedIcon sx={{ fontSize: 18 }} /> Archivos ({archivos.length})
           </Box>
@@ -815,11 +815,24 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
 
   // Al cambiar el zoom o el giro, la misma parte de la misma hoja sigue a la vista.
   const anterior = useRef<{ tops: number[]; alturas: number[]; ancho: number } | null>(null)
+  // Durante un pellizco, el punto entre los dedos que debe quedar fijo (2026-12-14, Edison: «hacer zoom
+  // pellizcando es complicado, se loqueaba»): `cx`,`cy` es ese punto en coordenadas del contenido a zoom `z`;
+  // `mx`,`my`, dónde cae en la vista. Sin esto, el zoom se anclaba al centro de la vista y el contenido saltaba
+  // bajo los dedos. Con el pellizco activo, manda él; el resto del tiempo sigue el anclaje de siempre.
+  const focoZoom = useRef<{ cx: number; cy: number; mx: number; my: number; z: number } | null>(null)
   useLayoutEffect(() => {
     const prev = anterior.current
     const alturas = girada.map((m) => m.alto * zoom)
     const anchoTotal = Math.max(0, ...girada.map((m) => m.ancho * zoom)) + 2 * MARGEN
-    if (raiz && prev && prev.tops.length === tops.length && tops.length) {
+    const foco = focoZoom.current
+    if (raiz && foco && foco.z > 0) {
+      const r = zoom / foco.z
+      raiz.scrollLeft = foco.cx * r - foco.mx
+      raiz.scrollTop = foco.cy * r - foco.my
+      foco.cx *= r
+      foco.cy *= r
+      foco.z = zoom
+    } else if (raiz && prev && prev.tops.length === tops.length && tops.length) {
       const y = raiz.scrollTop
       const i = hojaEn(prev.tops, y)
       const fraccion = prev.alturas[i] ? (y - prev.tops[i]) / prev.alturas[i] : 0
@@ -962,19 +975,37 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
     }
     let inicio: { d: number; z: number } | null = null
     let cuadro = 0
+    // El rectángulo del contenedor no cambia durante el pellizco (no se mueve ni se redimensiona, y `mueve` frena el
+    // desplazamiento nativo), así que se lee UNA vez al empezar y se reusa, en vez de un reflujo por cada `touchmove`
+    // (2026-12-14, el único sobrecosto que había añadido el anclaje del pellizco a los dedos).
+    let rectRaiz: DOMRect | null = null
     const distancia = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const medio = (t: TouchList) => {
+      const r = rectRaiz ?? raiz.getBoundingClientRect()
+      return { mx: (t[0].clientX + t[1].clientX) / 2 - r.left, my: (t[0].clientY + t[1].clientY) / 2 - r.top }
+    }
     const toca = (e: TouchEvent) => {
-      if (e.touches.length === 2) inicio = { d: distancia(e.touches), z: zoomRef.current }
+      if (e.touches.length === 2) {
+        rectRaiz = raiz.getBoundingClientRect()
+        inicio = { d: distancia(e.touches), z: zoomRef.current }
+        const { mx, my } = medio(e.touches)
+        focoZoom.current = { cx: raiz.scrollLeft + mx, cy: raiz.scrollTop + my, mx, my, z: zoomRef.current }
+      }
     }
     const mueve = (e: TouchEvent) => {
       if (!inicio || e.touches.length !== 2) return
       e.preventDefault()
       const z = inicio.z * (distancia(e.touches) / inicio.d)
+      if (focoZoom.current) Object.assign(focoZoom.current, medio(e.touches))
       cancelAnimationFrame(cuadro)
       cuadro = requestAnimationFrame(() => cambiarZoom(z))
     }
     const suelta = (e: TouchEvent) => {
-      if (e.touches.length < 2) inicio = null
+      if (e.touches.length < 2) {
+        inicio = null
+        focoZoom.current = null
+        rectRaiz = null
+      }
     }
     raiz.addEventListener('wheel', rueda, { passive: false })
     raiz.addEventListener('touchstart', toca, { passive: true })

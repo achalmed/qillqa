@@ -2,8 +2,9 @@
 para que Biblioteca Studio, LaTeX Studio y Datafw Studio hablen con Yachay a su nombre.
 
 - `GET /api/cuenta/tokens-studios`: los míos (vigentes y los de los últimos 90 días), el más nuevo primero.
-- `POST /api/cuenta/tokens-studios` {nombre, dias, escritura}: emite uno y lo devuelve en `token`: es la única vez que
-  se puede ver (la base guarda su SHA-256).
+- `POST /api/cuenta/tokens-studios` {nombre, dias, alcance, escritura}: emite uno y lo devuelve en `token`: es la única
+  vez que se puede ver (la base guarda su SHA-256). `alcance` «yachay» (los studios) o «mediateca» (2026-12-15: el Atajo
+  del iPhone que sube las favoritas; la respuesta trae además `direccion`, adónde subir).
 - `DELETE /api/cuenta/tokens-studios/{id}`: lo revoca (deja de valer en la petición siguiente; no se borra).
 
 Todo pide una SESIÓN de la web (`usuario_actual` de Qillqa): con un token de studio no se fabrica otro, porque ese
@@ -86,7 +87,14 @@ async def crear(datos: NuevoToken, usuario: Usuario = Depends(usuario_actual),
     await anotar_bitacora(sesion, usuario, "ajustes",
                           f"Token de studio «{fila.nombre or fila.prefijo}» para {fila.alcance}, {datos.dias} días")
     await sesion.commit()
-    return {**_vista(fila, ahora), "token": token}
+    salida = {**_vista(fila, ahora), "token": token}
+    if fila.alcance == "mediateca":
+        # La dirección que pide el Atajo del iPhone: la pública del `.env` (QILLQA_URL_PUBLICA); vacía, la web pone la suya.
+        from app.config import config
+
+        base = (config.qillqa_url_publica or "").rstrip("/")
+        salida["direccion"] = f"{base}/api/fototeca/subir" if base else ""
+    return salida
 
 
 @router.delete("/{token_id}")

@@ -473,6 +473,27 @@ export function seDesvia(modo: 'alt' | 'enlace', rutaActual: string, destino: st
 export const moduloDeRuta = (ruta: string): string => ruta.split(/[?#]/)[0].split('/').filter(Boolean)[0] ?? ''
 
 /**
+ * CADA COSA EN SU MÓDULO (2026-12-13, Edison, con dos paneles de Gestión documental y uno del Directorio: abrir un
+ * documento desde el Directorio «sería tres ventanas de Gestión documental; mejor que me ponga dónde abrir en las dos
+ * existentes… y así evitamos perder los módulos ya ubicados»). Lo que desde el contenido de un panel lleva a OTRO
+ * módulo no reemplaza ese panel: va al que ya está en ese módulo.
+ *
+ *  - `cambiaDeModulo`: ¿ese paso sale del módulo? Ni desde el Inicio (un panel por estrenar) ni hacia él.
+ *  - `destinoPorModulo`: a qué panel va sin preguntar (uno solo en ese módulo, y en su lista, no con un trabajo abierto),
+ *    o cuáles proponer para que la persona elija (`directo: null`).
+ */
+export function cambiaDeModulo(desde: string, a: string): boolean {
+  const m = moduloDeRuta(desde), n = moduloDeRuta(a)
+  return m !== '' && n !== '' && m !== n
+}
+export function destinoPorModulo(d: Division, desde: number, ruta: string): { directo: number | null; propuestos: number[] } {
+  const modulo = moduloDeRuta(ruta)
+  const propuestos = d.paneles.filter((p) => p.id !== desde && moduloDeRuta(p.ruta) === modulo).map((p) => p.id)
+  const enLista = (id: number) => (d.paneles.find((p) => p.id === id)?.ruta ?? '').split(/[?#]/)[0].split('/').filter(Boolean).length <= 1
+  return { directo: propuestos.length === 1 && enLista(propuestos[0]) ? propuestos[0] : null, propuestos }
+}
+
+/**
  * El panel que debe mostrar algo RELACIONADO con lo que se trabaja en `desde`: uno que ya esté en el módulo de `ruta`
  * (a la vista antes que detrás), o `null` si ninguno lo está. Nunca el que avisa.
  */

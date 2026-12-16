@@ -4,6 +4,7 @@ import { iniciarUso, registrarVista } from './uso'
 import Fondo from './componentes/Fondo'
 import PantallaCarga from './componentes/PantallaCarga'
 import Qinti from './componentes/qinti/Qinti'
+import AvisoVersion from './componentes/AvisoVersion'
 import { cargarPagina } from './arranque'
 import { MEDIATECA } from '@qillqa/rikchay/modulo'
 import { RENDICION } from '@qillqa/yupay/modulo'
@@ -54,6 +55,7 @@ const Perfil = cargarPagina(() => import('./paginas/Perfil'))
 const Bienvenida = cargarPagina(() => import('./paginas/Bienvenida'))
 // El Drive (2026-11-28): el archivo personal de una sola cuenta, en su propio módulo.
 const Drive = cargarPagina(() => import('./paginas/Drive'))
+const NoEncontrada = cargarPagina(() => import('./paginas/NoEncontrada'))
 
 // Las guardas son COMPONENTES y leen la sesión al renderizarse, en cada
 // navegación. Antes la ruta /clave decidía con una expresión evaluada al
@@ -174,6 +176,7 @@ export default function App() {
       <RegistrarUso />
       {/* La compañera: una sola para todas las páginas (2026-11-24). */}
       <Qinti />
+      <AvisoVersion />
       <ConRed>
       <Suspense fallback={<PantallaCarga />}>
       <Routes>
@@ -253,7 +256,8 @@ export default function App() {
         <Route path="/drive" element={<ConSesion><SoloDuenoPersonal><Drive /></SoloDuenoPersonal></ConSesion>} />
         <Route path="/personal" element={<Navigate to="/drive" replace />} />
         <Route path="/personal/documentos/:id" element={<Navigate to="/documentos" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* Una dirección que no es de Qillqa: se dice (antes iba al Inicio sin avisar; 2026-12-14). */}
+        <Route path="*" element={<NoEncontrada />} />
       </Routes>
       </Suspense>
       </ConRed>

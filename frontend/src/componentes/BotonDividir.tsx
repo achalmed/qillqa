@@ -20,7 +20,7 @@ import ViewWeekOutlinedIcon from '@mui/icons-material/ViewWeekOutlined'
 import WorkspacesOutlinedIcon from '@mui/icons-material/WorkspacesOutlined'
 import { ESCALA } from '../diseno'
 import { empezarDivision, type Disposicion } from '../division'
-import { entrarAGrupo, leerGrupos, resumenDe, type Grupo } from '../grupos'
+import { entrarAGrupo, leerGrupos, resumenDe, ultimaVista, type Grupo } from '../grupos'
 import { enMarco } from '../vista'
 
 const OPCIONES: { nombre: string; disposicion: Disposicion; cuantos: number; icono: React.ReactNode }[] = [
@@ -34,9 +34,37 @@ export default function BotonDividir() {
   const [ancla, setAncla] = useState<HTMLElement | null>(null)
   // Los grupos de trabajo (src/grupos.ts) se leen al abrir el menú: pudieron cambiar en la vista dividida.
   const [grupos, setGrupos] = useState<Grupo[]>([])
+  const [anclaGrupos, setAnclaGrupos] = useState<HTMLElement | null>(null)
   if (enMarco()) return null
+  const volver = ultimaVista()
+  const conLibre = Boolean(leerGrupos().libre)
   return (
     <>
+      {/* Los grupos de trabajo, siempre a mano (2026-12-13, Edison: «dejar ese icono permanentemente ahí, de manera que
+          en cualquier momento vuelvo al grupo que yo quiera»): el que se dejó va primero, marcado. */}
+      <Tooltip title={volver?.nombre ? `Grupos de trabajo · estaba en «${volver.nombre}»` : 'Grupos de trabajo'}>
+        <IconButton color="inherit" onClick={(e) => { setGrupos(leerGrupos().lista); setAnclaGrupos(e.currentTarget) }} aria-label="Grupos de trabajo" aria-haspopup="menu"
+          sx={{ display: { xs: 'none', md: 'inline-flex' } }}>
+          <WorkspacesOutlinedIcon />
+        </IconButton>
+      </Tooltip>
+      <Menu anchorEl={anclaGrupos} open={Boolean(anclaGrupos)} onClose={() => setAnclaGrupos(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        <ListSubheader sx={{ lineHeight: '28px', fontSize: ESCALA.pequeno, bgcolor: 'transparent' }}>Grupos de trabajo</ListSubheader>
+        {[...grupos].sort((x, y) => Number(y.id === volver?.id) - Number(x.id === volver?.id)).map((g) => (
+          <MenuItem key={g.id} dense onClick={() => entrarAGrupo(g.id)}>
+            <ListItemIcon><WorkspacesOutlinedIcon fontSize="small" /></ListItemIcon>
+            <ListItemText primary={g.nombre} secondary={g.id === volver?.id ? `Donde estaba · ${resumenDe(g.division)}` : resumenDe(g.division)}
+              primaryTypographyProps={{ fontSize: ESCALA.nota, fontWeight: g.id === volver?.id ? 600 : 400 }} secondaryTypographyProps={{ fontSize: ESCALA.pequeno, noWrap: true, sx: { maxWidth: 260 } }} />
+          </MenuItem>
+        ))}
+        {conLibre && <Divider />}
+        {conLibre && (
+          <MenuItem dense onClick={() => entrarAGrupo(null)}>
+            <ListItemIcon><VerticalSplitOutlinedIcon fontSize="small" /></ListItemIcon>
+            <ListItemText primary="Sin grupo" secondary={volver && volver.id === null ? 'Donde estaba · la vista libre, como la dejó' : 'La vista libre, como la dejó'} primaryTypographyProps={{ fontSize: ESCALA.nota }} secondaryTypographyProps={{ fontSize: ESCALA.pequeno }} />
+          </MenuItem>
+        )}
+      </Menu>
       <Tooltip title="Vista dividida">
         <IconButton color="inherit" onClick={(e) => { setGrupos(leerGrupos().lista); setAncla(e.currentTarget) }} aria-label="Vista dividida" aria-haspopup="menu"
           sx={{ display: { xs: 'none', md: 'inline-flex' } }}>
@@ -53,14 +81,6 @@ export default function BotonDividir() {
         <Typography component="div" sx={{ px: 2, pt: 0.75, pb: 0.5, maxWidth: 260, fontSize: ESCALA.pequeno, color: 'text.secondary' }}>
           Esta pantalla queda en el primer panel; en los demás se elige el módulo.
         </Typography>
-        {grupos.length > 0 && <Divider />}
-        {grupos.length > 0 && <ListSubheader sx={{ lineHeight: '28px', fontSize: ESCALA.pequeno, bgcolor: 'transparent' }}>Grupos de trabajo</ListSubheader>}
-        {grupos.map((g) => (
-          <MenuItem key={g.id} dense onClick={() => entrarAGrupo(g.id)}>
-            <ListItemIcon><WorkspacesOutlinedIcon fontSize="small" /></ListItemIcon>
-            <ListItemText primary={g.nombre} secondary={resumenDe(g.division)} primaryTypographyProps={{ fontSize: ESCALA.nota }} secondaryTypographyProps={{ fontSize: ESCALA.pequeno, noWrap: true, sx: { maxWidth: 240 } }} />
-          </MenuItem>
-        ))}
       </Menu>
     </>
   )

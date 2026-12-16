@@ -22,7 +22,7 @@ import HojaDeslizable from '../HojaDeslizable'
 import { useGestoOcultar } from '../useGestoOcultar'
 import {
   alSoltar, gestoTactil, PULSACION, pxDe, ayudasDe, callada, DATOS_DE, descartar, diaDe, distinta, encarinada, enConcentracion, EVENTO_CONTEXTO, EVENTO_LOGRO, EVENTO_QINTI, guardar,
-  leer, conLetras, contarTravesura, permitida, puedeTraviesa, recordarPermiso, mirada, OCIO, rutaSinTravesuras, siguienteTravesura, type CuentaTravesuras, type Travesura, moduloDeRuta, puedeHablar, puedeSenalar, rutaSinQinti, saludoAlLlegar, textoSaludo, type Ayuda, type Contexto, type Datos, type Descartes, type Preferencias,
+  leer, leerCasa, panelDeQinti, ponerCasa, horaDeDormir, puntoAlSoltar, sitioDePunto, panelBajo, type CajaPanel, conLetras, contarTravesura, permitida, puedeTraviesa, recordarPermiso, mirada, OCIO, rutaSinTravesuras, siguienteTravesura, type CuentaTravesuras, type Travesura, moduloDeRuta, puedeHablar, puedeSenalar, rutaSinQinti, saludoAlLlegar, textoSaludo, type Ayuda, type Contexto, type Datos, type Descartes, type Preferencias,
 } from '../../qinti'
 import { EVENTO_LECTURA_QINTI, oirTitulos, qintiPuedeLeer } from '../../qintiLectura'
 import { frase, PERSONALIDADES, personalidadDe, type Ocasion } from '../../qintiPersonalidad'
@@ -80,8 +80,11 @@ export function PerchaQinti() {
   const [p, setP] = useState(leer)
   useEffect(() => {
     const cambio = (e: Event) => setP((e as CustomEvent<Preferencias>).detail)
+    // Lo que se cambia en otro panel u otra pestaña (dónde se la dejó, su tamaño) llega por `storage`.
+    const deFuera = (e: StorageEvent) => { if (!e.key || e.key === 'qillqa_qinti') setP(leer()) }
     window.addEventListener(EVENTO_QINTI, cambio)
-    return () => window.removeEventListener(EVENTO_QINTI, cambio)
+    window.addEventListener('storage', deFuera)
+    return () => { window.removeEventListener(EVENTO_QINTI, cambio); window.removeEventListener('storage', deFuera) }
   }, [])
   if (p.lugar === 'oculta' || !permitida()) return null
   return <Box data-percha-qinti aria-hidden sx={{ width: pxDe(p.tamano, celular) * 1.25 + 8, height: pxDe(p.tamano, celular) + 8, flexShrink: 0 }} />
@@ -100,17 +103,35 @@ export default function Qinti() {
 
 /** En la vista dividida cada panel es un documento con su Qinti: se queda solo la del panel activo (Edison, 2026-12-11).
  *  La ventana de afuera guarda cuál es en `qillqa_division`; el navegador lo avisa a los paneles con `storage`. */
+/** Si el punto (medido en este panel) cae fuera de él, el panel de la vista dividida que está debajo. */
+function panelAlSoltar(x: number, y: number): ReturnType<typeof panelBajo> {
+  if (x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight) return null
+  try {
+    const marco = window.frameElement?.getBoundingClientRect()
+    if (!marco) return null
+    const cajas: CajaPanel[] = [...window.parent.document.querySelectorAll<HTMLIFrameElement>('iframe[name^="qillqa-panel-"]')].map((f) => {
+      const r = f.getBoundingClientRect()
+      return { id: Number(f.name.replace('qillqa-panel-', '')), x: r.left, y: r.top, ancho: r.width, alto: r.height }
+    }).filter((c) => c.ancho > 0 && c.alto > 0)
+    return panelBajo(marco.left + x, marco.top + y, cajas)
+  } catch { return null }
+}
+
 function useEnPanelActivo(): boolean {
   const yo = miPanel()
-  const [activo, setActivo] = useState(() => !yo || (leerDivision()?.activo ?? yo) === yo)
+  // Va al panel que se usa, salvo que se la haya dejado en uno (arrastrándola): ahí se queda, sin ir de panel en panel.
+  const aqui = () => { const d = leerDivision(); return !yo || !d || panelDeQinti(leer().sigue, leerCasa(), d.paneles.map((x) => x.id), d.activo) === yo }
+  const [activo, setActivo] = useState(aqui)
   useEffect(() => {
     if (!yo) return
-    const mirar = () => setActivo((leerDivision()?.activo ?? yo) === yo)
-    const alGuardar = (e: StorageEvent) => { if (!e.key || e.key === 'qillqa_division') mirar() }
+    const mirar = () => setActivo(aqui())
+    const alGuardar = (e: StorageEvent) => { if (!e.key || e.key === 'qillqa_division' || e.key.startsWith('qillqa_qinti')) mirar() }
     window.addEventListener('storage', alGuardar)
     window.addEventListener('focus', mirar)
+    window.addEventListener(EVENTO_QINTI, mirar)
     mirar()
-    return () => { window.removeEventListener('storage', alGuardar); window.removeEventListener('focus', mirar) }
+    return () => { window.removeEventListener('storage', alGuardar); window.removeEventListener('focus', mirar); window.removeEventListener(EVENTO_QINTI, mirar) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yo])
   return activo
 }
@@ -121,8 +142,11 @@ function SegunDonde() {
   const [p, setP] = useState<Preferencias>(leer)
   useEffect(() => {
     const cambio = (e: Event) => setP((e as CustomEvent<Preferencias>).detail)
+    // Lo que se cambia en otro panel u otra pestaña (dónde se la dejó, su tamaño) llega por `storage`.
+    const deFuera = (e: StorageEvent) => { if (!e.key || e.key === 'qillqa_qinti') setP(leer()) }
     window.addEventListener(EVENTO_QINTI, cambio)
-    return () => window.removeEventListener(EVENTO_QINTI, cambio)
+    window.addEventListener('storage', deFuera)
+    return () => { window.removeEventListener(EVENTO_QINTI, cambio); window.removeEventListener('storage', deFuera) }
   }, [])
   const sesion = sesionVigente() && localStorage.getItem('qillqa_clave_temporal') !== 'si'
   // Administración decide quién la ve: se pregunta al entrar y, como mucho, cada diez minutos.
@@ -170,13 +194,13 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     const util = Math.max(1, window.innerHeight - 70 - 60 - alto)
     const borde = celular ? (arrimada ? -ancho * 0.5 : 6) : p.lado === 'izq' ? 8 : 16
     const x = p.lado === 'izq' ? borde : window.innerWidth - ancho - borde
-    const nueva = enPercha ? { x: r.left, y: r.top, percha: true } : { x, y: window.innerHeight - alto - abajo - p.altura * util, percha: false }
+    const nueva = p.punto ? { ...sitioDePunto(p.punto, window.innerWidth, window.innerHeight, ancho, alto), percha: false } : enPercha ? { x: r.left, y: r.top, percha: true } : { x, y: window.innerHeight - alto - abajo - p.altura * util, percha: false }
     setPos((v) => {
       if (v && v.x === nueva.x && v.y === nueva.y && v.percha === nueva.percha) return v
       if (v && v.percha !== nueva.percha) setVolando(true)
       return nueva
     })
-  }, [p.lado, p.altura, alto, ancho, celular, arrimada])
+  }, [p.lado, p.altura, p.punto, alto, ancho, celular, arrimada])
   useLayoutEffect(() => {
     ubicar()
     // La página nueva llega después de la ruta (cada una es un trozo): se mira un momento más, sin vigilar siempre.
@@ -210,6 +234,22 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   }, [])
   useEffect(() => () => window.clearTimeout(finGesto.current), [])
   const [dormida, setDormida] = useState(false)
+  // De madrugada duerme aunque se trabaje a su lado; tocarla la desvela un momento y vuelve a dormirse.
+  const [noche, setNoche] = useState(() => horaDeDormir(new Date()))
+  const [desvelada, setDesvelada] = useState(false)
+  const finDesvelo = useRef(0)
+  const desvelar = useCallback(() => {
+    setDesvelada(true)
+    window.clearTimeout(finDesvelo.current)
+    finDesvelo.current = window.setTimeout(() => setDesvelada(false), 25_000)
+  }, [])
+  useEffect(() => {
+    const t = window.setInterval(() => setNoche(horaDeDormir(new Date())), 60_000)
+    return () => { window.clearInterval(t); window.clearTimeout(finDesvelo.current) }
+  }, [])
+  const duerme = noche && !desvelada
+  const duermeYa = useRef(duerme)
+  useEffect(() => { duermeYa.current = duerme }, [duerme])
   const [ojo, setOjo] = useState({ x: 0, y: 0 })
   const [encima, setEncima] = useState(false)
   const [escondida, setEscondida] = useState(false)
@@ -277,6 +317,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   // ── Lo que dice en una línea, y solo cuando puede ────────────────────────────────────────────────────────────────────
   const [globo, setGlobo] = useState<{ texto: string; ayuda?: Ayuda } | null>(null)
   const decir = useCallback((texto: string, ayuda?: Ayuda, ms = 5000) => {
+    if (duermeYa.current) return
     setGlobo({ texto, ayuda })
     window.setTimeout(() => setGlobo((g) => (g?.texto === texto ? null : g)), ms)
   }, [])
@@ -396,7 +437,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   const traviesa = useCallback(async (pedida = false) => {
     const cuenta = leerJson<CuentaTravesuras | null>(CLAVES.travesuras, null)
     if (enTravesura.current || document.visibilityState !== 'visible' || rutaSinTravesuras(pathname) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    if (!pedida && !puedeTraviesa(cuenta, new Date())) return
+    if (!pedida && (duermeYa.current || !puedeTraviesa(cuenta, new Date()))) return
     const m = momento()
     if (m.ventana || m.pantallaCompleta || m.concentracion) return
     let cual = siguienteTravesura(ultimaTravesura.current, Math.random())
@@ -489,6 +530,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     void leerDatos(true).finally(() => setCargando(false))
   }
   const tocar = () => {
+    desvelar()
     if (arrastre.current?.movio) return
     if (arrimada && celular) arrimar(false)
     // Con el dedo, al instante: no se espera por si hay un segundo toque.
@@ -511,6 +553,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   const [caricias, setCaricias] = useState(() => leerJson<number>(CLAVES.caricias, 0))
   const mimar = () => {
     setDormida(false)
+    desvelar()
     hacer('contenta', 2000)
     if (p.sonido) trinar()
     const n = Math.min(caricias + 1, 99)
@@ -532,26 +575,55 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   // El dedo no arrastra de entrada: un toque abre, frotar acaricia, y solo si se la mantiene pulsada se la lleva.
   const dedo = useRef<{ t: number; x: number; y: number; ux: number; uy: number; largo: number; mimada: boolean; pulso: number } | null>(null)
   const vibrar = (ms: number) => { try { navigator.vibrate?.(ms) } catch { /* sin vibración */ } }
+  // Lo último de llevar y soltar, para los oyentes de la ventana que nacen al pulsar.
+  const gestoYa = useRef<{ llevar: (e: React.PointerEvent) => void; soltar: (e: React.PointerEvent) => void }>({ llevar: () => {}, soltar: () => {} })
   const levantar = (e: { currentTarget: Element; pointerId: number }) => {
     arrastre.current!.movio = true
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ya se soltó */ }
     setGlobo(null)
+    desvelar()
     setGesto('vuela')
   }
   const bajar = (e: React.PointerEvent) => {
     const r = caja.current!.getBoundingClientRect()
     arrastre.current = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, movio: false }
     dedo.current = null
-    if (e.pointerType === 'mouse') return
-    const boton = { currentTarget: e.currentTarget, pointerId: e.pointerId }
+    if (e.pointerType === 'mouse') {
+      // Un arrastre rápido sale de Qinti (y hasta de su panel) antes de que ella llegue a retener el puntero: el resto
+      // del gesto ya no pasa por su botón y se quedaba donde estaba (2026-12-14, Edison: «arrastrar a Qinti a otro
+      // módulo no está funcionando»). Mientras dure el botón pulsado, el gesto se sigue también desde la ventana.
+      const id = e.pointerId
+      const como = (n: PointerEvent) => ({ clientX: n.clientX, clientY: n.clientY, pointerType: n.pointerType, buttons: n.buttons, type: n.type, pointerId: id, currentTarget: boton.current! }) as unknown as React.PointerEvent
+      const fuera = (n: PointerEvent) => !(n.target instanceof Node && boton.current?.contains(n.target))
+      const mover = (n: PointerEvent) => { if (fuera(n) && boton.current) gestoYa.current.llevar(como(n)) }
+      const fin = (n: PointerEvent) => {
+        window.removeEventListener('pointermove', mover, true)
+        window.removeEventListener('pointerup', fin, true)
+        window.removeEventListener('pointercancel', fin, true)
+        if (fuera(n) && boton.current) gestoYa.current.soltar(como(n))
+      }
+      window.addEventListener('pointermove', mover, true)
+      window.addEventListener('pointerup', fin, true)
+      window.addEventListener('pointercancel', fin, true)
+      return
+    }
+    const agarre = { currentTarget: e.currentTarget, pointerId: e.pointerId }
     dedo.current = { t: Date.now(), x: e.clientX, y: e.clientY, ux: e.clientX, uy: e.clientY, largo: 0, mimada: false, pulso: window.setTimeout(() => {
       if (!dedo.current || !arrastre.current || dedo.current.largo > 12) return
       vibrar(12)
-      levantar(boton)
+      levantar(agarre)
     }, PULSACION) }
   }
   const llevar = (e: React.PointerEvent) => {
-    const a = arrastre.current
+    let a = arrastre.current
+    // Un arrastre que quedó a medias (se pulsó sobre ella y se soltó fuera: ese soltar no llega aquí) dejaba a Qinti
+    // aleteando sin fin y sorda a las caricias (2026-12-13, Edison). Con el ratón sin botón pulsado, ya terminó.
+    if (a && e.pointerType === 'mouse' && e.buttons === 0) {
+      const iba = a.movio
+      arrastre.current = null
+      a = null
+      if (iba) { setGesto('quieta'); setVolando(true); window.setTimeout(ubicar, 0) }
+    }
     if (!a) return acariciar(e)
     const d = dedo.current
     if (d && !a.movio) {
@@ -570,8 +642,15 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     const d = dedo.current
     if (d) window.clearTimeout(d.pulso)
     if (a?.movio) {
-      const nuevo = alSoltar(e.clientX, e.clientY, window.innerWidth, window.innerHeight, 70 + alto / 2, 60)
-      window.setTimeout(() => { arrastre.current = null; setGesto('quieta'); setVolando(true); arrimar(false); guardar(nuevo); ubicar() }, 0)
+      // Soltada fuera de su panel, se queda en el que está debajo: cada panel es otro documento, así que no cruza
+      // volando; desaparece de este y aparece en aquel, en el punto donde se la dejó.
+      const otro = panelAlSoltar(e.clientX, e.clientY)
+      const lado = otro ? alSoltar(otro.x, otro.y, otro.ancho, otro.alto, 70 + alto / 2, 60) : alSoltar(e.clientX, e.clientY, window.innerWidth, window.innerHeight, 70 + alto / 2, 60)
+      // Con el ratón se queda en el punto exacto donde se la dejó (2026-12-14, Edison); con el dedo, arrimada al borde.
+      // No se mira si la pantalla es angosta: un panel de la vista dividida lo es y se maneja con ratón.
+      const punto = e.pointerType === 'mouse' ? (otro ? puntoAlSoltar(otro.x - a.dx, otro.y - a.dy, otro.ancho, otro.alto) : puntoAlSoltar(e.clientX - a.dx, e.clientY - a.dy, window.innerWidth, window.innerHeight)) : null
+      const nuevo = { ...lado, punto }
+      window.setTimeout(() => { arrastre.current = null; setGesto('quieta'); setVolando(true); arrimar(false); const panel = otro?.id ?? miPanel(); if (panel) ponerCasa(panel); guardar(panel ? { ...nuevo, sigue: false } : nuevo); ubicar() }, 0)
       return
     }
     if (d && a && e.type !== 'pointercancel') {
@@ -586,6 +665,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     }
     arrastre.current = null
   }
+  gestoYa.current = { llevar, soltar }
   // La primera vez con el dedo, cómo se la trata.
   useEffect(() => {
     if (!celular || quieta || p.nivel === 'tranquila' || leerJson<boolean>(CLAVES.consejo, false) || !window.matchMedia('(pointer: coarse)').matches) return
@@ -622,7 +702,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   useEffect(() => setLectura(null), [pathname])
 
   if (!pos) return null
-  const visto: Gesto = travesura ? gesto : volando ? 'vuela' : lectura ? 'curiosa' : gesto !== 'quieta' ? gesto : quieta ? 'quieta' : escribiendo ? 'lee' : dormida && !encima ? 'dormida' : 'quieta'
+  const visto: Gesto = travesura ? gesto : volando ? 'vuela' : duerme ? 'dormida' : lectura ? 'curiosa' : gesto !== 'quieta' ? gesto : quieta ? 'quieta' : escribiendo ? 'lee' : dormida && !encima ? 'dormida' : 'quieta'
   const aLaIzquierda = pos.x < window.innerWidth / 2
   // Desde la izquierda mira hacia la página; en la percha, hacia el saludo.
   const mira = aLaIzquierda && !pos.percha && !travesura && gesto !== 'pillada'

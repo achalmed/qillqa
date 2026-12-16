@@ -1,7 +1,7 @@
 // Qinti: cuándo habla, qué ofrece y qué calla (2026-11-24).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { alSoltar, BOCADOS, comestible, contarTravesura, ENTRE_TRAVESURAS, puedeTraviesa, TOPE_DIARIO, TRAVESURAS, rutaSinTravesuras, siguienteTravesura, ayudasDe, callada, descartar, distinta, enConcentracion, mirada, moduloDeRuta, OMISION, puedeHablar, puedeSenalar, rutaSinQinti, saludoAlLlegar, sanear, textoSaludo, type Contexto, gestoTactil, partes, pxDe } from '../src/qinti.ts'
+import { alSoltar, panelDeQinti, BOCADOS, comestible, contarTravesura, ENTRE_TRAVESURAS, puedeTraviesa, TOPE_DIARIO, TRAVESURAS, rutaSinTravesuras, siguienteTravesura, ayudasDe, callada, descartar, distinta, enConcentracion, mirada, moduloDeRuta, OMISION, puedeHablar, puedeSenalar, rutaSinQinti, saludoAlLlegar, sanear, textoSaludo, type Contexto, gestoTactil, partes, pxDe } from '../src/qinti.ts'
 import { completaTexto, ROTULO_LARGO } from '../src/qintiLectura.ts'
 import { frase, ORDEN, PERSONALIDADES, personalidadDe, type Ocasion } from '../src/qintiPersonalidad.ts'
 
@@ -161,4 +161,40 @@ test('un rótulo largo sobre un icono ya no es un rótulo: lo dice ella', () => 
   assert.equal(largo('Negrita (Ctrl+B)'), false)
   assert.equal(largo('Viñetas'), false)
   assert.equal(largo('Guardar'), false)
+})
+
+test('en la vista dividida va al panel que se usa, o se queda donde se la dejó', () => {
+  assert.equal(panelDeQinti(true, 2, [1, 2, 3], 3), 3)
+  assert.equal(panelDeQinti(false, 2, [1, 2, 3], 3), 2)
+  // El panel donde se la dejó ya se cerró: vuelve a ir al que se usa.
+  assert.equal(panelDeQinti(false, 7, [1, 2, 3], 1), 1)
+  assert.equal(panelDeQinti(false, null, [1, 2], 2), 2)
+  assert.equal(sanear({}).sigue, true)
+  assert.equal(sanear({ sigue: false }).sigue, false)
+})
+
+test('panelBajo: el panel sobre el que se suelta, con el punto medido dentro de él', async () => {
+  const { panelBajo } = await import('../src/qinti.ts')
+  const cajas = [{ id: 1, x: 0, y: 40, ancho: 600, alto: 400 }, { id: 4, x: 610, y: 40, ancho: 600, alto: 400 }]
+  assert.deepEqual(panelBajo(700, 100, cajas), { id: 4, x: 90, y: 60, ancho: 600, alto: 400 })
+  assert.equal(panelBajo(605, 100, cajas), null)
+  assert.equal(panelBajo(100, 10, cajas), null)
+})
+
+test('horaDeDormir: de las 23:00 a las 5:59', async () => {
+  const { horaDeDormir } = await import('../src/qinti.ts')
+  const a = (h: number, m = 0) => horaDeDormir(new Date(2026, 11, 14, h, m))
+  assert.deepEqual([a(22, 59), a(23), a(0), a(3, 30), a(5, 59), a(6), a(12)], [false, true, true, true, true, false, false])
+})
+
+test('punto donde se la suelta: se guarda en fracción y se pinta sin salirse', async () => {
+  const { puntoAlSoltar, sitioDePunto, sanear } = await import('../src/qinti.ts')
+  assert.deepEqual(puntoAlSoltar(370, 212, 740, 424), { x: 0.5, y: 0.5 })
+  assert.deepEqual(puntoAlSoltar(-20, 900, 740, 424), { x: 0, y: 1 })
+  assert.deepEqual(sitioDePunto({ x: 0.5, y: 0.5 }, 1000, 800, 68, 54), { x: 500, y: 400 })
+  assert.deepEqual(sitioDePunto({ x: 1, y: 0 }, 1000, 800, 68, 54), { x: 932, y: 48 })
+  assert.deepEqual(sitioDePunto({ x: 0.5, y: 1 }, 1000, 800, 68, 54), { x: 500, y: 746 })
+  assert.equal(sanear({}).punto, null)
+  assert.equal(sanear({ punto: { x: 2, y: 0.1 } }).punto, null)
+  assert.deepEqual(sanear({ punto: { x: 0.2, y: 0.1 } }).punto, { x: 0.2, y: 0.1 })
 })

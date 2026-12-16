@@ -400,7 +400,13 @@ export default function Directorio() {
   const [q, setQ] = useState(() => consulta.get('q') ?? '')
   // Otra pantalla pide buscar a alguien con la página ya abierta (un panel de la vista dividida): la búsqueda lo sigue.
   const qPedida = consulta.get('q')
-  useEffect(() => { if (qPedida) setQ(qPedida) }, [qPedida])
+  // Puesta en el buscador, la `q` sale de la dirección (2026-12-14): la vista dividida recuerda la dirección de cada
+  // panel y, con `?q=` ahí, la búsqueda volvía en cada recarga aunque se hubiera borrado.
+  useEffect(() => {
+    if (!qPedida) return
+    setQ(qPedida)
+    setConsulta((previa) => { const n = new URLSearchParams(previa); n.delete('q'); return n }, { replace: true })
+  }, [qPedida]) // eslint-disable-line react-hooks/exhaustive-deps
   const [alcance, setAlcance] = useState<'entidades' | 'todas'>('entidades')
   const [tipo, setTipo] = useState('')
   const [porCompletar, setPorCompletar] = useState(false)

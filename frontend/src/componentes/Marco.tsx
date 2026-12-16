@@ -17,6 +17,11 @@
  * sección de la que se vino, la declarada en el manifiesto, la de `volver` o el prefijo), y la miga lo dice:
  * «Yachay › Normas › Ley N.° 27506».
  *
+ * La barra de PC y tableta, como la de un panel moderno (2026-12-13, Edison, con un panel de ejemplo a la vista: «¿nuestra
+ * barra principal puede ser así?»): la marca a la izquierda (el círculo de tinta que lleva al Inicio), los destinos al
+ * CENTRO en cápsulas (la de donde se está, en tinta) y las acciones de toda la ventana en botones redondos a la derecha.
+ * En el Inicio el centro son los módulos de todos los días y «Más»; en un módulo, sus secciones.
+ *
  * - ☰ abre el cajón con TODOS los módulos (el del momento, desplegado con sus
  *   opciones), los otros sistemas y la cuenta. En el celular, «Menú» de la
  *   barra inferior abre el mismo cajón.
@@ -33,7 +38,7 @@
  *   dónde se está: «Documentos · Bandeja» (Edison 2026-10-12). Las pestañas que
  *   pone una página (las de un proyecto, una semana) siguen como pestañas.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useContext } from 'react'
 import { createPortal } from 'react-dom'
 import { Embebido } from '../embebido'
@@ -43,6 +48,7 @@ import Toolbar from '@mui/material/Toolbar'
 import Box from '@mui/material/Box'
 import IconButton from '@mui/material/IconButton'
 import Typography from '@mui/material/Typography'
+import CircularProgress from '@mui/material/CircularProgress'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import Tabs from '@mui/material/Tabs'
@@ -830,6 +836,17 @@ function MarcoCompleto({
     const mitad = Math.ceil((lista.length + 1) / 2)
     return { izquierda: lista.slice(0, mitad), derecha: [...lista.slice(mitad), mas] }
   }
+  // El centro de la barra en el Inicio (PC y tableta sin riel): «Inicio» en tinta, los módulos de todos los días, lo
+  // propio del Inicio (sus secciones) y «Más», que abre el menú con todos.
+  const centroInicio = modulo === 'inicio' && !celular && !panel && !conRiel ? [
+    { clave: 'inicio', etiqueta: 'Inicio', activa: activa === -1, alPulsar: () => (pathname === '/' ? window.scrollTo({ top: 0, behavior: 'smooth' }) : navegar('/', DESDE_MENU)), insignia: 0 },
+    ...(['documentos', 'recibidos', 'tareas', 'chat', 'proyectos', 'directorio'] as IdModulo[]).filter((id) => modulosVisibles().some((x) => x.id === id)).slice(0, angosta ? 3 : 6).map((id) => {
+      const mi = MODULOS.find((x) => x.id === id)!
+      return { clave: id, etiqueta: mi.corto, activa: false, alPulsar: () => navegar(mi.ruta, DESDE_MENU), insignia: id === 'chat' ? chatSinLeer : 0 }
+    }),
+    ...(angosta && activa === -1 ? [] : franja.map((o) => ({ clave: `s-${o.clave}`, etiqueta: String(o.etiqueta), activa: Boolean(o.activa), alPulsar: o.alPulsar, insignia: 0 }))),
+    { clave: 'mas', etiqueta: 'Más', activa: false, alPulsar: () => setCajon(true), insignia: 0 },
+  ] : null
   // En escritorio las pestañas van SIEMPRE en la barra misma (2026-11-15): las del módulo y las que pasa la página, con
   // título o sin él. Antes bajaban a una franja aparte cuando el título no era el de la pestaña activa (una norma, un
   // proyecto, los pasos de una rendición) y Edison perdía de vista dónde estaba.
@@ -851,7 +868,7 @@ function MarcoCompleto({
         // En la barra se encogen (y se deslizan) junto con la miga y las acciones; MUI lleva a la vista la marcada.
         // En la barra las secciones miden 32 px: la caja de las pestañas mide lo mismo y se centra en la barra (con los 48
         // de antes quedaban pegadas arriba, 2026-12-13: «quedó medio arriba»).
-        minHeight: enBarra ? 32 : alto, minWidth: 0, ...(enBarra ? { flex: '0 1 auto', alignSelf: 'center', ml: 0.5, minWidth: tituloVisto ? 160 : 200 } : {}),
+        minHeight: enBarra ? 36 : alto, minWidth: 0, ...(enBarra ? { flex: '0 1 auto', alignSelf: 'center', ml: 0.5, minWidth: tituloVisto ? 160 : 200 } : {}),
         '& .MuiTab-root': { minHeight: alto, fontSize: 14, px: { xs: 1.25, sm: enBarra ? 1.25 : 1.75 }, gap: 0.25, minWidth: 0 },
         '& .MuiTabs-scrollButtons.Mui-disabled': { opacity: 0.25 },
         // En la barra, cada sección es un botón redondeado y la marcada va sobre un velo, en negrita (2026-12-13,
@@ -861,9 +878,11 @@ function MarcoCompleto({
           '& .MuiTab-iconWrapper': { display: { md: 'none', xl: 'inline-flex' }, fontSize: 18, mr: 0.5 },
           '& .MuiTabs-indicator': { display: 'none' },
           '& .MuiTabs-flexContainer': { alignItems: 'center', gap: 0.25 },
-          '& .MuiTab-root': { minHeight: 32, height: 32, fontSize: 14, px: 1.25, minWidth: 0, borderRadius: '8px', color: 'text.secondary', transition: 'background-color .15s, color .15s',
+          '& .MuiTab-root': { minHeight: 36, height: 36, fontSize: 14, px: 1.75, minWidth: 0, borderRadius: '18px', color: 'text.secondary', transition: 'background-color .15s, color .15s',
             '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
-            '&.Mui-selected': { bgcolor: 'action.selected', color: 'text.primary', fontWeight: 600 } },
+            // Donde se está, en una cápsula de tinta (se invierte sola en la apariencia oscura).
+            '&.Mui-selected': { bgcolor: 'text.primary', color: 'background.paper', fontWeight: 600, '&:hover': { bgcolor: 'text.primary', color: 'background.paper' },
+              '& .MuiBox-root > .MuiBox-root': { bgcolor: 'rgba(128,128,128,.35)', color: 'inherit' } } },
         } : {}),
       }}
     >
@@ -899,15 +918,15 @@ function MarcoCompleto({
           desplazar, y por eso su alto entra en `--marco-alto` como el de la barra. */}
       <FranjaPrueba />
       <AppBar position="static" elevation={0}>
-        <Toolbar {...(panel ? arrastre : {})} sx={{ gap: { xs: 0.25, sm: 0.75 }, px: { xs: 0.5, sm: 1.5 }, ...(panel ? { cursor: 'grab', touchAction: 'none', userSelect: 'none' } : {}),
+        <Toolbar {...(panel ? arrastre : {})} sx={{ gap: { xs: 0.25, sm: 0.75 }, px: { xs: 0.5, sm: 1.5, md: panel ? 1.5 : 2.5 }, minHeight: panel ? undefined : { md: 64 }, ...(panel ? { cursor: 'grab', touchAction: 'none', userSelect: 'none' } : {}),
           // Los botones propios de la barra (menú, inicio, atrás, dividir, chat, avisos), todos iguales: 36 px, esquinas
           // redondeadas e ícono de 22 px. Los que trae cada pantalla en sus acciones no se tocan.
           '& > .MuiIconButton-root, & > .barra-global .MuiIconButton-root': { width: { sm: 36 }, height: { sm: 36 }, borderRadius: '10px', '& > .MuiSvgIcon-root, & > .MuiBadge-root > .MuiSvgIcon-root': { fontSize: 22 } },
           // Lo que es de toda la ventana (dividir, el equipo, el chat, los avisos) va en botones blancos con borde fino,
           // redondos: un grupo que se reconoce de un vistazo y no se confunde con las acciones de la pantalla.
-          '& > .barra-global .MuiButtonBase-root': { bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', transition: 'border-color .15s, box-shadow .15s',
-            '&:hover': { bgcolor: 'background.paper', borderColor: 'text.disabled', boxShadow: '0 1px 4px rgba(0,0,0,.08)' } },
-          '& > .barra-global .MuiIconButton-root': { borderRadius: '50%', '& .MuiSvgIcon-root': { fontSize: 20 } },
+          '& > .barra-global .MuiButtonBase-root': { bgcolor: 'action.hover', border: '1px solid transparent', transition: 'background-color .15s, border-color .15s',
+            '&:hover': { bgcolor: 'action.selected' } },
+          '& > .barra-global .MuiIconButton-root': { borderRadius: '50%', width: { md: 40 }, height: { md: 40 }, '& .MuiSvgIcon-root': { fontSize: 20 } },
           '& > .barra-global > .MuiButtonBase-root:not(.MuiIconButton-root)': { borderRadius: '18px', px: 1.25, mr: 0 } }}>
           {/* En el celular con barra inferior, «Más» ya abre el menú: las tres líneas sobraban (Edison, 2026-10-19). */}
           {!conNavegacion && !panel && (
@@ -926,7 +945,7 @@ function MarcoCompleto({
                 color="inherit"
                 onClick={() => navegar('/', DESDE_MENU)}
                 aria-label="Inicio"
-                sx={{ flexShrink: 0, bgcolor: 'action.hover', '&:hover': { bgcolor: 'action.selected' } }}
+                sx={{ flexShrink: 0, '&&&': { bgcolor: 'text.primary', color: 'background.paper', borderRadius: '50%', width: { md: 40 }, height: { md: 40 }, transition: 'transform .15s', '&:hover': { bgcolor: 'text.primary', transform: 'scale(1.06)' } } }}
               >
                 <HomeOutlinedIcon fontSize="small" />
               </IconButton>
@@ -951,10 +970,13 @@ function MarcoCompleto({
               onClick={() => navegar(m.ruta, DESDE_MENU)}
               sx={{ borderRadius: 1.5, px: 0.75, py: 0.5, gap: 0.75, flexShrink: 1, minWidth: 0, overflow: 'hidden', '&:hover': { bgcolor: 'action.hover' } }}
             >
-              <IconoModulo sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, display: { xs: 'none', sm: 'block' } }} />
+              {centroInicio
+                // En la tableta, en el Inicio, la marca es solo su círculo: el sitio es para los destinos del centro.
+                ? <Box sx={{ width: 36, height: 36, borderRadius: '50%', bgcolor: 'text.primary', color: 'background.paper', display: 'grid', placeItems: 'center', flexShrink: 0 }}><HomeOutlinedIcon sx={{ fontSize: 20 }} /></Box>
+                : <IconoModulo sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, display: { xs: 'none', sm: 'block' } }} />}
               {/* En el teléfono, en dos renglones (el módulo arriba, chico) para que la sección
                   quepa junto a los íconos; desde 600 px, en uno: «Documentos · Bandeja». */}
-              <Typography component="h1" noWrap sx={{ fontWeight: 600, fontSize: 16, lineHeight: { xs: 1.15, sm: 1.5 }, textAlign: 'left', minWidth: 0 }}>
+              <Typography component="h1" noWrap sx={{ fontWeight: 600, fontSize: 16, lineHeight: { xs: 1.15, sm: 1.5 }, textAlign: 'left', minWidth: 0, ...(centroInicio ? { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } : {}) }}>
                 <Box component="span" sx={migaLinea.length ? { display: { xs: 'block', sm: 'inline' }, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: { xs: 12, sm: 16 }, fontWeight: { xs: 400, sm: 600 }, opacity: { xs: 0.85, sm: 1 } } : undefined}>
                   {m.corto}
                   {/* En una ficha, la sección acompaña al módulo en el renglón chico: «Inteligencia › Normas». */}
@@ -976,13 +998,16 @@ function MarcoCompleto({
             // Sin icono ni nombre a la vista (celular con el título ya en la página) no queda un botón vacío que se enfoque.
             sx={{ display: tituloVisto && celular ? 'none' : 'inline-flex', borderRadius: 1.5, px: 0.75, py: 0.5, gap: 0.75, flexShrink: tituloVisto || enLaBarra ? 0 : 1, minWidth: 0, overflow: 'hidden', '&:hover': { bgcolor: 'action.hover' } }}
           >
-            <IconoModulo sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, display: tituloVisto && celular ? 'none' : 'block' }} />
+            {modulo === 'inicio' && !celular
+              // En el Inicio la marca va entera: el círculo de tinta y el nombre.
+              ? <Box sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: 'text.primary', color: 'background.paper', display: 'grid', placeItems: 'center', flexShrink: 0, mr: 0.5 }}><HomeOutlinedIcon sx={{ fontSize: 20 }} /></Box>
+              : <IconoModulo sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, display: tituloVisto && celular ? 'none' : 'block' }} />}
             <Typography
               component={tituloVisto ? 'span' : 'h1'}
               noWrap
               // Con una ficha y las pestañas en la barra, entre 900 y 1199 px el módulo queda en su ícono: el sitio es para
               // el número del documento (Edison 2026-10-06: «no se ve el número del oficio»).
-              sx={{ fontWeight: 600, fontSize: 16, display: tituloVisto && celular ? 'none' : tituloVisto && enLaBarra ? { xs: 'block', md: 'none', lg: 'block' } : 'block' }}
+              sx={{ fontWeight: 600, fontSize: modulo === 'inicio' && !celular ? 18 : 16, letterSpacing: modulo === 'inicio' ? '-0.01em' : undefined, display: tituloVisto && celular ? 'none' : tituloVisto && enLaBarra ? { xs: 'block', md: 'none', lg: 'block' } : 'block' }}
             >
               {modulo === 'inicio' ? nombreDespacho() : m.nombre}
             </Typography>
@@ -1009,8 +1034,22 @@ function MarcoCompleto({
           )}
           </>)}
           {trasTitulo && !trasEnFranja && <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>{trasTitulo}</Box>}
-          {enLaBarra && (<>
-            <Box sx={{ width: '1px', height: 22, bgcolor: 'divider', mx: 0.5, flexShrink: 0 }} />
+          {/* EL CENTRO: en el Inicio, los módulos de todos los días; en un módulo, sus secciones. Entre dos resortes, para
+              que quede al medio de lo que dejan libre la marca y las acciones. */}
+          {centroInicio ? (<>
+            <Box sx={{ flex: 1, minWidth: 8 }} />
+            <Box component="nav" aria-label="Módulos principales" sx={{ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0, flexShrink: 1, overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+              {centroInicio.map((d) => (
+                <ButtonBase key={d.clave} onClick={d.alPulsar} aria-current={d.activa ? 'page' : undefined}
+                  sx={{ height: 36, px: 1.75, borderRadius: '18px', fontSize: 14, whiteSpace: 'nowrap', flexShrink: 0, gap: 0.75, transition: 'background-color .15s, color .15s',
+                    ...(d.activa ? { bgcolor: 'text.primary', color: 'background.paper', fontWeight: 600 } : { color: 'text.secondary', '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } }) }}>
+                  {d.etiqueta}
+                  {d.insignia ? <Box component="span" sx={{ fontSize: 11, fontWeight: 700, px: 0.75, borderRadius: 5, bgcolor: 'action.selected', color: 'text.primary' }}>{d.insignia}</Box> : null}
+                </ButtonBase>
+              ))}
+            </Box>
+          </>) : enLaBarra && (<>
+            <Box sx={{ flex: 1, minWidth: 8 }} />
             {pestanas(48, true)}
           </>)}
           <Box sx={{ flex: 1 }} />
@@ -1026,6 +1065,9 @@ function MarcoCompleto({
           {accionesAbajo && (acciones || conEstado) && franjaOculta && (
             <PestanaPanel lado="arriba" rotulo="Mostrar la barra de acciones" alPulsar={alternarFranja} sx={{ flexShrink: 0 }} />
           )}
+          {/* Aquí pone cada pantalla la pestaña que devuelve lo que ella recogió (la búsqueda del Directorio): todas en el
+              mismo sitio, junto a ampliar (2026-12-14, Edison: «¿no tendría que estar aquí, como en Gestión documental?»). */}
+          <Box id="qillqa-hueco-recoger" sx={{ display: 'contents' }} />
           <IndicadorConexion />
           {/* Celular (2026-10-19, Edison): un solo botón con la suma; los tres siguen montados (latido de
               presencia, socket del chat) pero ocultos, y se abren desde el menú del botón. */}
@@ -1070,7 +1112,10 @@ function MarcoCompleto({
 
       {franja.length > 0 && !enLaBarra && (
         // La franja de pestañas, del mismo vidrio que la barra (2026-11-17, Edison: la elegancia de Yachay en todo Qillqa).
-        <Box component="nav" aria-label={`Opciones de ${m.nombre}`} sx={{ bgcolor: (oscuro ? PALETA_OSCURA : PALETA).barra, backdropFilter: 'saturate(180%) blur(12px)', borderBottom: '1px solid', borderColor: 'divider', px: { xs: 0, sm: 1 } }}>
+        <Box component="nav" aria-label={`Opciones de ${m.nombre}`} sx={{ bgcolor: (oscuro ? PALETA_OSCURA : PALETA).barra, backdropFilter: 'saturate(180%) blur(12px)', borderBottom: '1px solid', borderColor: 'divider', px: { xs: 0, sm: 1 },
+          // El desenfoque recompone la franja en cada frame y traba el desplazamiento en el celular (2026-12-14, Edison:
+          // «al correr rápido se lentea»): en pantalla táctil o angosta se deja el color sólido, sin vidrio. Se conserva en escritorio.
+          '@media (any-pointer: coarse), (max-width: 899.95px)': { backdropFilter: 'none', WebkitBackdropFilter: 'none', bgcolor: 'background.paper' } }}>
           {pestanas(38, false)}
         </Box>
       )}
@@ -1088,7 +1133,12 @@ function MarcoCompleto({
       <Box component="main" sx={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0,
         '@keyframes qillqa-pantalla': { from: { opacity: 0, transform: 'translateY(6px)' }, to: { opacity: 1, transform: 'none' } },
         animation: 'qillqa-pantalla .26s cubic-bezier(.2, .7, .2, 1)', '@media (prefers-reduced-motion: reduce)': { animation: 'none' }, pb: `calc(${(conInferior ? RESERVA_BARRA : 0) + (mostrarBoton && !sinReservaFlotante && !panel ? RESERVA_FLOTANTE : 0)}px + ${conInferior ? 'env(safe-area-inset-bottom, 0px)' : '0px'})` }}>
-        {children}
+        {/* El contenido que se carga diferido (un visor, un panel, una pantalla pesada) espera AQUÍ DENTRO, con la barra y
+            las pestañas a la vista, en vez de que la carga global tape toda la pantalla (2026-12-14, Edison: «muestra blanco
+            mientras carga info»). Solo pasa la primera vez que se baja cada trozo; después queda en caché. */}
+        <Suspense fallback={<Box sx={{ flex: 1, minHeight: 240, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'text.disabled' }}><CircularProgress size={28} color="inherit" /></Box>}>
+          {children}
+        </Suspense>
       </Box>
 
       {mostrarBoton && (

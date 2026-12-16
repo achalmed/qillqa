@@ -53,7 +53,7 @@ test('un enviado dice en qué va y por dónde salió; sin ese dato, el estado si
   assert.equal(estadoDeEnviado({ ...base, situacion: sit('firmado', 'Firmado') })!.texto, 'Firmado · falta enviarlo')
   assert.equal(estadoDeEnviado({ ...base, situacion: sit('enviado', 'Enviado'), medios: ['whatsapp'] })!.texto, 'Enviado por WhatsApp · sin respuesta')
   const r = estadoDeEnviado({ ...base, situacion: sit('recibido', 'Recibido'), medios: ['mesa_partes', 'correo', 'whatsapp'], respondido: true })!
-  assert.equal(r.texto, 'Recibido en mesa de partes, por correo y por WhatsApp · respondido')
+  assert.equal(r.texto, 'Enviado por mesa de partes, por correo y por WhatsApp · con cargo · respondido')
   assert.equal(r.clave, 'completo')
   assert.equal(estadoDeEnviado({ ...base, situacion: sit('borrador', 'Borrador'), respondido: true })!.texto, 'Borrador · aún no sale')
   const [con] = unirHistorial([{ ...base, situacion: sit('enviado', 'Enviado') }], [], [], () => 'Enviado')

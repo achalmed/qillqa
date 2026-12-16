@@ -438,7 +438,7 @@ Lista es la tabla de siempre, y su buscador ignora tildes y el orden de las pala
 
 Arriba están las etapas: Borradores, En revisión, Observados, Por firmar, Por enviar, Enviados y «A mi cargo». Un toque muestra solo esos, y valen en las cinco vistas.
 
-Dos cosas que se descubren tarde si nadie las dice: al marcar varios documentos, «Qué bajar» elige PDF, firmados, cargos o expedientes, y «Comparar» los muestra lado a lado, hasta cuatro.
+Dos cosas que se descubren tarde si nadie las dice: al marcar varios documentos, «Qué bajar» elige PDF, firmados, cargos o expedientes, y «Revisar» abre la Mesa de revisión: los marcados lado a lado, cada uno con su firmado, lo que cambió, el recibido al que responde, el evento de la agenda y una lista de cotejo.
 
 *Transición:* «Hagamos uno entero.»
 

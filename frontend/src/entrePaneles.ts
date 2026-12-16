@@ -27,7 +27,7 @@
  * La ventana de afuera (componentes/MarcoDividido.tsx) recibe «abrir al lado» y le dice al panel que toca a dónde ir.
  * Lo puro (qué ruta es interna, de qué panel sale un arrastre) está en division.ts, con sus pruebas.
  */
-import { ANCHO_MINIMO, NOMBRE_PANEL, TIPO_RUTA, empezarDivision, enPanel, leerDivision, origenDelArrastre, rutaInterna, seDesvia, tipoOrigen } from './division'
+import { ANCHO_MINIMO, NOMBRE_PANEL, TIPO_RUTA, cambiaDeModulo, empezarDivision, enPanel, leerDivision, origenDelArrastre, rutaInterna, seDesvia, tipoOrigen } from './division'
 import { PALETA } from './paleta'
 import { sesionVigente } from './sesion.ts'
 import { enMarco } from './vista'
@@ -74,6 +74,9 @@ export function abrirAlLado(ruta: string, aqui: (ruta: string) => void): void {
 
 /** Donde un clic es moverse por la aplicación, no elegir algo de una lista: ahí los paneles enlazados no desvían. */
 const BARRAS = 'header, nav, [role="tablist"], [role="menu"], [role="menubar"], [role="navigation"], .MuiAppBar-root, .MuiDrawer-root, .MuiBreadcrumbs-root'
+
+/** Lo que mueve por la aplicación entera: ahí cambiar de módulo es lo que se quiere, en ese mismo panel. */
+const NAVEGACION = 'header, nav, .MuiAppBar-root, .MuiDrawer-root, .MuiBreadcrumbs-root'
 
 /** Un velo sobre la página mientras se arrastra: dice qué pasa al soltar. No recibe el puntero salvo que se pida. */
 function velo(texto: string, estilo: Partial<CSSStyleDeclaration>): HTMLDivElement {
@@ -160,11 +163,24 @@ export function instalarEntrePaneles(ir: (ruta: string) => void): () => void {
   }
 
   // Durante un clic que debe abrir al lado, la navegación que provoque se desvía (ver arriba).
-  let desvio: 'alt' | 'enlace' | null = null
+  let desvio: 'alt' | 'enlace' | 'modulo' | null = null
+  // ¿El último clic nació en lo que mueve por la aplicación (la barra, el menú, el cajón)? Un menú flotante hereda la
+  // respuesta de lo que lo abrió.
+  let desdeBarra = false
   const empujar = window.history.pushState
   window.history.pushState = function (this: History, estado: unknown, sinUso: string, url?: string | URL | null) {
     const modo = desvio
     const ruta = modo && url != null ? rutaInterna(String(url), window.location.origin) : null
+    // Cada cosa en su módulo (division.ts): lo que desde el contenido lleva a otro módulo lo recibe el panel de ese módulo.
+    if (modo === 'modulo') {
+      if (ruta && cambiaDeModulo(window.location.pathname, ruta)) {
+        desvio = null
+        window.parent.postMessage({ qillqa: 'a-su-modulo', ruta }, window.location.origin)
+        return
+      }
+      empujar.call(this, estado, sinUso, url)
+      return
+    }
     if (modo && ruta && seDesvia(modo, window.location.pathname, ruta)) {
       desvio = null
       abrirAlLado(ruta, ir)
@@ -176,7 +192,14 @@ export function instalarEntrePaneles(ir: (ruta: string) => void): () => void {
   const alClic = (e: MouseEvent) => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return
     const enlazados = !e.altKey && enPanel() && leerDivision()?.enlazados === true
-    if (!e.altKey && !enlazados) return
+    const objetivo = e.target instanceof Element ? e.target : null
+    if (objetivo && !objetivo.closest('.MuiPopover-root, .MuiMenu-root, .MuiDialog-root')) desdeBarra = objetivo.closest(NAVEGACION) !== null
+    else if (objetivo?.closest('.MuiDrawer-root')) desdeBarra = true
+    if (!e.altKey && !enlazados) {
+      // Un clic de siempre en el contenido de un panel: si lleva a otro módulo, va al panel de ese módulo.
+      if (enPanel() && !desdeBarra) { desvio = 'modulo'; window.setTimeout(() => { desvio = null }, 0) }
+      return
+    }
     const d = destinoDe(e.target)
     const enBarra = e.target instanceof Element && e.target.closest(BARRAS) !== null
     // Enlazados, lo declarado abre al lado si es elegir de una lista: no en una barra o un menú, ni desde el Inicio.

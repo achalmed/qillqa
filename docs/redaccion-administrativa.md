@@ -37,6 +37,39 @@ La sustancia es del autor (el diputado); la intervención es editorial de
 forma. Como los documentos nacen `origen='qillqa'` (editables), cualquier
 corrección se revierte desde la web sin perder el número.
 
+### 0.1 Verificar los datos antes de crear o generar (2026-12-15)
+
+Ningún documento se crea, se corrige ni se genera con un dato sin verificar.
+«No está verificado» no es una respuesta: se busca en ese momento y se dice la
+fuente. El orden:
+
+1. **Mesa de Partes.** Si llegó un pedido (una reunión, un informe), el
+   documento es su respuesta: cita el recibido, se vincula a él y confirma lo
+   que convoca quien lo pidió. No propone lugar, hora, agenda ni convocados ni
+   pide facilidades de ambiente, y no presenta como gestión del despacho lo que
+   gestiona otro (el local, la convocatoria).
+2. **Gestión documental.** Si ya hay un oficio numerado del tema, se corrige
+   ese mismo (se anula la firma y se vuelve a firmar); solo se genera lo que
+   falta. Nunca se reutiliza un borrador de otro asunto.
+3. **Nombre de la organización o la entidad.** Se busca en internet (portal
+   oficial, gob.pe, prensa regional con fecha) y se escribe como lo da la
+   fuente, no como está en el Directorio ni como se dijo de palabra. Ejemplo:
+   «Frente de Defensa de San Miguel» no existía en ninguna fuente; la prensa
+   (Portal Ayacucho, 21 ago 2026) lo nombra «Frente de Defensa de la provincia
+   de La Mar».
+4. **Destinatario.** El titular de la organización o la entidad, nunca su
+   asesor ni quien solo coordina. Nombre y cargo cotejados con una fuente
+   oficial con fecha; si no hay, va solo el cargo y se dice.
+5. **Funciones.** Lo que se pide está en las funciones de la entidad (su ROF
+   o su norma de creación); si no, va a la entidad competente.
+6. **Datos.** Cifras, CUI, fechas y estados, de la fuente más reciente (en
+   internet primero, luego el Observatorio).
+7. **Matriz de la Semana** (Hojas): día, hora y convocados coinciden y su
+   fila de «Verificación previa» queda llena.
+
+Lo que no se pudo confirmar se reporta al entregar, con la búsqueda hecha, y
+se corrige en el Directorio con su fuente en la nota.
+
 ---
 
 ## 1. Ortografía y tildación
@@ -201,6 +234,7 @@ No se sustituyen por las fórmulas alternativas de los prompts
 
 ## 13. Historial
 
+- **2026-12-15**: §0.1, verificar los datos antes de crear o generar (oficios de Huanta y San Miguel de la Semana de Representación).
 - **2026-10-22**: sin rayas en la redacción; los incisos, entre comas (§4).
 - **2026-08-13** — Se adopta esta guía; reemplaza la política previa de
   «transcripción verbatim». Pedido de Edison. Primer documento procesado con

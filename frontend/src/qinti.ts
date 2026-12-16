@@ -40,10 +40,15 @@ export interface Preferencias {
   lado: Lado
   /** Altura desde abajo, de 0 (el pie) a 1. */
   altura: number
+  /** En la vista dividida: va al panel que se usa, o se queda en el panel donde se la dejó (`CLAVE_CASA`). */
+  sigue: boolean
+  /** Donde se la dejó con el ratón: la esquina de arriba a la izquierda, en fracción (0 a 1) de la pantalla o del panel.
+   *  Con él, ni la percha de la página ni el borde la mueven; `null` es su sitio de siempre. */
+  punto: { x: number; y: number } | null
 }
 
 export const OMISION: Preferencias = {
-  lugar: 'siempre', nivel: 'atenta', plumaje: 'salvia', accesorio: 'segun', personalidad: 'segun', tamano: 'mediana', sonido: false, textos: 'qinti', travesuras: true, version: 2, concentracion: '', lado: 'izq', altura: 0,
+  lugar: 'siempre', nivel: 'atenta', plumaje: 'salvia', accesorio: 'segun', personalidad: 'segun', tamano: 'mediana', sonido: false, textos: 'qinti', travesuras: true, version: 2, concentracion: '', lado: 'izq', altura: 0, sigue: true, punto: null,
 }
 
 export const LUGARES: [Lugar, string][] = [['siempre', 'En todo Qillqa'], ['inicio', 'Solo en el Inicio'], ['oculta', 'Oculta']]
@@ -70,11 +75,26 @@ export function sanear(g: unknown): Preferencias {
     accesorio: p.version !== 2 && p.accesorio === 'ninguno' ? 'segun' : de(p.accesorio, ACCESORIOS, OMISION.accesorio),
     personalidad: ORDEN.includes(p.personalidad as Personalidad) ? (p.personalidad as Personalidad) : 'segun', version: 2, tamano: de(p.tamano, TAMANOS, OMISION.tamano), sonido: p.sonido === true, textos: p.textos === 'cursor' ? 'cursor' : 'qinti', travesuras: p.travesuras !== false,
     concentracion: typeof p.concentracion === 'string' ? p.concentracion : '', lado: p.lado === 'der' ? 'der' : 'izq',
-    altura: typeof p.altura === 'number' && p.altura >= 0 && p.altura <= 1 ? p.altura : 0,
+    altura: typeof p.altura === 'number' && p.altura >= 0 && p.altura <= 1 ? p.altura : 0, sigue: p.sigue !== false, punto: puntoSano(p.punto),
   }
 }
 
 const CLAVE = 'qillqa_qinti'
+/** El panel de la vista dividida donde se la dejó (2026-12-13, Edison: «moverla a un lugar seguro para que no me esté
+ *  siguiendo a todos lados»): con `sigue` apagado se queda ahí; si ese panel ya no existe, vuelve a ir al que se usa. */
+export const CLAVE_CASA = 'qillqa_qinti_panel'
+export function panelDeQinti(sigue: boolean, casa: number | null, paneles: readonly number[], activo: number): number {
+  return !sigue && casa !== null && paneles.includes(casa) ? casa : activo
+}
+/** El panel sobre el que cae un punto de la ventana de afuera, y ese punto medido dentro de él. Sirve para soltar a
+ *  Qinti en otro panel: se la arrastra fuera del suyo y se queda en el que está debajo (2026-12-14, Edison). */
+export interface CajaPanel { id: number; x: number; y: number; ancho: number; alto: number }
+export function panelBajo(x: number, y: number, cajas: readonly CajaPanel[]): { id: number; x: number; y: number; ancho: number; alto: number } | null {
+  const c = cajas.find((k) => x >= k.x && x < k.x + k.ancho && y >= k.y && y < k.y + k.alto)
+  return c ? { id: c.id, x: x - c.x, y: y - c.y, ancho: c.ancho, alto: c.alto } : null
+}
+export const leerCasa = (): number | null => { try { const n = Number(globalThis.localStorage?.getItem(CLAVE_CASA)); return Number.isInteger(n) && n > 0 ? n : null } catch { return null } }
+export function ponerCasa(panel: number): void { try { localStorage.setItem(CLAVE_CASA, String(panel)) } catch { /* sin almacenamiento */ } }
 export const EVENTO_QINTI = 'qillqa:qinti'
 /** Algo terminado (una tarea hecha, un documento numerado): lo anuncian los módulos y Qinti lo celebra con una vuelta. */
 export const EVENTO_LOGRO = 'qillqa:logro'
@@ -291,6 +311,10 @@ export const textoSaludo = (nombre: string, ahora: Date): string => {
   return nombre ? `${base}, ${nombre}.` : `${base}.`
 }
 
+/** De madrugada Qinti descansa (2026-12-14, Edison: «cuando sea altas horas de la noche quiero que ya esté descansando,
+ *  o sea durmiendo»): de las 23:00 a las 5:59 duerme, y solo quien la toca la despierta un momento. */
+export const horaDeDormir = (ahora: Date): boolean => { const h = ahora.getHours(); return h >= 23 || h < 6 }
+
 /** Con quien la acaricia seguido se acurruca: cambia el gesto, nada más. */
 export const encarinada = (caricias: number): boolean => caricias >= 12
 
@@ -306,6 +330,21 @@ export function mirada(dx: number, dy: number, max = 1.5): { x: number; y: numbe
   if (d < 1) return { x: 0, y: 0 }
   const fuerza = Math.min(1, d / 160) * max
   return { x: (dx / d) * fuerza, y: (dy / d) * fuerza }
+}
+
+const enUno = (n: unknown): n is number => typeof n === 'number' && n >= 0 && n <= 1
+function puntoSano(v: unknown): { x: number; y: number } | null {
+  const q = v as { x?: unknown; y?: unknown } | null | undefined
+  return q && enUno(q.x) && enUno(q.y) ? { x: q.x, y: q.y } : null
+}
+/** El punto donde se la soltó, como fracción del espacio (la pantalla o el panel) para que valga si cambia de tamaño. */
+export function puntoAlSoltar(x: number, y: number, ancho: number, alto: number): { x: number; y: number } {
+  const f = (v: number, t: number) => Math.min(1, Math.max(0, v / Math.max(1, t)))
+  return { x: f(x, ancho), y: f(y, alto) }
+}
+/** Dónde se pinta ese punto, sin salirse: ni bajo la barra de arriba ni fuera de los bordes. */
+export function sitioDePunto(p: { x: number; y: number }, ancho: number, alto: number, w: number, h: number, arriba = 48): { x: number; y: number } {
+  return { x: Math.round(Math.min(Math.max(0, ancho - w), Math.max(0, p.x * ancho))), y: Math.round(Math.min(Math.max(arriba, alto - h), Math.max(arriba, p.y * alto))) }
 }
 
 /** Al soltarla: al lado más cercano y a esa altura (de 0 a 1 entre el pie y la barra de arriba). */

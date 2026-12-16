@@ -305,3 +305,18 @@ test('panelRelacionado: una búsqueda no cierra la ficha que se lee en la lista'
   d = anotarRuta(d, 2, '/recibidos')
   assert.equal(panelRelacionado(d, 1, '/recibidos?q=ana', false, true), 2)
 })
+
+test('cada cosa en su módulo: va al único panel de ese módulo que está en su lista; si no, se proponen', async () => {
+  const { cambiaDeModulo, destinoPorModulo } = await import('../src/division.ts')
+  assert.equal(cambiaDeModulo('/directorio', '/documentos/289'), true)
+  assert.equal(cambiaDeModulo('/documentos', '/documentos/289'), false)
+  assert.equal(cambiaDeModulo('/', '/documentos'), false)
+  assert.equal(cambiaDeModulo('/directorio', '/'), false)
+  const d = (rutas: string[]) => ({ disposicion: 'cuadricula', paneles: rutas.map((ruta, i) => ({ id: i + 1, ruta })), partes: rutas.map(() => 1), activo: 1, afuera: rutas[0] }) as never
+  // El de Edison: dos de Gestión documental y el Directorio pide abrir un documento.
+  assert.deepEqual(destinoPorModulo(d(['/documentos/289', '/documentos?q=x', '/hojas/8', '/directorio']), 4, '/documentos/199'), { directo: null, propuestos: [1, 2] })
+  assert.deepEqual(destinoPorModulo(d(['/documentos', '/hojas/8', '/directorio']), 3, '/documentos/199'), { directo: 1, propuestos: [1] })
+  // Uno solo, pero con un documento abierto: no se le saca de su trabajo sin preguntar.
+  assert.deepEqual(destinoPorModulo(d(['/documentos/289', '/directorio']), 2, '/documentos/199'), { directo: null, propuestos: [1] })
+  assert.deepEqual(destinoPorModulo(d(['/hojas/8', '/directorio']), 2, '/documentos/199'), { directo: null, propuestos: [] })
+})
