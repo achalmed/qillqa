@@ -49,7 +49,7 @@ export const MODULO: Record<string, string> = {
 /** Las pantallas donde se usa un prompt («Ir donde se usa»): la de cada módulo; un prompt del equipo elige una. */
 export const DONDE: Record<string, string> = {
   entradas: '/recibidos', inteligencia: '/inteligencia/estudios', documentos: '/documentos', agenda: '/tareas?vista=agenda', tareas: '/tareas',
-  rendiciones: '/rendicion', prensa: '/prensa?ver=piezas', proyectos: '/proyectos', semanas_sr: '/representacion',
+  rendiciones: '/rendicion', prensa: '/prensa?ver=noticias', proyectos: '/proyectos', semanas_sr: '/representacion',
 }
 export const PANTALLAS: { ruta: string; nombre: string }[] = Object.entries(DONDE).map(([m, ruta]) => ({ ruta, nombre: MODULO[m] }))
 

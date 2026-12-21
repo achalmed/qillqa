@@ -235,3 +235,15 @@ def test_la_actividad_que_cambia_de_tipo_lleva_su_aviso_a_su_tema(monkeypatch):
     # Ya movido una vez (su regla no está en las acciones): de vuelta a la Agenda si deja de ser Pleno.
     assert asyncio.run(avisos_chat._mover_si_cambio_de_tema(Sesion(), "evento:4", [{"id": 500, "canal_id": 40, "evento_sistema_id": 10}])) == [
         {"id": 500, "canal_id": 33}]
+
+
+def test_la_actividad_de_otro_dia_que_cambia_de_tema_llega_en_su_dia():
+    """2026-12-16, Edison: la reunión del jueves llegó el miércoles al tema de la Semana («se pierden las agendas del día»)."""
+    from datetime import datetime, timezone
+
+    ahora = datetime(2026, 12, 16, 13, 30, tzinfo=timezone.utc)          # miércoles 16, 8:30 en Lima
+    assert avisos_chat.publicar_al_mover("2026-12-16T17:00:00-05:00", ahora)
+    assert avisos_chat.publicar_al_mover("2026-12-17T00:30:00+00:00", ahora)   # 19:30 del 16 en Lima: es de hoy
+    assert not avisos_chat.publicar_al_mover("2026-12-17T17:00:00-05:00", ahora)
+    assert not avisos_chat.publicar_al_mover("2026-12-15T10:00:00-05:00", ahora)   # ya pasó
+    assert avisos_chat.publicar_al_mover(None, ahora) and avisos_chat.publicar_al_mover("", ahora)

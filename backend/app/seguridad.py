@@ -7,6 +7,7 @@ autoregistro).
 
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -156,6 +157,7 @@ VEDADO_EN_TELEGRAM = (
     "/api/admin",                   # Administración: cuentas, claves, el centro del bot, los tokens de carga
     "/api/auth/clave",              # cambiar la propia contraseña
     "/api/cuenta/tokens-studios",   # emitir credenciales para los studios
+    "/api/cuenta/llaves",           # activar o quitar el ingreso con huella
     "/api/contrasenas",             # la bóveda con las claves de las mesas de partes
 )
 
@@ -426,11 +428,44 @@ PREFIJO_STUDIO = "qst_"
 ALCANCES_STUDIO = {
     "yachay": ("/api/inteligencia", "/api/consolidados/datafw"),
     "mediateca": ("/api/fototeca/subir", "/api/fototeca/existen"),
+    # El del escáner (2026-12-21) solo DEJA un PDF «por revisar» en la Mesa de Partes, a la vista de su dueño: lo usa la app
+    # Qillqa del teléfono (chaski). No lista, no abre, no registra ni borra. Va la ruta entera, no `/api/entradas/escaneos`:
+    # el prefijo abriría también lo que se hace con ellos.
+    "escaner": ("/api/entradas/escaneos/subir",),
+    # El del recorrido (2026-12-21) sube las fotos tomadas durante una Semana de Representación y lee, de una Semana vigente,
+    # sus días y a qué actividad toca cada hora: nada más. Es aparte de «mediateca» porque dura lo que una Semana y no puede
+    # preguntar qué hay en la Mediateca. Las rutas enteras: `/api/semanas` abriría pedidos, participantes y textos.
+    "recorrido": ("/api/semanas/recorrido", "/api/fototeca/subir"),
+    # El del widget «Hoy» (2026-12-21) lee el resumen del día de su dueño, sin asuntos ni nada reservado: nada más.
+    "hoy": ("/api/telefono/hoy",),
+    # El de la grabadora (2026-12-21) abre y envía las reuniones que graba su dueño, y lee la frase del aviso. No lista, no lee ni
+    # escucha ninguna, tampoco las suyas. Van con su método porque la misma dirección, con GET o DELETE, es leerla o borrarla.
+    "grabadora": ("GET /api/reuniones/aviso", "PUT /api/reuniones/{}", "PUT /api/reuniones/{}/trozos/{}",
+                  "POST /api/reuniones/{}/fin", "POST /api/reuniones/{}/cerrar"),
+    # El de la galería (2026-12-21) lee qué pidió su dueño desde la Mediateca para las fotos de SU celular (eliminar, marcar
+    # favorita, poner en un álbum) y dice qué hizo. No crea ni quita esas órdenes, ni ve la Mediateca.
+    "galeria": ("GET /api/fototeca/celular/ordenes", "POST /api/fototeca/celular/ordenes/hechas"),
+    # El de saber quién llama (2026-12-21) lee nombre, cargo, institución y teléfonos del Directorio. No abre `/api/directorio`,
+    # que trae además correos, notas y direcciones.
+    "llamadas": ("GET /api/telefono/directorio",),
 }
+# Los que no se copian a mano: la app los pide con un código de un solo uso que la web le pasa en el enlace
+# (api/tokens_studios.py, `/codigo` y `/canje`). «mediateca» no entra: encenderla sube fotos a la vista del equipo.
+ALCANCES_TELEFONO = ("escaner", "recorrido", "hoy", "grabadora", "galeria", "llamadas")
+# Los que solo leen: el canje los emite sin escritura, aunque mañana su ruta admita otro método.
+LECTURA_TELEFONO = frozenset({"hoy", "llamadas"})
+# Lo que dura el de cada función del teléfono, si no es un año: el del recorrido, la Semana y lo que tarde en subir la cola.
+DIAS_TELEFONO = {"recorrido": 21}
 # Dónde vale cada uno, para el 403 de una ruta ajena.
 DONDE_VALE_STUDIO = {
     "yachay": "solo en Yachay y en la lectura de Consolidados para Data Studio",
     "mediateca": "solo para subir fotos a la Mediateca",
+    "escaner": "solo para dejar escaneos por revisar en la Mesa de Partes",
+    "recorrido": "solo para subir las fotos del recorrido de una Semana",
+    "hoy": "solo para leer el resumen del día en el widget del teléfono",
+    "grabadora": "solo para enviar las reuniones que graba el teléfono",
+    "galeria": "solo para lo que se pidió hacer en la galería del teléfono",
+    "llamadas": "solo para leer quién es cada teléfono del Directorio",
 }
 DIAS_STUDIO = 365        # lo que dura si no se pide otra cosa: un año
 DIAS_STUDIO_MAX = 730    # nunca más de dos: un token olvidado deja de servir solo
@@ -450,9 +485,17 @@ def es_token_studio(token: str | None) -> bool:
     return bool(token) and token.startswith(PREFIJO_STUDIO)
 
 
-def ruta_del_alcance(alcance: str, ruta: str) -> bool:
-    """Si `ruta` es una de las del alcance: el prefijo entero o algo bajo él («/api/inteligenciaX» no cuenta)."""
-    return any(ruta == p or ruta.startswith(p + "/") for p in ALCANCES_STUDIO.get(alcance, ()))
+def ruta_del_alcance(alcance: str, ruta: str, metodo: str = "GET") -> bool:
+    """Si el alcance abre `ruta`. Una entrada que empieza por «/» es un prefijo: ella misma o algo bajo ella
+    («/api/inteligenciaX» no cuenta), con cualquier método. Una con método («PUT /api/reuniones/{}») vale solo para él y
+    para esa ruta entera; cada `{}` es un segmento."""
+    def abre(entrada: str) -> bool:
+        if entrada.startswith("/"):
+            return ruta == entrada or ruta.startswith(entrada + "/")
+        suyo, _, forma = entrada.partition(" ")
+        return metodo.upper() == suyo and re.fullmatch(re.escape(forma).replace(r"\{\}", "[^/]+"), ruta) is not None
+
+    return any(abre(p) for p in ALCANCES_STUDIO.get(alcance, ()))
 
 
 def _token_studio_invalido() -> HTTPException:
@@ -475,7 +518,7 @@ async def _usuario_de_studio(
     )).scalar_one_or_none()
     if fila is None or fila.revocado_en is not None or fila.vence_en <= ahora:
         raise _token_studio_invalido()
-    if not ruta_del_alcance(fila.alcance, peticion.url.path):
+    if not ruta_del_alcance(fila.alcance, peticion.url.path, peticion.method):
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Este token vale {DONDE_VALE_STUDIO.get(fila.alcance, 'en otro sitio')}.")
     if not fila.escritura and peticion.method.upper() not in _METODOS_LECTURA:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Este token de studio es de solo lectura.")

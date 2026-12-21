@@ -295,6 +295,16 @@ semana (`../qillqasqa/qillqasqa/servicios/generador_sr.py`).
   proxy). Cada sesión lleva la huella de la clave vigente (`cv`, HMAC del hash): cambiarla, la propia
   o por restablecimiento, cierra todas las sesiones anteriores; la que hizo el cambio recibe una nueva.
   El esquema de la API (`/docs`, `/redoc`, `/openapi.json`) solo se sirve con `DOCUMENTACION_API=1`.
+- **Ingreso con la huella** (llaves de acceso, WebAuthn; 2026-12-21): `backend/app/servicios/llaves_acceso.py`
+  (reglas) y `backend/app/api/llaves_acceso.py`; en la web, `frontend/src/huella.ts` y
+  `frontend/src/componentes/perfil/Huella.tsx`. La tabla `llaves_acceso` guarda la clave pública, el contador de
+  firmas, el nombre del equipo, el último uso y la `cv` con que se activó. Con sesión, `GET|POST /api/cuenta/llaves`,
+  `POST …/opciones` (pide la contraseña) y `DELETE …/{id}`; sin sesión, `GET /api/auth/llaves` (si se ofrece en ese
+  origen), `POST …/opciones` (el desafío) y `POST …/entrar`, que devuelve la misma sesión que el ingreso con
+  contraseña. Se exige el origen y el `rp_id` del `.env`, un desafío sin usar de menos de tres minutos, la persona
+  verificada por el equipo, el contador en aumento (si el equipo lo lleva), la cuenta activa y la `cv` vigente; los
+  fallos cuentan en los mismos límites del ingreso y no dicen qué falló. Sin `QILLQA_LLAVES_RP_ID` no aparece en
+  ninguna pantalla. Pruebas: `backend/tests/test_llaves_acceso.py`.
 
 ## 11. Despliegue
 
@@ -402,7 +412,12 @@ cambiar los dos lados a la vez.
 | Qillqasqa (cliente; 2026-11-12) | `directorio.v1.reconocer(nombre, institucion, persona_id=None, institucion_id=None)` → {persona, institucion, motivo: {persona, institucion}} («elegida», «nombre», «persona» o None): el reconocedor único del destinatario con el criterio del Directorio; los números los da quien llama, ya comprobados contra el texto (`destinatario_vinculo.py`) | `../qillqasqa/qillqasqa/servicios/verificacion.py` (por `puertos.reconocer`) |
 | el Mapa de relaciones (2026-11-12) | `proyectos.v1.mapa` con `numero_oficial` en cada proyecto y `normas.v1.proyecto(numero)` para el que falte; la arista «presentado como» entre `pl:N` y `congreso:<número>` | `backend/app/servicios/grafo.py::unir_con_el_congreso` |
 | quien pida `directorio.v1.fichas` o `personas.v1.nombres` (2026-11-12) | una persona unida a otra se responde, bajo su número, con la ficha (o el nombre) de la que quedó, siguiendo `unido_a` | Punku, Qillqasqa, Rimay; Minka (`nombres`) |
-| Biblioteca Studio, LaTeX Studio y Datafw Studio (clientes; 2026-11-17) | el **token de los studios**: `Authorization: Bearer qst_…` sobre `/api/inteligencia/*` (en otro módulo, 403; en la API de Qillqa, 401), a nombre de quien lo emitió en Mi perfil, con su rol y su privacidad de hoy; vence al año, se revoca ahí y cae si cambia la clave (`docs/decisiones.md` §Tokens de los studios; el alcance «mediateca», desde el 2026-12-15, vale solo en `POST /api/fototeca/subir` y `/existen`: el Atajo del iPhone que sube las favoritas). Lo que leen y escriben con él es el contrato de Yachay: `GET /api/inteligencia/cambios?desde=` y la escritura con `version_base` (`../yachay/docs/studios-por-la-api.md`), por `../yachay/cliente/yachay_cliente.py` | `backend/app/seguridad.py` (`usuario_o_studio`), `backend/app/api/tokens_studios.py` |
+| `chaski`, la app de Android «Qillqa» (cliente; 2026-12-16) | abre la web como Trusted Web Activity: Chrome solo le quita la barra de direcciones y le delega los avisos Web Push si `/.well-known/assetlinks.json` (en `frontend/public/`, servido tal cual por `vite preview`) nombra el paquete `qillqa.chaski` y la huella SHA-256 de su firma (`$XDG_DATA_HOME/chaski`; otra firma exige cambiar la huella aquí); su «Compartir» entrega a `POST /compartir` con el `share_target` del manifiesto copiado en `Lanzador.destino` (campos `titulo`, `texto`, `archivos` y sus tipos: si cambian en `manifest.webmanifest`, cambian allá). Desde el 2026-12-21 (0.4.0) escanea a la Mesa de Partes: la app abre la web con `?telefono=escaner,recorrido,hoy,grabadora` (`frontend/src/telefono.ts`: qué sabe hacer; sin la palabra no hay botón), la web abre `qillqa://escanear?cuenta=…&codigo=…` (`abrirTelefono.ts`), la app cambia el código por su token en `POST /api/cuenta/tokens-studios/canje` (`{codigo, nombre}` → `{token, alcance, cuenta, vence_en}`), sube el PDF a `POST /api/entradas/escaneos/subir` (campo `archivo` → `{id, estado}`: `nuevo`, `repetido` o `registrado`) y vuelve a `/recibidos?subir=1&escaneo=<id>`. Desde la 0.5.0, el recorrido de la Semana: la web abre `qillqa://recorrido?semana=…&cuenta=…&codigo=…`, el canje es el mismo, la app lee `GET /api/semanas/recorrido?semana=<id>` (`{semana, zona, tramos: [{fecha, desde, hasta, actividad, titulo}]}`, horas «HH:MM» inclusivas y sin traslape; 410 si la Semana terminó: se apaga) y sube cada foto con `POST /api/fototeca/subir` (`archivos`, `semana_id`, `actividad`, y `lat` y `lon` si los tiene). Lo que ya estaba en la Mediateca se cita en la Semana sin duplicarse. Desde la 0.6.0, el widget «Hoy»: la web abre `qillqa://hoy?cuenta=…&codigo=…`, el canje es el mismo y la app lee `GET /api/telefono/hoy` (`{fecha, generado, documentos: {por_firmar, por_enviar}, agenda: {n, actividades: [{hora, titulo}]}, recibidos: {asignados, vencidos, por_vencer}}`; `null` en la parte de un módulo apagado; 401 o 403 desconectan el widget). Sus líneas abren `/documentos?estado=APROBADO` y `=FIRMADO`, `/agenda?vista=dia` y `/recibidos?estado=abiertas&responsable=yo`: si esas direcciones cambian en la web, cambian en `Destino` (`Hoy.kt`). Desde la 0.7.0, la grabadora: la fila siguiente | `../chaski/app/src/main/kotlin/qillqa/chaski/Lanzador.kt`, `PantallaEscaner.kt`, `Escaneos.kt`, `Recorrido.kt` y `Hoy.kt`; `backend/app/api/telefono.py`; `../qillqasqa/qillqasqa/servicios/recorrido.py`, `../chaski/app/src/main/AndroidManifest.xml` |
+| la grabadora nativa de `chaski` (0.7.0, 2026-12-21) | la web abre `qillqa://grabar?cuenta=…&codigo=…` y el canje es el mismo. Con su token de alcance «grabadora», la app lee la frase del aviso (`GET /api/reuniones/aviso` → `{texto}`) y usa las cuatro rutas de subida de una reunión (`PUT /api/reuniones/{clave}`, `PUT …/trozos/{n}` en `audio/aac`, `POST …/fin`, `POST …/cerrar`), idempotentes por la `clave` del teléfono; `aviso_confirmado` es obligatorio también para la app (§45). 410 borra la copia del teléfono; 409, 413 y 415 apartan ese trozo sin repetirlo. Al terminar abre `/reuniones?ver=<clave>` | `backend/app/api/reuniones.py`, `backend/app/seguridad.py`; `../chaski/app/src/main/kotlin/qillqa/chaski/Grabaciones.kt` |
+| saber quién llama, en `chaski` (0.8.0, 2026-12-21) | la web abre `qillqa://llamadas?cuenta=…&codigo=…` y el canje entrega un token de alcance «llamadas», de solo lectura. `GET /api/telefono/directorio?desde=<marca>` → {marca, completo, total, huella, fichas: [{id, v, nombre, cargo, institucion, telefonos}], bajas: [id]}; sin `desde`, todas. `huella` es el SHA-256 de los «id:v» en orden, uno por línea: la app la recalcula y, si no coincide, pide la lista entera, así que un cambio en ese cálculo se hace en los dos repos (el mismo caso está en las pruebas de ambos). Los teléfonos, en formato internacional | `backend/app/servicios/quien_llama.py`, `backend/app/api/telefono.py` |
+| la app de Android que se descarga de Qillqa (`chaski` 0.10.0, 2026-12-21) | `chaski/scripts/publicar.sh` deja en `APP_ANDROID_DIR` (por omisión `$XDG_DATA_HOME/qillqa/app-android`) el APK y `version.json` (`version`, `codigo`, `archivo`, `bytes`, `sha256`, `publicada`, `android`, `novedades`). `GET /api/telefono/app` → `{app: {…} \| null}` y `GET /api/telefono/app/apk`, solo con sesión y no para invitados. La app abre la web con `?telefono=…&app=<versionCode>`; `frontend/src/telefono.ts` lo guarda y lo quita de la barra | `backend/app/servicios/app_android.py`, `frontend/src/appAndroid.ts`; `../chaski/app/src/main/kotlin/qillqa/chaski/Lanzador.kt` |
+| la galería de `chaski` (0.9.0, 2026-12-21) | la web abre `qillqa://galeria?cuenta=…&codigo=…`; el canje es el mismo. Con su token de alcance «galeria», la app lee lo pedido (`GET /api/fototeca/celular/ordenes` → `{ordenes: [{id, accion, valor, sha256, bytes, nombre, medio}]}`; `accion`: eliminar, favorita o album) y dice qué hizo con cada una (`POST …/ordenes/hechas`: `hecha`, `no_esta` o `cancelada`). Una acción que la app no conoce se queda pendiente | `rikchay/api_celular.py`, `backend/app/seguridad.py`; `../chaski/app/src/main/kotlin/qillqa/chaski/OrdenesGaleria.kt` |
+| Biblioteca Studio, LaTeX Studio y Datafw Studio (clientes; 2026-11-17) | el **token de los studios**: `Authorization: Bearer qst_…` sobre `/api/inteligencia/*` (en otro módulo, 403; en la API de Qillqa, 401), a nombre de quien lo emitió en Mi perfil, con su rol y su privacidad de hoy; vence al año, se revoca ahí y cae si cambia la clave (`docs/decisiones.md` §Tokens de los studios; el alcance «mediateca», desde el 2026-12-15, vale solo en `POST /api/fototeca/subir` y `/existen`: el Atajo del iPhone que sube las favoritas; «escaner», desde el 2026-12-21, solo en `POST /api/entradas/escaneos/subir`, y «recorrido», del mismo día, solo en `GET /api/semanas/recorrido` y `POST /api/fototeca/subir`, por 21 días, y «hoy», también de ese día, solo en `GET /api/telefono/hoy`, y «grabadora», solo en las cinco rutas de la fila de la grabadora, con su método exacto, y «llamadas», solo en `GET /api/telefono/directorio`, y «galeria», solo en las dos rutas de la fila de la galería; estos seis no se emiten a mano: los pide `chaski` con un código). Lo que leen y escriben con él es el contrato de Yachay: `GET /api/inteligencia/cambios?desde=` y la escritura con `version_base` (`../yachay/docs/studios-por-la-api.md`), por `../yachay/cliente/yachay_cliente.py` | `backend/app/seguridad.py` (`usuario_o_studio`), `backend/app/api/tokens_studios.py` |
 
 Lo que Qillqa consume de otros, con su contrato en el proveedor, está en `README.md` §Contratos con
 otros repos.
@@ -466,12 +481,21 @@ de Prensa (`frontend/src/paginas/Prensa.tsx`), que carga la pantalla de cada uno
 - **La Mediateca es la única biblioteca** (`ruray.mediateca`, solo por «medios.v1»): el
   banco de cada editor recibe lo mismo que ella muestra en «Todas», fotos y videos, en su orden y con su ficha (fecha,
   álbum, etiquetas, lugar, pie), y `estudio-banco.js` lo busca y lo agrupa por día como ella (2026-12-15; antes, solo
-  las públicas y el álbum «Prensa», con tope de 300). Sus fotos se materializan en `<banco>/fototeca/`
-  (`ft-<id>-<versión de ajustes>.jpg`; un video, `fv-<id>.<ext>`) como **enlace duro** al archivo de la Mediateca, sin
-  copiar bytes, y su miniatura sale de ella; lo subido entra a ella; **lo que se exporta vive
-  solo en ella** (ámbito «prensa», nombre `AAAA/AAAAMMDD_HHMMSS.ext`, formato en `categoria`, etiquetas del formato y la
-  red, `media_usos` `red:<canal>` y `pieza:<id>`, versión de su foto de origen), y se descarga por
-  `<carpeta>/mediateca/<archivo>`. «Usar en Prensa» de la Mediateca es `POST /api/fotos/traer/{id}`.
+  las públicas y el álbum «Prensa», con tope de 300). **El banco no guarda nada de ella** (2026-12-16, Edison: «una
+  foto solo es administrada por la Mediateca y los demás módulos acceden a esa foto»): sus fotos se nombran
+  `fototeca/ft-<id>-<versión de ajustes>.jpg` (un video, `fv-<id>.<ext>`; un activo de la **marca**, `fm-<id>.<ext>`)
+  y, al pedirlas, Ruray dice qué archivo de la Mediateca es (`ruta_en_mediateca`: el original; con ajustes o girada en
+  su EXIF, la exportación que ella guarda en su caché) y lo sirve de ahí; para lo que el estudio lee en disco (exportar
+  un video, mejorar una foto, un fotograma) anota esa ruta en `RUTAS_MEDIATECA` del servidor del estudio. Antes se
+  materializaban en `<banco>/fototeca/`: copias completas hasta el 2026-12-15 y luego enlaces duros, que una copia sin
+  `-H` (el espejo al SSD, otra laptop) volvía a duplicar; `retirar_del_banco` quitó lo que quedaba. Su miniatura sale de
+  ella; lo subido entra a ella; **lo que se exporta vive solo en ella** (ámbito «prensa», nombre
+  `AAAA/AAAAMMDD_HHMMSS.ext`, formato en `categoria`, etiquetas del formato y la red, `media_usos` `red:<canal>` y
+  `pieza:<id>`, versión de su foto de origen), y se descarga por `<carpeta>/mediateca/<archivo>`. «Usar en Prensa» de
+  la Mediateca es `POST /api/fotos/traer/{id}`. La marca llega tras las fotos, con su categoría por carpeta (los accesos
+  del banco de los cuatro editores), y una foto se **arrastra** de la Mediateca a cualquier editor con la vista
+  dividida: la cuadrícula pone `application/x-qillqa-medio` (`{ids}`) y `EstudioBanco.recibir` la busca en el banco y
+  la usa, sin subir nada.
 - **Videos.** La cola de ffmpeg (un trabajo a la vez) es de Kuyuy; con la Mediateca, lo exportado se nombra por la hora
   y entra a ella una vez cuando su trabajo queda listo (la lista de pendientes vive en memoria). Los videos de la
   Mediateca se reproducen con un enlace firmado de vida corta (audiencia propia) y `Range`.
@@ -901,6 +925,10 @@ bucle de `../minka/minka/tareas.py` cada 15 min) entraron en la misma fase.
     mensajes», vibración propia, ícono e insignia de `frontend/public/notificaciones/`), manda el acuse firmado
     (`POST /api/push/recibido`, HMAC con `JWT_SECRET`; sin sesión) y al tocarlo enfoca la ventana
     (`postMessage qillqa:abrir`, la ruta la sigue `ContadorChat`) o abre una. Exige https (el Funnel).
+    **Por clase y con botones** (2026-12-21): `backend/app/servicios/clases_aviso.py` reparte los avisos en nueve
+    clases y guarda lo que cada persona cambió en `ajustes.avisos_push:<usuario>` (`GET|PUT /api/push/clases`);
+    `push.enviar` filtra por ella y la campana no. «Marcar visto» (`POST /api/push/visto`, sin sesión) lleva su propia
+    firma, atada a la cuenta y al aviso. El destino de regla `piden_firma` son quienes encendieron «Por firmar y enviar».
     **Límite**: el SONIDO de una notificación lo decide el sistema operativo (en Android, el canal de
     notificaciones de Chrome); la Web no fija uno propio por aviso. Al cerrar sesión la suscripción
     sigue (una sesión que caduca no debe apagar los avisos del celular); si otra persona entra en el
@@ -2492,8 +2520,15 @@ corrige al compilar.
 
 **Fórmulas** (formulas.ts de Tiqsi y su espejo `../qillqasqa/qillqasqa/latex/formulas.py`): columnas con letras y filas con números, contando
 TODAS las filas (la 1 suele ser el encabezado); rangos `B2:D9`, columnas enteras `E:E` (solo sus filas de datos), `$` fijo
-al rellenar; SUMA, PROMEDIO, CONTAR, CONTARA, MAX, MIN, REDONDEAR, ABS y SI (o sus nombres en inglés); errores `#REF!`,
-`#DIV/0!`, `#VALOR!`, `#NOMBRE?`, `#CICLO!`. El orden del cálculo: número de orden, formato, fórmulas, subtotales y total,
+al rellenar. Las funciones son las de Calc con su nombre en español o en inglés: 98 en el `CATALOGO` de formulas.ts
+(matemáticas, estadística, condicionales como SUMAR.SI.CONJUNTO, lógica, texto, búsqueda como BUSCARV, COINCIDIR y BUSCARX,
+y fecha como DIAS.LAB, DIA.LAB y SIFECHA), con el mismo resultado en pantalla y en el PDF (`casos-hoja.json` las prueba en
+los dos lados, incluida la lista de nombres). Una fecha vale en el cálculo su número de serie de Calc (días desde el
+30/12/1899); la función que devuelve fecha la escribe «dd/mm/aaaa», y un número en una columna de formato fecha también.
+Errores `#REF!`, `#DIV/0!`, `#VALOR!`, `#NOMBRE?`, `#CICLO!`, `#N/A` (no encontrado) y `#NUM!` (fuera de dominio). En la
+barra de fórmulas, al escribir el nombre aparecen sugerencias (flechas, Tab o Intro), la pista de la sintaxis marca el
+argumento en curso y el botón fx abre el asistente de funciones (`AsistenteFunciones.tsx`), también en Fórmulas › Insertar
+función. El orden del cálculo: número de orden, formato, fórmulas, subtotales y total,
 otra vez fórmulas (una fórmula puede usar el total). Al insertar o eliminar filas o columnas con las órdenes de la tabla, las
 referencias se corren (un rango se recorta, como en Excel); al ordenar o mover filas, no.
 
@@ -2638,3 +2673,45 @@ avisan entre sí por un evento de ventana; no hay empuje en vivo entre personas:
 **Dónde está montada.** La ficha del contacto y la de la institución (Directorio), el recibido (icono en su barra), el
 seguimiento del documento (que comparten el editor, la vista heredada y el panel de la bandeja), la hoja abierta (icono
 en la barra de Hojas) y la actividad de la Agenda. La tarea no la lleva: ya tiene sus comentarios.
+
+## 45. Grabar una reunión (2026-12-21)
+
+Un módulo del anfitrión, «Reuniones» (`/reuniones`): el celular graba, el servidor une los trozos y Raphi transcribe.
+Las reglas que decidió Edison, en `docs/decisiones.md` §Grabar reuniones.
+
+**En el teléfono** (`frontend/src/reuniones/`). La grabadora (`grabadora.ts`) vive fuera de React: cambiar de pantalla no
+la corta y una franja roja lleva de vuelta a ella. Cada minuto es un `MediaRecorder` nuevo, o sea un archivo completo que
+se lee solo, y no un pedazo de uno largo. Dentro del minuto, cada 3 segundos entra una rebanada a IndexedDB (base
+`qillqa-reuniones`, aparte de la cola de la Mediateca): si la pestaña muere, se pierden esos 3 segundos y no el minuto. El
+cambio de trozo lo marca la llegada del audio y no un temporizador, que el navegador frena en segundo plano. `Wake Lock`
+mantiene la pantalla; si no se puede, lo dice. Un hueco de más de 12 segundos sin audio es que el teléfono detuvo la
+pestaña: se anota como corte. `navigator.locks` distingue la que se graba en otra pestaña de la que quedó abierta.
+
+**La subida** (`envio.ts`, `backend/app/api/reuniones.py`), la misma para la web y para una app:
+
+| pedido | qué hace |
+|---|---|
+| `PUT /api/reuniones/{clave}` | abre la reunión. La `clave` es un UUID que inventa el teléfono: repetirlo no crea otra. Exige `aviso_confirmado` |
+| `PUT …/trozos/{n}?desde_ms=&duracion_ms=` | un trozo (webm, mp4, ogg…), tal cual, con su SHA-256 en `X-Huella`. En cualquier orden; repetido no se duplica; otro contenido con el mismo número, 409 |
+| `POST …/fin` | cuántos trozos hizo, cuánto grabó y los `cortes`. Contesta cuáles faltan |
+| `POST …/cerrar` | terminarla con lo que llegó |
+
+410 es «se borró»: el teléfono suelta su copia. A estas rutas y a `GET /api/reuniones/aviso` (la frase que se lee a los
+presentes; la web lleva su copia para poder empezar sin señal, y una prueba compara las dos) entra también el token de
+alcance «grabadora». Ese alcance se escribe con método y ruta exactos (`seguridad.py::ruta_del_alcance`): `GET` sobre la misma
+dirección, que devolvería el texto, no le vale.
+
+**En la app de Android** (`../chaski`, desde la 0.7.0). `ServicioGrabadora` graba en un servicio en primer plano y la web no
+interviene: dentro de la app su botón solo abre esa pantalla. El audio es AAC en ADTS, donde cada cuadro lleva su cabecera: un
+archivo cortado a medias se lee hasta su último cuadro entero, y se escribe de verdad en disco cada 3 segundos. Los ratos que
+no se grabó por una llamada o por otra aplicación van en `cortes`; las pausas de la persona, no.
+
+**En el servidor** (`servicios/reuniones.py`, tarea `_reuniones` del manifiesto). `reuniones_union.py` ordena, quita
+repetidos, pone silencio donde falta un trozo y une con ffmpeg en un `.m4a`; un trozo dañado cuesta su minuto, no la
+reunión. Si uno que faltaba llega tarde, se vuelve a unir y a transcribir. Lo que quedó abierto se cierra solo a las 24
+horas. La transcripción la pide a Raphi (`pdf.v1`), de a una, con prioridad baja; Raphi purga lo suyo a las 24 horas, así
+que aquí se guarda lo que queda.
+
+**Dónde vive.** Tablas `reuniones` y `reunion_trozos` en la base de Qillqa; el audio, en `REUNIONES_DIR` (por defecto,
+`$XDG_DATA_HOME/qillqa/reuniones`), fuera del respaldo a propósito. Whisper, en su entorno aparte (`RAPHI_WHISPER_DIR`);
+sin él, la reunión queda grabada y dice que falta transcribirla.

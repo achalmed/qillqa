@@ -84,6 +84,10 @@ casilla aparte, no un cargo.
   documental, Directorio y Administración no se apagan.
 - **La propia contraseña** se cambia pulsando el nombre en la barra superior. Cambiar la del
   administrador nada más instalar: con el enlace público es lo primero que alguien probaría.
+- **Entrar con la huella**: en Mi perfil, “Entrar con la huella”, con la contraseña actual y en cada equipo propio. Desde
+  entonces, la pantalla de ingreso de ese equipo ofrece “Entrar con la huella” (o el rostro, o el PIN del equipo). Ahí
+  mismo se ve el último uso y se quita un equipo perdido. Solo con el enlace https de siempre; se enciende en el `.env`
+  (`QILLQA_LLAVES_RP_ID`).
 - **Token para cargas** (Administración → Integraciones): lo que usan los scripts que cargan el
   Directorio en vez de su usuario y clave, para no escribirla en cada corrida. Escriba para qué es
   («Directorio de Ayacucho»), elija cuándo vence (1, 8 o 24 horas) y pulse **Generar**: el token se
@@ -123,6 +127,8 @@ casilla aparte, no un cargo.
 | «Failed to fetch» al pulsar Ingresar | Es un fallo de red (servidor caído), no de contraseña: la pantalla la sirvió el modo sin conexión. |
 | «Demasiados intentos desde esta conexión» al ingresar | Cinco claves erradas con el mismo usuario en 15 minutos (o treinta con cualquiera) desde esa conexión: esperar 15 minutos, o entrar desde otra. Un reinicio de la API también lo levanta. |
 | Tras cambiar la contraseña, el otro aparato pide ingresar | Es lo esperado: cambiar la clave cierra las demás sesiones. |
+| “Su contraseña cambió después de activar esta huella” | Entrar con la contraseña nueva y volver a activarla en Mi perfil. |
+| No aparece “Entrar con la huella” | El equipo no tiene bloqueo de pantalla, o Qillqa se abrió con otra dirección que la del enlace. |
 | El PDF tarda ~15 segundos | Normal: LaTeX arma el documento con el membrete real. |
 | «El enlace no es una dirección web válida» | Una dirección tenía caracteres no permitidos; usar una `http(s)` normal. |
 | Se cerró la laptop y todo se apagó | `./iniciar.sh`. Los datos no se pierden (BD y disco). |
@@ -991,6 +997,10 @@ Arriba, los filtros con su cuenta: **Por revisar**, **Sin actividad** (no llegan
   actividad, el estado, si va al informe y, en las verticales, la franja que conserva el recorte (lo
   oscurecido no sale en la galería).
 - **Subir**: «Subir fotos» pregunta a qué actividad van; el icono junto a cada actividad sube directo a ella.
+- **Subir solas desde el teléfono** (solo en la app de Android): se enciende para una Semana y, desde ahí, cada foto que
+  tome con la cámara a la hora de una actividad sube sola a ella, aunque no haya señal en ese momento. Las ve todo el
+  equipo, también una foto personal tomada a esa hora: para esa, apáguelo antes. No suben las de sábado o domingo, las
+  capturas ni las de WhatsApp. Se apaga solo al terminar la Semana y quedan **Por revisar**.
 
 ### Pedidos de la semana en .md
 
@@ -1259,12 +1269,6 @@ funciona igual que con cualquier otro.
 
 ### Mediateca (antes Fototeca)
 
-**Toda foto o video pertenece a una actividad.** Al subir (botón «Subir» o soltando los archivos) se
-elige primero de qué actividad son: una actividad de una **Semana de Representación** (la semana y
-luego la actividad; entran también al banco de trabajo de la semana) u **otra actividad** del
-despacho (una ya registrada, o escriba el nombre y la fecha de una nueva). La cuadrícula las muestra
-agrupadas por actividad; con «Agrupar» se cambia a día, mes, semana o etiqueta.
-
 En el menú principal, **Mediateca**: el archivo de fotografías y videos del despacho. «Subir» (o arrastrarlas a
 la ventana) guarda el original una sola vez (avisa de las repetidas) y lee la fecha y el lugar de la cámara.
 Las fotos se ordenan por día; a la izquierda, álbumes, etiquetas, personas, semanas de representación,
@@ -1280,19 +1284,66 @@ Los **videos** (MP4, MOV, WEBM) se suben igual y se guardan una sola vez; en la 
 duración, y el selector «Fotos y videos / Solo fotos / Solo videos» los separa. Al abrir uno se reproduce
 ahí mismo (se puede adelantar); no se edita en la Fototeca —se edita en Prensa— y el botón de descarga
 baja el original. Todo lo que se exporta en Prensa (posts, historias, portadas, videos) se guarda solo en
-la Mediateca, con nombre por fecha: se ve en su panel, sección **Prensa**, por formato, con la red y el
-nombre que se le dio como etiquetas y título; si salió de una foto, aparece también entre sus versiones.
+la Mediateca, con nombre por fecha: se ve en su panel, sección **Prensa**, por formato, con el nombre que se le dio; si salió de una foto, aparece también entre sus versiones.
 
-**Subir fotos de una semana de representación.** Al subir, el sistema pregunta si son de una Semana de
-Representación y de qué actividad: entran a la Mediateca y, además, al banco de trabajo de esa semana
-(la carpeta donde se procesan y eligen para el informe), en la carpeta de la actividad. Conviene subir por
-actividad; lo elegido se recuerda para la tanda siguiente.
+**Las actividades de un día.** Cada día se reparte en sus actividades, con las fotos y videos de cada una. Un **álbum**
+reúne varias actividades, aunque sean de días distintos: el de una Semana de Representación tiene todas las suyas.
+
+- **Las que ya tienen nombre** no hay que crearlas: las de la Semana de Representación aparecen solas en su día. Cuando
+  la hora de unas fotos coincide con una de ellas, basta «Agregar las N». Las semanas anteriores ya están repartidas.
+- **Lo que propone la Mediateca**: cuando pasan 30 minutos sin fotos, supone que empezó otra actividad y muestra ese
+  tramo con sus horas. «Crear actividad» lo acepta y el nombre se cambia pulsando sobre él. En el reloj del día se elige
+  15 minutos, 1 hora o no proponer.
+- **A mano**: marque las fotos (Mayúsculas para un tramo) y pulse «Crear actividad» o la tecla **G**; en el celular,
+  mantenga pulsada una foto y use «Actividad». Ahí mismo se eligen las que ya existen, de ese día o de otro.
+- **Agregar y quitar**: con fotos marcadas, el nombre de cada actividad ofrece «Agregar las N». «Quitar de la actividad»
+  (en la barra de lo marcado; en el celular, en «Más») las saca sin borrarlas ni sacarlas de su álbum.
+- **A un álbum**: en «⋮» de la actividad, «Poner en un álbum…»; o, con el álbum abierto, «Agregar actividades», que deja
+  elegir varias a la vez.
+
+A la izquierda, la sección **Actividades** las lista por fecha, con buscador; en el celular están en «Colecciones».
+La Semana y la Mediateca muestran lo mismo: si aquí pone una foto en una actividad de la Semana, aparece en ella, y si allá
+la cambia de actividad, cambia aquí. La favorita y las etiquetas se ven y se cambian desde los dos lados. Una foto elegida
+para el informe conserva su actividad aunque aquí se la quiten.
+
+**Clic derecho en el panel** (o mantener pulsado, en el celular): un álbum se abre, se le cambia el nombre, la fecha y la
+descripción, recibe fotos o actividades, se junta con otro o se elimina. Las actividades y las etiquetas tienen el suyo.
+Eliminar un álbum no elimina sus fotos.
+
+**Eliminar también en el celular.** Con el celular conectado («Mi celular», en el panel; se conecta desde la app de Android),
+al eliminar una foto o un video se pregunta dónde: solo en Qillqa, en Qillqa y en el celular, o solo en el celular. Las
+favoritas y los álbumes que ponga aquí van solos a su galería; se apaga en «Mi celular». El celular avisa y Android pide
+permiso antes de cambiar nada. Sirve también desde la computadora: el pedido espera hasta 30 días.
+
+**Etiquetas, pocas y las mismas para todos.** Al escribir se ofrecen Reunión, Discurso, Entrega, Visita a obra, Entrevista,
+Foto grupal, Documento, las redes y las que el equipo agregue. El nombre de una actividad no se acepta como etiqueta: para eso
+está la actividad. En la sección Etiquetas se agrega, se cambia o se quita una, y «Ordenar» propone cuáles sobran; cada cambio
+se puede deshacer.
+
+**Compartir.** El botón abre las redes con su logo, aquí y en los tres editores de Prensa. Al elegir una, la foto queda con la
+etiqueta de esa red. En el celular se abre el menú de compartir; en la computadora se descarga y se abre la red.
+
+**La etiqueta «Semana de representación» se pone sola** a las fotos tomadas entre las fechas de una Semana programada, y
+se corrige si esas fechas cambian. Si la quita de una foto, no vuelve.
+
+**Dónde se publicó cada foto.** Las etiquetas Facebook, Instagram, TikTok, X, YouTube, Flickr, WhatsApp, Telegram,
+Threads, LinkedIn y Pinterest se ven en la foto con el logo de la red. En la ficha, «Publicada en» las pone de un toque.
+
+**El original y sus editadas.** Una foto con versiones (recortada, con marco, pieza de Prensa) se ve como una sola, con
+la señal «1 editada». Al pulsarla se abre con la tira de sus variantes debajo: el original y cada editada, y en la
+computadora «Comparar» las pone lado a lado. Con «Editadas aparte» (en el celular, «⋮ → Ver las editadas aparte») cada una
+sale junto a su original, con la señal blanca «Editada».
+
+**Subir a una actividad.** «Subir» no pregunta nada: cada foto queda en su día. En la flecha de al lado se elige «A una
+Semana de Representación» (la semana y su actividad: entran a la Mediateca y, además, al banco de trabajo de esa semana,
+donde se eligen para el informe) o «A otra actividad» (una que ya existe o el nombre de una nueva, que queda en el día de
+cada foto). Conviene subir por actividad; lo elegido se recuerda para la tanda siguiente.
 
 **Copia en su equipo.** Con «Copia local» se elige una vez una carpeta de la laptop (por ejemplo
 Imágenes o Pictures); desde entonces las fotos se guardan ahí por **Año/Mes**: las marcadas, la vista
 entera o «lo que falta», y también lo que se suba desde ese equipo. Nada se baja solo: en la cuadrícula,
 un punto verde dice qué está ya en este equipo y un punto blanco qué solo está en la Mediateca. Solo en
-Chrome o Edge. «Agrupar» ordena la cuadrícula por día, mes, actividad, álbum o etiqueta.
+Chrome o Edge. La lista «Por día y actividad» cambia la agrupación: día, mes, álbum, semana o etiqueta.
 
 ### Prensa
 
@@ -1323,9 +1374,22 @@ encendido, el `.env` necesita `IDENTIDAD_PERFIL` (el perfil de identidad del des
 ### Tareas y Agenda
 
 En el menú principal, **Tareas y Agenda**: los encargos del equipo con responsable, plazo y estado, y la
-agenda del despacho. Arriba, sus opciones: **Mis tareas**, **Hoy**, **Tablero**, **Agenda**, **Todas** y
-**Nueva tarea**. En el Inicio, «Agenda de hoy» y «Mis tareas de hoy» (con las vencidas) lo resumen.
+agenda del despacho. Arriba, sus opciones: **Mis tareas**, **Hoy**, **Tablero**, **Agenda**, **Gestión pública**,
+**Todas** y **Nueva tarea**. En el Inicio, «Agenda de hoy» y «Mis tareas de hoy» (con las vencidas) lo resumen.
 
+- **Legislatura y receso** (desde el 2026-12-21). En el receso parlamentario la Agenda omite sola las sesiones ordinarias del
+  Pleno y de las comisiones, y sus recordatorios; vuelven con la legislatura siguiente. Una línea sobre el calendario dice
+  cuántas se omiten: al tocarla, «Sí hay sesión» devuelve una fecha. Las fechas están en «⋮» → «Legislatura y receso»: si el
+  Congreso amplía o adelanta una legislatura, «Corregir»; «Volver a las fechas oficiales» lo deshace. La Comisión Permanente,
+  las comisiones investigadoras y las sesiones sueltas no se omiten.
+- **Gestión pública** (desde el 2026-12-21). El calendario del Estado: presupuesto, inversiones, abastecimiento, Cuenta
+  General, planeamiento, control y Congreso. Arriba, lo próximo; después, doce meses con las fases de cada ciclo (los puntos
+  son las fechas principales), y la lista de lo que vence, que se filtra por nivel de gobierno y sistema. Toque un ciclo para
+  ver su recorrido y una fecha para ver a quién obliga, su norma y «Crear tarea».
+  - **Estimada** quiere decir que el cronograma de ese año aún no se publica: cuando salga, «Corregir» pone la fecha y la
+    norma; «Volver a la fecha calculada» lo deshace. Lo que falte se agrega con «Añadir fecha».
+  - Las fechas principales se ven también en la Agenda y en «Hoy». En «⋮» → «Qué se ve en la Agenda» se eligen todas o
+    ninguna, y se devuelven las ocultas. No envían avisos.
 - **Alta rápida**: escriba la tarea en una línea y pulse Enter. Puede agregar cuándo («mañana 15:00»,
   «el viernes», «7/10», «en 3 días», «próxima semana»), para quién («@cuenta»), la prioridad («!alta»,
   «!urgente») y etiquetas («#comision»). Debajo se ve lo que el sistema entendió antes de crearla. Sin
@@ -1390,6 +1454,35 @@ filtra, «Renovar». **Importar**: un `.ics` («⋮ → Importar un .ics») o, e
 **Super Productivity** («⋮ → Importar de Super Productivity»: en esa aplicación, Ajustes →
 Sincronización y exportación → Exportar datos). Las dos importaciones muestran primero qué traerían y no
 repiten lo ya importado.
+
+### Grabar una reunión (2026-12-21)
+
+En el menú, **Reuniones** → **Grabar una reunión**, con el celular en la mesa:
+
+1. Léales a los presentes la frase que aparece y marque **Avisé a los presentes y están de acuerdo**. Sin eso no graba.
+2. **Empezar a grabar**. La pantalla se queda encendida sola; si puede, deje el celular cargando.
+3. **Pausar** y **Seguir** cuando haga falta; al final, **Terminar**. La transcripción aparece ahí mismo y se lo avisa la
+   campana: tarda más cuanto más larga fue la reunión.
+
+- **Sin señal no pasa nada**: lo grabado se guarda en el celular y se envía al volver. No borre los datos del navegador
+  mientras diga que falta enviar.
+- **Si se cerró la pestaña**, al volver a Reuniones aparece «Una grabación quedó abierta»: puede seguirla o terminarla.
+- **Una llamada, bloquear la pantalla o cambiar de aplicación pueden detener la grabación.** Al volver se lo dice, con la
+  hora, y ese aviso queda junto al texto.
+- **El texto es automático**: revise nombres y cifras con el audio (toque la hora de un párrafo para oírlo desde ahí).
+- La lee y la escucha todo el equipo; la cambia y la borra quien la grabó. El audio se borra a los 30 días; el texto
+  se queda.
+
+**En la app de Android de Qillqa**, el mismo botón abre la grabadora del teléfono, que sigue con la pantalla apagada:
+
+- La primera vez pide permiso para el micrófono y para los avisos. La frase a los presentes y la marca son las mismas.
+- Mientras graba hay un aviso arriba, con **Pausar** o **Seguir** y **Terminar**. Puede apagar la pantalla o usar otra
+  aplicación.
+- **Si entra una llamada se pausa y sigue sola al terminar.** La llamada no se graba; queda anotado a qué hora fue.
+- Lo grabado se envía solo con señal, aun con la app cerrada. No desinstale la app mientras falte enviar.
+- **Si se cortó** (se apagó el teléfono, el sistema cerró la app), un aviso lo dice: tóquelo para seguir o terminarla.
+- **Los botones «Escanear» y «Grabar» en la barra que se baja desde arriba**: mantenga pulsado el ícono de Qillqa → Favoritas →
+  «Atajos en los ajustes rápidos». «Grabar» abre el aviso a los presentes, no empieza a grabar.
 
 ### Rendición de cuentas de viáticos
 
@@ -1573,6 +1666,12 @@ dispositivo» → Activar (o «Activar» en la franja del chat, la primera vez);
 https de Qillqa y, en iPhone, con Qillqa instalado en la pantalla de inicio. Qillqa suena con sus
 propios sonidos al enviar y al llegar un mensaje (se apagan en Mi perfil); el sonido del aviso en el
 celular lo pone el teléfono, pero la vibración (dos toques cortos y uno largo) es la de Qillqa.
+
+**Elegir qué avisos le llegan** (desde el 2026-12-21): Mi perfil → «Qué avisos le llegan» → encienda o apague cada clase.
+Vale en todos sus dispositivos y solo cambia el aviso del teléfono: la campana los guarda todos. «Por firmar y enviar»
+avisa de cada documento numerado que espera firma o envío, y viene apagada. En Android y en la computadora el aviso trae
+«Abrir» y «Marcar visto» (lo marca leído sin abrir Qillqa); los mensajes del chat solo «Abrir». En iPhone no hay botones:
+se toca el aviso.
 
 ### Los temas del chat y del grupo de Telegram (2026-11-10)
 
@@ -1930,6 +2029,20 @@ El visor rápido muestra junto al contador qué documento es («3/367 · N.° 28
 ajustes de WhatsApp: el botón de cámara cambia o quita la foto; cada fila (Nombre, Celular, Correo,
 DNI, Cargo, «Info») se toca para corregirla. El rol solo lo cambia quien administra, y el cargo, solo
 entre los de su mismo rol. «Cambiar contraseña» lleva a la pantalla de siempre.
+“Entrar con la huella” la activa en ese equipo y muestra los que ya la tienen.
+**App para Android** descarga la app de Qillqa y explica cómo instalarla: en un Samsung hay que apagar antes el Bloqueador
+automático, y se vuelve a encender al terminar. Se hace desde el propio teléfono. La app no se actualiza sola: cuando hay una
+versión nueva, ella misma lo avisa al abrir, y se instala encima sin perder la sesión ni los ajustes. Si ya tenía en la pantalla de
+inicio el ícono de Qillqa que pone el navegador, puede quitarlo.
+**Widget «Hoy»** (solo en la app de Android) pone en la pantalla de inicio cuántos documentos esperan firma y envío, la
+agenda de hoy y cuántos recibidos tiene a cargo; se toca una línea para abrirla. La hora de arriba es la de la última
+lectura, y la flecha circular lee de nuevo. Lo ve cualquiera que mire el teléfono: por eso no trae asuntos ni remitentes, y
+lo reservado no aparece, tampoco lo suyo.
+**Saber quién llama** (solo en la app de Android) hace que la pantalla de llamadas diga el nombre, el cargo y la institución de
+quien está en el Directorio, también sin internet. Quien ya está en los contactos del teléfono sale como lo guardó. La copia no
+entra en los contactos ni la leen otras aplicaciones; se pone al día una vez al día y se borra entera al apagarlo, en esa misma
+pantalla o quitando la cuenta «Directorio de Qillqa» en los ajustes del teléfono. El nombre se ve también con el teléfono
+bloqueado. Si no aparece alguien, falta su celular en el Directorio, o su fijo no tiene el código de la ciudad.
 
 Tocar la foto o el nombre de alguien en el Chat (cabecera de un directo, integrantes de un grupo,
 autor de un mensaje) o en «en línea» abre su **tarjeta**: Mensaje, Llamar, WhatsApp, Correo y

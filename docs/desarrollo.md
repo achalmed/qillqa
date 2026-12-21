@@ -61,7 +61,8 @@ administradora que la siembra crea si no existe; sin clave, la inicial es el usu
 primer ingreso), `SIGLAS`/`PERIODO`/`LUGAR` (identidad del número oficial; hoy con valor por defecto en
 `config.py`), `UBIGEO_DEFECTO` (el distrito que proponen los selectores de lugar del Directorio y el departamento que
 gana ante un nombre repetido; de fábrica `050101`), `OPENPROJECT_URL`/`OPENPROJECT_TOKEN`/`OPENPROJECT_URL_PUBLICA`/`QILLQA_URL_PUBLICA`/
-`OPENPROJECT_INTERVALO` (reflejo en OpenProject; sin URL o sin token, apagado), `VITE_URL_TAREAS`/
+`OPENPROJECT_INTERVALO` (reflejo en OpenProject; sin URL o sin token, apagado), `QILLQA_LLAVES_RP_ID`/`QILLQA_LLAVES_ORIGENES`
+(entrar con la huella: el nombre público, sin `https://`; sin él, apagado; en una instancia de prueba, `localhost` y `http://localhost:<puerto>`), `VITE_URL_TAREAS`/
 `VITE_URL_IDENTIDAD` (tarjetas de Inicio hacia OpenProject e Identidad Visual; la de tareas la da la
 API si falta; no están en `.env.example`), `TELEGRAM_TOKEN`/`TELEGRAM_CHAT` (aviso del
 enlace; solo `enlace.sh`), `QILLQA_DEV`. El servidor de edición simultánea (`node frontend/colab/servidor.ts`) lee

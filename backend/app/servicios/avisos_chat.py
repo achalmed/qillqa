@@ -676,6 +676,13 @@ async def refrescar_mensajes_de(sesion: AsyncSession, entidad: str) -> int:
                 if clave not in fichas:
                     fichas[clave] = await adjuntos_de(que, entidad, datos)
                 c["adjuntos"] = fichas[clave]
+        if entidad.startswith("evento:") and movidos:
+            # Lo que se mueve de tema sale con la ficha VIGENTE (2026-12-16): sin `adjuntos`, Rimay reenvía el archivo que
+            # ya tenía la copia, y la visita del OF-0272 llegó al tema de la Semana con su título y su tipo viejos en la
+            # imagen aunque la leyenda era la nueva.
+            vigentes = {c["id"]: c["adjuntos"] for c in cambios if "adjuntos" in c}
+            for x in movidos:
+                x["adjuntos"] = vigentes.get(x["id"]) or await adjuntos_de("evento.creado", entidad, {})
         if cambios or movidos:
             async with sesion.begin_nested():
                 if cambios:
@@ -686,6 +693,98 @@ async def refrescar_mensajes_de(sesion: AsyncSession, entidad: str) -> int:
     except Exception:  # noqa: BLE001 — un aviso desactualizado no puede tumbar el cambio de la entidad
         log.exception("No se pudieron refrescar los mensajes de %s", entidad)
         return 0
+
+
+# --- la programación del día, al día con la Agenda (2026-12-16) ----------------------------------------------------
+# Edison, con la de la mañana ya en el grupo: «la programación del día se actualiza cuando agrego más agenda durante el
+# día? sería bueno que se actualice; por ejemplo, tenemos reunión a las 4 pm en el INIA». Sale una vez, cada mañana
+# (`minka/programacion.py`); desde hoy, si una actividad nace, cambia o se cancela después, ESE mismo aviso se rehace
+# (texto e imagen), aquí y en Telegram: un aviso vivo por día, como lo demás del chat. La actividad nueva ya tiene su
+# propio aviso en su tema, que es el que suena; la programación solo queda fiel a la Agenda.
+
+_VISTA_PROGRAMACION = ("hora", "titulo", "lugar", "tipo", "temas")
+
+
+def programacion_cambio(antes: dict, ahora: dict) -> bool:
+    """¿La programación de hoy ya no dice lo que se publicó? Compara lo que se ve: cuántas y, de cada actividad, la hora,
+    el título, el lugar, el tipo y los temas. Pura."""
+    def vista(d: dict) -> tuple:
+        return (int(d.get("n") or 0), [{k: a.get(k) for k in _VISTA_PROGRAMACION} for a in d.get("actividades") or []])
+
+    return vista(dict(antes or {})) != vista(dict(ahora or {}))
+
+
+async def refrescar_programacion(sesion: AsyncSession) -> int:
+    """Si la programación de HOY ya se publicó y la Agenda dice otra cosa, su aviso se recompone con lo vigente: el texto
+    y la imagen de la programación (Telegram cambia la foto y su leyenda). Lo llama todo cambio de una actividad
+    (`etiquetas.propagar`) y toda actividad nueva (`eventos_sistema.desde_bus`). Antes de publicarse no hace nada: la de
+    la mañana ya saldrá completa. Un día que se queda sin actividades no se toca (el aviso de la cancelación ya lo dice).
+    En la transacción de quien llama, por la bandeja; nunca lo hace fallar. → cuántos mensajes cambiarán."""
+    from app.modelos import EventoSistema
+
+    agenda, conversaciones = opcional("agenda.v1"), opcional("conversaciones.v1")
+    if agenda is None or conversaciones is None or not hasattr(agenda, "programacion_del_dia"):
+        return 0
+    try:
+        ahora = dict(await agenda.programacion_del_dia())
+        ev = (await sesion.execute(select(EventoSistema).where(
+            EventoSistema.nombre == "agenda.programacion_diaria",
+            EventoSistema.clave == f"agenda:{ahora.get('fecha')}:programacion_diaria"))).scalar_one_or_none()
+        if ev is None or not ahora.get("n") or not programacion_cambio(ev.datos or {}, ahora):
+            return 0
+        ev.datos = {**dict(ev.datos or {}), **ahora}
+        filas = [m for m in await conversaciones.del_sistema("")
+                 if m["evento_sistema_id"] == ev.id and (m["tarjeta"] or {}).get("estilo") == "mensaje"]
+        cambios = await _recomponer(sesion, filas) if filas else []
+        if not cambios:
+            return 0
+        archivos = await adjuntos_de("agenda.programacion_diaria", "", ev.datos)
+        for c in cambios:
+            c["adjuntos"] = archivos
+        async with sesion.begin_nested():
+            await salida(sesion, "conversaciones.actualizar", {"cambios": cambios})
+        return len(cambios)
+    except Exception:  # noqa: BLE001 — una programación desactualizada no puede tumbar el cambio de la actividad
+        log.exception("No se pudo poner al día la programación del día")
+        return 0
+
+
+async def reenviar_programacion(sesion: AsyncSession) -> dict:
+    """«Volver a enviar la de hoy» (2026-12-16, Edison: «mandar la programación del día», cuando la de la mañana ya no
+    estaba en el grupo). Pone al día el aviso de hoy con la Agenda vigente y vuelve a poner su copia en el grupo de
+    Telegram con la imagen nueva (la anterior se quita si aún está). Si hoy aún no salió, la publica ahora, como en la
+    ventana de la mañana (misma clave: la de la mañana ya no saldrá otra vez). → {enviado, motivo}. Commit de quien llama."""
+    from app.modelos import EventoSistema, ReglaEvento
+    from app.servicios import eventos_sistema
+
+    agenda, conversaciones = opcional("agenda.v1"), opcional("conversaciones.v1")
+    if agenda is None or conversaciones is None or not hasattr(agenda, "programacion_del_dia"):
+        return {"enviado": False, "motivo": "La Agenda o el chat no están en este Qillqa."}
+    ahora = dict(await agenda.programacion_del_dia())
+    if not ahora.get("n"):
+        return {"enviado": False, "motivo": "Hoy no hay actividades confirmadas y publicadas en la Agenda."}
+    clave = f"agenda:{ahora.get('fecha')}:programacion_diaria"
+    ev = (await sesion.execute(select(EventoSistema).where(
+        EventoSistema.nombre == "agenda.programacion_diaria", EventoSistema.clave == clave))).scalar_one_or_none()
+    if ev is None:
+        await eventos_sistema.emitir(sesion, "agenda.programacion_diaria", "", ahora, clave=clave)
+        return {"enviado": True, "motivo": f"Publicada la de hoy ({ahora['n']} actividades)."}
+    ev.datos = {**dict(ev.datos or {}), **ahora}
+    filas = [m for m in await conversaciones.del_sistema("")
+             if m["evento_sistema_id"] == ev.id and (m["tarjeta"] or {}).get("estilo") == "mensaje"]
+    if not filas:   # el aviso de la mañana se retiró también en Qillqa: sale otra vez por sus reglas
+        reglas = (await sesion.execute(select(ReglaEvento).where(
+            ReglaEvento.evento == "agenda.programacion_diaria", ReglaEvento.accion == "publicar",
+            ReglaEvento.activa.is_(True)))).scalars().all()
+        ev.acciones = [*(ev.acciones or []), *[f"{r.id}:{await publicar_por_regla(sesion, r, ev)}" for r in reglas]]
+        return {"enviado": bool(reglas), "motivo": "Publicada otra vez." if reglas else "No hay una regla encendida que la publique."}
+    cambios = await _recomponer(sesion, filas)
+    if cambios:   # el texto de Qillqa, al día ANTES de copiarlo al grupo (sin pasar por la bandeja, que llega después)
+        await conversaciones.actualizar(cambios)
+    archivos = await adjuntos_de("agenda.programacion_diaria", "", ev.datos)
+    enviados = sum([bool(await conversaciones.reenviar_copia(m["id"], archivos)) for m in filas])
+    return {"enviado": bool(enviados), "motivo": f"Enviada otra vez al grupo con {ahora['n']} actividades." if enviados else
+            "El tema de la programación no sale a Telegram (o el puente está apagado)."}
 
 
 async def _mover_si_cambio_de_tema(sesion: AsyncSession, entidad: str, filas: list[dict]) -> list[dict]:
@@ -727,8 +826,33 @@ async def _mover_si_cambio_de_tema(sesion: AsyncSession, entidad: str, filas: li
                     destinos.add(c["id"])
         # (Un aviso ya movido no tiene su regla en las acciones del evento: se mira solo si su tema es uno de los vigentes.)
         if len(destinos) == 1 and m["canal_id"] not in destinos:
-            movidos.append({"id": m["id"], "canal_id": destinos.pop()})
+            movido = {"id": m["id"], "canal_id": destinos.pop()}
+            if not publicar_al_mover(actual.get("inicio"), datetime.now(timezone.utc)):
+                movido["publicar"] = False
+            movidos.append(movido)
     return movidos
+
+
+def publicar_al_mover(inicio, ahora: datetime) -> bool:
+    """¿El aviso de una actividad que cambió de tema sale HOY en el grupo, en su tema nuevo? Solo si la actividad es de hoy
+    (2026-12-16, Edison, por la reunión del jueves que llegó el miércoles al tema de la Semana: «es algo confuso, se pierden
+    las agendas del día… que llegue en su día correspondiente; las nuevas actividades, y solo las confirmadas, llegar a
+    cualquier día»). La de otro día deja el tema equivocado sin hacer ruido y llega en su día, en la Programación del día
+    y en su recordatorio. Sin fecha (otra versión del contrato), como antes: sale. Pura."""
+    from zoneinfo import ZoneInfo
+
+    from app.config import config
+
+    if not inicio:
+        return True
+    try:
+        cuando = inicio if isinstance(inicio, datetime) else datetime.fromisoformat(str(inicio))
+    except ValueError:
+        return True
+    zona = ZoneInfo(config.zona_horaria or "America/Lima")
+    if cuando.tzinfo is None:
+        cuando = cuando.replace(tzinfo=zona)
+    return cuando.astimezone(zona).date() == ahora.astimezone(zona).date()
 
 
 async def _mover_recibido(sesion: AsyncSession, entidad: str, filas: list[dict]) -> list[dict]:

@@ -21,6 +21,7 @@ from datetime import date
 import quopri
 import re
 import unicodedata
+from functools import lru_cache
 
 CAMPOS = ("nombre", "celular", "telefono", "email", "email_alterno", "institucion", "cargo", "area", "notas")
 MAX_CONTACTOS = 3000
@@ -32,6 +33,9 @@ ETIQUETAS_SISTEMA = {"mycontacts", "my contacts", "starred", "mis contactos", "d
 # --- textos ---------------------------------------------------------------------------------------
 
 
+# Recuerda lo ya normalizado (2026-12-21): cruzar una lista de 200 contactos con las 3 295 instituciones repetía este
+# cálculo por fila, y la API, que es un solo proceso, dejaba de responder a todos hasta 30 segundos.
+@lru_cache(maxsize=65_536)
 def plano(texto: str) -> str:
     """Sin tildes, en minúsculas y con un solo espacio: «  José  PÉREZ » → «jose perez»."""
     t = unicodedata.normalize("NFKD", texto or "")

@@ -4,6 +4,7 @@ import { iniciarUso, registrarVista } from './uso'
 import Fondo from './componentes/Fondo'
 import PantallaCarga from './componentes/PantallaCarga'
 import Qinti from './componentes/qinti/Qinti'
+import AvisoAppNueva from './componentes/AvisoAppNueva'
 import AvisoVersion from './componentes/AvisoVersion'
 import { cargarPagina } from './arranque'
 import { MEDIATECA } from '@qillqa/rikchay/modulo'
@@ -18,7 +19,7 @@ import { YACHAY } from '@qillqa/yachay/modulo'
 import { DOCUMENTOS, HOJAS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/modulo'
 import ConModulo from './componentes/ConModulo'
 import LimitePantalla from './componentes/LimitePantalla'
-import Ir from './paginas/Ir'
+import Ir, { recordarDestino } from './paginas/Ir'
 import { veGeneradorPrompts, type IdModulo } from './navegacion'
 import { api, sesionVigente } from './api'
 import { enMarco } from './vista'
@@ -48,14 +49,19 @@ const MesasDePartes = cargarPagina(() => import('./paginas/MesasDePartes'))
 const Prompts = cargarPagina(() => import('./paginas/Prompts'))
 const Consolidados = cargarPagina(() => import('./paginas/Consolidados'))
 const Contrasenas = cargarPagina(() => import('./paginas/Contrasenas'))
+const Reuniones = cargarPagina(() => import('./paginas/Reuniones'))
+const PanelGrabando = cargarPagina(() => import('./reuniones/PanelGrabando'))
 const Inicio = cargarPagina(() => import('./paginas/Inicio'))
 const Mapa = cargarPagina(() => import('./paginas/Mapa'))
 const Prensa = cargarPagina(() => import('./paginas/Prensa'))
 const Perfil = cargarPagina(() => import('./paginas/Perfil'))
+const InstalarApp = cargarPagina(() => import('./paginas/InstalarApp'))
 const Bienvenida = cargarPagina(() => import('./paginas/Bienvenida'))
 // El Drive (2026-11-28): el archivo personal de una sola cuenta, en su propio módulo.
 const Drive = cargarPagina(() => import('./paginas/Drive'))
 const NoEncontrada = cargarPagina(() => import('./paginas/NoEncontrada'))
+// Compartir desde otra aplicación (2026-12-16; public/sw.js §3): la pantalla «¿A dónde va?».
+const Compartir = cargarPagina(() => import('./paginas/Compartir'))
 
 // Las guardas son COMPONENTES y leen la sesión al renderizarse, en cada
 // navegación. Antes la ruta /clave decidía con una expresión evaluada al
@@ -109,6 +115,13 @@ function SoloDuenoPersonal({ children }: { children: React.ReactElement }) {
   return ve ? children : <Navigate to="/" replace />
 }
 
+/** Lo compartido desde otra aplicación espera en el equipo: sin sesión, el ingreso vuelve a esta misma pantalla. */
+function VolverTrasIngresar({ children }: { children: React.ReactElement }) {
+  const { pathname, search } = useLocation()
+  if (!conToken()) recordarDestino(pathname + search)
+  return children
+}
+
 function SoloConToken({ children }: { children: React.ReactElement }) {
   return conToken() ? children : <Navigate to="/login" replace />
 }
@@ -148,6 +161,22 @@ function SeguirRuta() {
   return null
 }
 
+/** Lo que quedó en la cola de subida del equipo (fotos de la Semana tomadas sin señal, lo compartido a la Mediateca) se
+ *  sube solo al abrir Qillqa y al volver la red, en cualquier página (2026-12-19, Fase 13, M1 paso 3). En la Mediateca
+ *  no: ella retoma su cola con su propio avance. Tampoco dentro de un marco (cada panel de la vista dividida lo haría). */
+function RetomarSubidas() {
+  const { pathname } = useLocation()
+  const enMediateca = pathname.startsWith('/fototeca')
+  useEffect(() => {
+    if (enMediateca || enMarco() || !conToken()) return
+    const retomar = () => { void import('@qillqa/rikchay/publico').then((m) => m.retomarCola()).catch(() => {}) }
+    const t = window.setTimeout(retomar, 4000)
+    window.addEventListener('online', retomar)
+    return () => { window.clearTimeout(t); window.removeEventListener('online', retomar) }
+  }, [enMediateca])
+  return null
+}
+
 /** Arrastrar a otro panel, abrir al lado y los paneles enlazados (src/entrePaneles.ts): con el enrutador, sin recargar. */
 function EntrePaneles() {
   const navegar = useNavigate()
@@ -155,6 +184,21 @@ function EntrePaneles() {
   // Ctrl+F enfoca el buscador de la pantalla, si lo tiene (buscarModulo.ts).
   useEffect(() => instalarBuscar(), [])
   return null
+}
+
+/** Las reuniones (2026-12-21): lo grabado que no salió del equipo se envía al abrir Qillqa y al volver la red, y el panel
+ *  de la grabación vive aquí, fuera de las páginas, para que cambiar de pantalla no la corte. */
+function ReunionesEnMarcha() {
+  const [grabando, setGrabando] = useState(false)
+  useEffect(() => {
+    const abrir = () => setGrabando(true)
+    window.addEventListener('qillqa:grabando', abrir)
+    const retomar = () => { if (conToken()) void import('./reuniones/envio.ts').then((m) => m.retomar()).catch(() => {}) }
+    const t = enMarco() ? 0 : window.setTimeout(retomar, 4000)
+    window.addEventListener('online', retomar)
+    return () => { window.clearTimeout(t); window.removeEventListener('online', retomar); window.removeEventListener('qillqa:grabando', abrir) }
+  }, [])
+  return grabando ? <Suspense fallback={null}><PanelGrabando /></Suspense> : null
 }
 
 /** La red de la pantalla, que se reinicia al cambiar de dirección (componentes/LimitePantalla.tsx). */
@@ -174,9 +218,12 @@ export default function App() {
       <SeguirRuta />
       <EntrePaneles />
       <RegistrarUso />
+      <RetomarSubidas />
+      <ReunionesEnMarcha />
       {/* La compañera: una sola para todas las páginas (2026-11-24). */}
       <Qinti />
       <AvisoVersion />
+      <AvisoAppNueva />
       <ConRed>
       <Suspense fallback={<PantallaCarga />}>
       <Routes>
@@ -221,6 +268,8 @@ export default function App() {
         <Route path="/consolidados" element={<ConSesion><Consolidados /></ConSesion>} />
         {/* Módulo Contraseñas (2026-10-08). */}
         <Route path="/contrasenas" element={<ConSesion><ConModulo id="contrasenas"><Contrasenas /></ConModulo></ConSesion>} />
+        {/* Grabar una reunión y leerla transcrita (2026-12-21). */}
+        <Route path="/reuniones" element={<ConSesion><ConModulo id="reuniones"><Reuniones /></ConModulo></ConSesion>} />
         <Route
           path="/admin"
           element={
@@ -233,6 +282,7 @@ export default function App() {
         {/* /inicio era la puerta común antes de ser la entrada: se conserva. */}
         <Route path="/inicio" element={<Navigate to="/" replace />} />
         <Route path="/ir" element={<Ir />} />
+        <Route path="/compartir" element={<VolverTrasIngresar><ConSesion><Compartir /></ConSesion></VolverTrasIngresar>} />
         <Route path="/mapa" element={<ConSesion><ConModulo id="mapa"><Mapa /></ConModulo></ConSesion>} />
         {/* Los módulos aislados (Tiqsi web): su ruta y su pantalla las declara su manifiesto, siempre con sesión y
             con su interruptor de Administración (fase 10.2b). */}
@@ -247,6 +297,8 @@ export default function App() {
         {/* El chat (Rimay) entra por su manifiesto: componentes/chat/modulo.ts (MODULOS_WEB). */}
         {/* Mi perfil (2026-10-12): foto, datos de contacto e «Info»; la contraseña sigue en /clave. */}
         <Route path="/perfil" element={<ConSesion><Perfil /></ConSesion>} />
+        {/* Descargar la app de Android y cómo instalarla (2026-12-21). */}
+        <Route path="/instalar-app" element={<ConSesion><InstalarApp /></ConSesion>} />
         {/* Las pantallas PÚBLICAS de los módulos, sin sesión: la mesa de partes virtual (2026-10-12; Punku P4) —quien
             envía documentos a la entidad no tiene cuenta (backend/app/api/mesa_publica.py). */}
         {PUBLICAS_WEB.map(({ ruta, Pantalla }) => <Route key={ruta} path={ruta} element={<Pantalla />} />)}

@@ -45,6 +45,7 @@ const NUNCA = [
   /^\/api\/publico\//, // mesa de partes pública: puede ser una cabina o el celular de otro
   /^\/api\/auth\//, // inicio de sesión, tokens
   /^\/api\/contrasenas/, // el módulo Contraseñas
+  /^\/api\/reuniones/, // lo dicho en una reunión se queda en el servidor: borrarla es borrarla
   /^\/api\/presencia/, // quién está en línea: sin servidor sería mentira
   /^\/api\/health/,
   /^\/api\/fototeca/, // originales de varios MB y miniaturas por cada ajuste

@@ -62,11 +62,59 @@ def test_firma_del_acuse():
     assert not push.acuse_valido(3, 5, 99, "")
 
 
+def test_firma_de_marcar_visto_solo_para_esa_accion_y_ese_aviso():
+    f = push.firma_visto(3, 5)
+    assert len(f) == 32 and push.visto_valido(3, 5, f)
+    assert not push.visto_valido(3, 6, f) and not push.visto_valido(4, 5, f) and not push.visto_valido(3, 5, "")
+    # La del acuse no marca visto, ni al revés, aunque compartan clave y números.
+    assert not push.visto_valido(3, 5, push.firma_acuse(3, 5, 0)) and not push.visto_valido(3, 5, push.firma_acuse(3, 3, 5))
+    assert not push.acuse_valido(3, 3, 5, f) and not push.acuse_valido(3, 5, 0, f)
+
+
+def test_etiqueta_agrupa_lo_mismo_y_separa_lo_distinto():
+    assert push.etiqueta_aviso(None, None, "tarea:5", "plazo") == push.etiqueta_aviso(None, None, "tarea:5", "tarea") == "aviso-tarea:5"
+    # Dos documentos encargados son dos avisos; lo que pasa con el mismo documento renueva el suyo.
+    assert push.etiqueta_aviso(1, None, "", "indicacion") != push.etiqueta_aviso(2, None, "", "indicacion")
+    assert push.etiqueta_aviso(1, None, "", "indicacion") == push.etiqueta_aviso(None, None, "doc:1", "firma")
+    assert push.etiqueta_aviso(None, 3, "resumen", "proyecto") != push.etiqueta_aviso(None, 4, "resumen", "proyecto")
+    assert push.etiqueta_aviso(None, None, "", "") == "aviso-qillqa"
+
+
+def test_el_aviso_de_la_campana_firma_el_boton_con_su_id_ya_guardado(monkeypatch):
+    from sqlalchemy.orm import make_transient_to_detached
+
+    from app.servicios import difusor, notificaciones
+
+    salidas = []
+    monkeypatch.setattr(difusor, "a_la_vista", lambda _u: False)
+    monkeypatch.setattr(push, "programar", lambda ids, datos, retraso=0.0: salidas.append((ids, datos)))
+
+    class Sesion:
+        def add(self, _n): pass
+
+    n = notificaciones.crear(Sesion(), 3, "Vence 21/12: Pedir opinión", "plazo", destino="tarea:5")
+    [(ids, datos)] = salidas
+    # Sin guardar (la transacción falló o no acabó): el aviso sale, sin el botón.
+    assert ids == {3} and datos()["visto"] is None
+    n.id = 41
+    make_transient_to_detached(n)   # como queda tras el commit, con la sesión ya cerrada
+    c = datos()
+    assert c["visto"] == {"u": 3, "a": 41, "f": push.firma_visto(3, 41)}
+    assert c["clase"] == "plazo" and c["tag"] == "aviso-tarea:5" and c["url"] == "/tareas?abrir=5"
+
+
 def test_carga_lleva_el_aspecto_del_qillqa():
     c = push.carga("Ana", "Hola", "/chat?canal=1", "chat-1", clase="chat", acuse={"u": 1})
     assert c["vibrar"] == push.VIBRACION and c["icono"].endswith(".png") and c["insignia"].endswith(".png")
     assert c["tag"] == "chat-1" and c["url"] == "/chat?canal=1" and c["acuse"] == {"u": 1}
     assert push.carga("", "x", "", "t")["titulo"] == "Qillqa"
+
+
+def test_el_contacto_vapid_va_sin_puerto(monkeypatch):
+    monkeypatch.setattr(push.config, "vapid_contacto", "")
+    for url in ("https://qillqa.example.net", "https://qillqa.example.net/", "https://qillqa.example.net:8443"):
+        monkeypatch.setattr(push.config, "qillqa_url_publica", url)
+        assert push.contacto() == "https://qillqa.example.net"
 
 
 def test_claves_vapid_validas_y_aviso_que_el_dispositivo_descifra():

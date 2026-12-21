@@ -29,6 +29,11 @@ class Configuracion(BaseSettings):
     # pueden ajustar sin tocar código si la prueba en la calle dice que son incómodas.
     qillqa_telegram_horas_sesion: int = 2
     qillqa_telegram_segundos_initdata: int = 60
+    # Entrar con la HUELLA (llaves de acceso WebAuthn, 2026-12-21; servicios/llaves_acceso.py). El dominio de la web pública,
+    # sin «https://» ni puerto; vacío, el botón no aparece. Cambiarlo deja sin valor las llaves ya creadas. Los orígenes,
+    # separados por comas; vacío, `https://<dominio>`.
+    qillqa_llaves_rp_id: str = ""
+    qillqa_llaves_origenes: str = ""
     # El esquema de la API (`/docs`, `/redoc`, `/openapi.json`) se sirve solo con DOCUMENTACION_API=1 (auditoría AD-04,
     # 2026-11-14): por el enlace público describía cada ruta y cada campo a quien lo pidiera. Para la instancia de prueba.
     documentacion_api: bool = False

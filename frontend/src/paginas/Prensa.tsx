@@ -10,15 +10,22 @@
  *     recorta los videos de `media.html`.
  *
  * Opciones del módulo (navegacion.ts):
- *   /prensa?ver=piezas                   → PIEZAS registradas (del editor de piezas, Awana: su pantalla del registro)
+ *   /prensa?ver=piezas                   → PIEZAS: todas las piezas del estudio (2026-12-16, componentes/RecientesPrensa)
  *   /prensa?ver=recientes                → RECIENTES: lo último de los tres editores (2026-11-21, componentes/RecientesPrensa)
+ *   /prensa?ver=noticias[&nueva=1|&pegar=<id>] → NOTICIAS registradas (del editor de piezas, Awana: su pantalla del
+ *                                          registro; hasta el 2026-12-16 era `ver=piezas`, que con `nueva` o `pegar` aún
+ *                                          lleva aquí: los enlaces viejos del chat siguen sirviendo)
+ *   /prensa?nueva=1                      → el editor de piezas en su Inicio («Nueva pieza»)
  *   /prensa?edicion=<id>                 → el editor de piezas en esa edición (lo abre «Recientes»)
  *   /prensa?vista=foto|media|video&proyecto=<nombre> → un proyecto guardado en su editor (lo abre «Recientes»)
  *   /prensa                              → editor de piezas (plantillas)
  *   /prensa?pieza=N                      → el editor para la pieza N: lo que se exporte se le vincula en la Mediateca
- *   /prensa?vista=foto[&imagen=<url>]    → editor de fotos («Usar en Prensa» de la Mediateca)
+ *   /prensa?vista=foto[&imagen=<url>…]   → editor de fotos con los marcos de la marca («Usar en Prensa» de la Mediateca;
+ *                                          `imagen` repetido abre varias a la vez, «Editar en Prensa», 2026-12-17;
+ *                                          como Snapseed en el celular y Photoshop en la laptop, 2026-12-16)
+ *   /prensa?vista=capas[&imagen=<url>]   → capas, selecciones y pinceles (miniPaint)
  *   /prensa?vista=video                  → editor de video
- *   /prensa?vista=media[&imagen=<url>]   → formatos y marcos rápidos
+ *   /prensa?vista=media[&imagen=<url>]   → formatos y rótulos (también un video suelto)
  *
  * Las fotos de los editores son las de la Mediateca (la única biblioteca) y lo que se exporta vuelve a ella.
  */
@@ -51,38 +58,42 @@ const RENOVAR_MS = 30 * 60 * 1000
 
 export default function Prensa() {
   const [consulta, setConsulta] = useSearchParams()
-  // La pestaña «Piezas» es del sistema (sin marco): no pide sesión a ningún editor.
-  const piezas = consulta.get('ver') === 'piezas'
-  const verRecientes = consulta.get('ver') === 'recientes'
+  // «Piezas», «Recientes» y «Noticias» son del sistema (sin marco): no piden sesión a otro editor.
+  const ver = consulta.get('ver')
+  const noticias = ver === 'noticias' || (ver === 'piezas' && (consulta.has('nueva') || consulta.has('pegar')))
+  const verPiezas = ver === 'piezas' && !noticias
+  const verRecientes = ver === 'recientes'
   // Con ?pieza=N lo que se exporte queda vinculado a esa pieza de prensa (2026-10-20; viaja en la cookie).
   const pieza = Number(consulta.get('pieza')) || 0
   const vista = consulta.get('vista') ?? ''
-  const mostrado: Editor = vista === 'foto' || vista === 'media' ? 'fotos' : vista === 'video' ? 'videos' : 'piezas'
+  const mostrado: Editor = vista === 'foto' || vista === 'media' || vista === 'capas' ? 'fotos' : vista === 'video' ? 'videos' : 'piezas'
+  // Los editores que traen su propia barra abajo en el celular ocupan toda la pantalla (sin la de Qillqa).
+  const pantallaCompleta = mostrado === 'piezas' || vista === 'foto' || vista === 'video'
 
   useEffect(() => {
-    if (piezas || verRecientes) return
+    if (noticias || verPiezas || verRecientes) return
     const pedido = { method: 'POST', body: JSON.stringify(pieza ? { pieza } : {}) }
     const otras = (Object.keys(SESIONES) as Editor[]).filter((k) => k !== mostrado)
     const abrir = () => { for (const k of otras) api(SESIONES[k], pedido).catch(() => {}) }
     abrir()
     const reloj = window.setInterval(abrir, RENOVAR_MS)
     return () => window.clearInterval(reloj)
-  }, [piezas, verRecientes, pieza, mostrado])
+  }, [noticias, verPiezas, verRecientes, pieza, mostrado])
 
   const quitarPieza = () => { const c = new URLSearchParams(consulta); c.delete('pieza'); setConsulta(c) }
   // «Usar en Prensa» de la Mediateca da la foto ya en el banco del editor de fotos (/api/fotos/banco/…).
-  const imagen = consulta.get('imagen')
+  const imagen = consulta.getAll('imagen')
 
-  if (verRecientes)
+  if (verRecientes || verPiezas)
     return (
       <Marco modulo="prensa" fondo={PALETA.fondo}>
         <Suspense fallback={<Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}><CircularProgress size={28} /></Box>}>
-          <RecientesPrensa />
+          <RecientesPrensa key={ver} piezas={verPiezas} />
         </Suspense>
       </Marco>
     )
 
-  if (piezas)
+  if (noticias)
     return (
       <Marco modulo="prensa" fondo={PALETA.fondo}>
         <Suspense fallback={<Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}><CircularProgress size={28} /></Box>}>
@@ -93,10 +104,16 @@ export default function Prensa() {
 
   return (
     // El editor ocupa todo el alto: el botón del módulo flota encima, sin franja vacía debajo.
-    <Marco modulo="prensa" sinReservaFlotante>
+    // El editor de fotos usa toda la pantalla, como Snapseed (2026-12-16): sin la barra de abajo ni el botón flotante,
+    // que tapaban la foto y sus botones (Estilos, Herramientas, Exportar). Se sale por el encabezado.
+    // El de video, igual (2026-12-19, Edison: «esto está quitando espacio»): en el celular tiene la forma de CapCut, con
+    // su propia barra de herramientas abajo, y la de Qillqa le quitaba alto a la línea de tiempo.
+    // El de piezas, igual (2026-12-19, Edison: «las funciones del editor deberían estar en la barra de abajo, para no
+    // ocupar espacio»): Plantillas, Elementos, Texto, Fotos y Marca bajan al sitio de la barra de Qillqa.
+    <Marco modulo="prensa" sinReservaFlotante sinBarraInferior={pantallaCompleta} sinBotonModulo={pantallaCompleta}>
       <Suspense fallback={<Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}><CircularProgress size={28} /></Box>}>
         {mostrado === 'fotos' && (
-          <EditorFotos sinMarco vista={vista === 'media' ? 'media' : 'foto'} pieza={pieza} imagen={imagen}
+          <EditorFotos sinMarco vista={vista === 'media' || vista === 'capas' ? vista : 'foto'} pieza={pieza} imagen={imagen}
             video="/api/videos/" alCerrarPieza={quitarPieza} />
         )}
         {mostrado === 'videos' && <EditorVideos sinMarco pieza={pieza} alCerrarPieza={quitarPieza} />}

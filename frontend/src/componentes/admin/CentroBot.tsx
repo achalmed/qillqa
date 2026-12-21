@@ -371,6 +371,7 @@ function Programacion({ alAvisar }: { alAvisar: Avisar }) {
   const [datos, setDatos] = useState<{ envios: Envio[]; ventana: Ventana | null; ventana_editable: boolean } | null>(null)
   const [desde, setDesde] = useState(7)
   const [hasta, setHasta] = useState(12)
+  const [enviando, setEnviando] = useState(false)
   const cargar = useCallback(() => {
     leer<{ envios: Envio[]; ventana: Ventana | null; ventana_editable: boolean }>('/api/admin/bot/programacion').then((d) => {
       setDatos(d)
@@ -399,9 +400,17 @@ function Programacion({ alAvisar }: { alAvisar: Avisar }) {
       alAvisar('success', `La programación sale de ${v.desde}:00 a ${v.hasta}:00.`)
     } catch (x) { alAvisar('error', mensaje(x, 'No se pudo guardar la ventana.')) }
   }
+  const reenviar = async () => {
+    setEnviando(true)
+    try {
+      const r = await api<{ enviado: boolean; motivo: string }>('/api/admin/bot/programacion/reenviar', { method: 'POST' })
+      alAvisar(r.enviado ? 'success' : 'error', r.motivo)
+      cargar()
+    } catch (x) { alAvisar('error', mensaje(x, 'No se pudo enviar la programación.')) } finally { setEnviando(false) }
+  }
   if (!datos) return <Falta texto="Leyendo…" />
   const v = datos.ventana
-  const cambio = v !== null && (desde !== v.desde || hasta !== v.hasta)
+  const cambio =v !== null && (desde !== v.desde || hasta !== v.hasta)
   return (
     <>
       <Rotulo>Ventana de la mañana</Rotulo>
@@ -423,6 +432,17 @@ function Programacion({ alAvisar }: { alAvisar: Avisar }) {
           </Typography>
         </>
       )}
+      {/* La de hoy, a mano (2026-12-16): cuando la de la mañana ya no está en el grupo, o se quiere mandar ya. Cada cambio de
+          la Agenda la pone al día sola; esto vuelve a poner su copia en Telegram con la imagen de ahora. */}
+      <Rotulo>La de hoy</Rotulo>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', py: 1 }}>
+        <Button variant="outlined" size="small" disabled={enviando} onClick={() => void reenviar()} sx={{ minHeight: OBJETIVO.minimo }}>
+          {enviando ? 'Enviando…' : 'Volver a enviar la de hoy'}
+        </Button>
+        <Typography sx={{ fontSize: ESCALA.pequeno, color: PALETA.textoSecundario, flex: '1 1 240px' }}>
+          Con lo confirmado y publicado en la Agenda ahora; la copia anterior sale del grupo si aún estaba.
+        </Typography>
+      </Box>
       <Rotulo>Envíos automáticos</Rotulo>
       {datos.envios.map((e) => (
         <Fila key={e.evento} tenue={!e.existe || !e.activa} etiqueta={e.nombre}

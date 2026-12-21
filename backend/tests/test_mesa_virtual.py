@@ -115,12 +115,20 @@ PUBLICAS_CONOCIDAS = {
     # puente comprueba con el token del bot; sin firma válida y sin cuenta vinculada no emite nada, y los intentos
     # los cuenta el mismo límite del ingreso.
     "/api/auth/telegram",
+    # Entrar con la huella (2026-12-21, api/llaves_acceso.py): es una puerta de entrada. Emite sesión solo con la firma de
+    # una llave registrada sobre un desafío de un solo uso; las otras dos dicen si está disponible y dan el desafío.
+    "/api/auth/llaves", "/api/auth/llaves/opciones", "/api/auth/llaves/entrar",
     "/api/fototeca/{foto_id}/video", "/api/agenda.ics",
     # «Mis tareas» en JSON (Minka, 2026-10-26): la suite del autor que las lleva a Super Productivity no tiene sesión;
     # la protege la misma dirección secreta del calendario, en la cabecera X-Minka-Token, y solo lee.
     "/api/tareas/mias.json",
+    # El canje del código del teléfono (2026-12-21): la app Qillqa de Android no tiene sesión; presenta un código de un solo
+    # uso, de cinco minutos, que la web pidió CON sesión (`/codigo`), y recibe un token que solo deja escaneos por revisar.
+    "/api/cuenta/tokens-studios/canje",
     # El acuse del aviso push (2026-10-13): el service worker no tiene sesión; lo protege la firma HMAC del aviso.
     "/api/push/recibido",
+    # «Marcar visto» desde el aviso push (2026-12-21): tampoco tiene sesión; su firma vale para marcar leído ese aviso y nada más.
+    "/api/push/visto",
     # Los lotes de uso (2026-10-19): `navigator.sendBeacon` no manda cabeceras; la sesión viaja en el
     # cuerpo y la API la valida como cualquier JWT (sin sesión válida, 204 y nada se guarda).
     "/api/uso",

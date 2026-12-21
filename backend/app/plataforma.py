@@ -27,6 +27,7 @@ from app.api import adhesivas as api_adhesivas
 from app.api import consultas as api_consultas
 from app.api import contrasenas as api_contrasenas
 from app.api import exportar as api_exportar
+from app.api import llaves_acceso as api_llaves
 from app.api import modulos as api_modulos
 from app.api import palabras as api_palabras
 from app.api import pegar as api_pegar
@@ -36,6 +37,8 @@ from app.api import bot as api_bot
 from app.api import almacenamiento as api_almacenamiento
 from app.api import vista as api_vista
 from app.api import reglas as api_reglas
+from app.api import reuniones as api_reuniones
+from app.api import telefono as api_telefono
 from app.api import tokens_carga as api_tokens_carga
 from app.api import tokens_studios as api_tokens_studios
 from app.api import uso as api_uso
@@ -135,6 +138,13 @@ async def _openproject(_anfitrion) -> None:
     await openproject_sync.bucle()
 
 
+async def _reuniones(_anfitrion) -> None:
+    """Unir y transcribir las reuniones grabadas y cumplir su plazo (2026-12-21, servicios/reuniones.py)."""
+    from app.servicios import reuniones
+
+    await reuniones.bucle(_anfitrion)
+
+
 # --- los módulos -----------------------------------------------------------------------------------------
 
 
@@ -154,10 +164,10 @@ def _m(mid: str, nombre: str, routers: list, proyecto: str, **resto) -> Manifies
 
 MODULOS: list[Manifiesto] = [
     _m("nucleo", "Núcleo de la plataforma", [
-        health.router, api_acerca.router, auth.router, notificaciones.router, anuncios.router, presencia.router,
+        health.router, api_acerca.router, auth.router, api_llaves.router, notificaciones.router, anuncios.router, presencia.router,
         api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_bot.router, api_almacenamiento.router, api_vista.router, api_push.router,
         api_perfil.router, api_modulos.router, api_tokens_carga.router, api_tokens_studios.router, api_exportar.router, api_consolidados.router,
-        api_consultas.router, api_palabras.router, api_adhesivas.router,
+        api_consultas.router, api_palabras.router, api_adhesivas.router, api_telefono.router,
     ], "qillqa",
        # Los recordatorios de las notas adhesivas salen a la campana de su autor (servicios/adhesivas.py, 2026-12-13).
        tareas=[_recordatorios_adhesivas],
@@ -218,6 +228,8 @@ MODULOS: list[Manifiesto] = [
     awana_manifiesto.MANIFIESTO,  # el editor de piezas: Awana, su repositorio (awana.manifiesto)
     qhawana_manifiesto.MANIFIESTO,  # el Observatorio de datos: Qhawana, su repositorio (qhawana.manifiesto)
     raphi_manifiesto.MANIFIESTO,  # PDF, ofimática y conversión: Raphi, su repositorio (raphi.manifiesto; R6, 2026-10-27)
+    # Grabar una reunión para transcribirla con Raphi (2026-12-21, Fase 13, M1 paso 6). Sin Raphi, se graba y espera.
+    _m("reuniones", "Reuniones", [api_reuniones.router], "qillqa", tareas=[_reuniones], aprovecha=("pdf.v1",)),
     yachay_manifiesto.MANIFIESTO,  # Inteligencia Legislativa: Yachay, su repositorio (yachay.manifiesto; Y1, 2026-10-27)
     _m("biblioteca", "Biblioteca y Zotero", [api_biblioteca.router, api_zotero.router], "qillqa",
        # La biblioteca y Zotero para las fuentes, las citas y las notas normativas de Gestión documental (Qillqasqa Q4c).

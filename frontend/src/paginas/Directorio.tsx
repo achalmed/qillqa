@@ -376,8 +376,8 @@ export default function Directorio() {
   const [importando, setImportando] = useState(false)
   const [version, setVersion] = useState(0)
   const cargar = useCallback(() => {
-    api<Institucion[]>('/api/directorio/instituciones?q=&inactivos=true&limite=5000').then(setInstAll).catch(() => setInstAll([]))
-    api<Persona[]>('/api/directorio/personas?q=&inactivos=true&limite=5000').then(setPersAll).catch(() => setPersAll([]))
+    api<Institucion[]>('/api/directorio/instituciones?q=&inactivos=true&limite=20000').then(setInstAll).catch(() => setInstAll([]))
+    api<Persona[]>('/api/directorio/personas?q=&inactivos=true&limite=20000').then(setPersAll).catch(() => setPersAll([]))
     setVersion((v) => v + 1)
   }, [setInstAll, setPersAll])
   useEffect(cargar, [cargar])

@@ -13,7 +13,7 @@ sin aviso.
 
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modelos import Notificacion
@@ -30,6 +30,15 @@ def anotar_fallo(clase: str, usuario_id: int | None) -> None:
     nivel = logging.DEBUG if clase in _ANOTADOS else logging.WARNING
     _ANOTADOS.add(clase)
     registro.log(nivel, "No salió el aviso %s a la cuenta %s (el de la campana sí quedó).", clase, usuario_id, exc_info=True)
+
+
+def _firma_del_visto(n: Notificacion, usuario_id: int) -> dict | None:
+    """Lo que hace falta para el botón «Marcar visto» del aviso push, cuando `n` ya se guardó y tiene id. `inspect` lee la
+    identidad sin tocar la base (la sesión de quien avisó ya se cerró); si la transacción falló o aún no acaba, None."""
+    from app.servicios import push
+
+    identidad = inspect(n).identity
+    return {"u": usuario_id, "a": identidad[0], "f": push.firma_visto(usuario_id, identidad[0])} if identidad else None
 
 
 def crear(
@@ -60,15 +69,17 @@ def crear(
         difusor.publicar({usuario_id}, {"tipo": "aviso", "texto": texto[:200], "clase": tipo, "destino": destino[:80]})
     except Exception:  # noqa: BLE001  nunca por un aviso en vivo
         anotar_fallo("en vivo", usuario_id)
-    # Aviso push al celular (2026-10-13, servicios/push.py) si la persona no tiene Qillqa a la vista.
+    # Aviso push al celular (2026-10-13, servicios/push.py) si la persona no tiene Qillqa a la vista y no apagó su clase.
     # Los del chat (directo, mención) los manda el chat (`chat.avisar`), con su acuse y su etiqueta.
     if tipo not in ("chat", "mencion"):
         try:
-            from app.servicios import push
+            from app.servicios import clases_aviso, push
 
             if push.sin_la_app_a_la_vista({usuario_id}):
-                push.programar({usuario_id}, push.carga("Qillqa", texto, push.ruta_aviso(documento_id, proyecto_id, destino),
-                                                        f"aviso-{destino or tipo or 'qillqa'}"[:60], clase="aviso"), retraso=1.0)
+                aviso = push.carga("Qillqa", texto, push.ruta_aviso(documento_id, proyecto_id, destino),
+                                   push.etiqueta_aviso(documento_id, proyecto_id, destino, tipo),
+                                   clase=clases_aviso.clase_de(tipo, texto, destino, documento_id, proyecto_id))
+                push.programar({usuario_id}, lambda: {**aviso, "visto": _firma_del_visto(n, usuario_id)}, retraso=1.0)
         except Exception:  # noqa: BLE001  nunca por un aviso push
             anotar_fallo("push", usuario_id)
     return n

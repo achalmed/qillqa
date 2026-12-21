@@ -60,6 +60,17 @@ def test_estado_del_expediente_fuera_de_plazo_y_respondido():
     assert hecho.endswith("🟢 Estado: RESPONDIDO · finalizado") and "· cumplido" in hecho and "ya contestaron" not in hecho
 
 
+def test_la_invitacion_cuenta_por_el_dia_del_evento():
+    """2026-12-16: decía «PLAZO: 25/11/2026 (vencido hace 21 días)» de un encuentro del 14 y 15 de diciembre."""
+    d = {"documento": "Oficio N.º 1-2026", "remitente": "Bancada", "asunto": "Invitación al encuentro del 14 y 15 de diciembre",
+         "atencion": "agendar", "plazo": "2026-12-15", "plazo_origen": "evento"}
+    t = r.recibido(d, date(2026, 11, 23))
+    assert "🗓️ FECHA DEL EVENTO: 15/12/2026 (22 días)" in t and "⏳ PLAZO" not in t and "🟡 MEDIA" in t
+    assert "FECHA DEL EVENTO: 15/12/2026 (es hoy)" in r.recibido(d, date(2026, 12, 15)) and "🔴 ALTA" in r.recibido(d, date(2026, 12, 15))
+    pasado = r.recibido(d, date(2026, 12, 16), "vencida")
+    assert "(ya pasó)" in pasado and "ACTIVIDAD YA REALIZADA" in pasado and "vencido" not in pasado
+
+
 def test_comunicado_de_lo_recibido():
     d = {"documento": "OFICIO N.° 0234-2026-GRA/GR", "remitente": "Gobierno Regional de Ayacucho", "remitente_cargo": "Gerencia General",
          "fecha_documento": "2026-08-12", "fecha_recepcion": "2026-08-14", "via": "std", "std_numero": "0004521",

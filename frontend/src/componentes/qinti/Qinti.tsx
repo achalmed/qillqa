@@ -22,7 +22,7 @@ import HojaDeslizable from '../HojaDeslizable'
 import { useGestoOcultar } from '../useGestoOcultar'
 import {
   alSoltar, gestoTactil, PULSACION, pxDe, ayudasDe, callada, DATOS_DE, descartar, diaDe, distinta, encarinada, enConcentracion, EVENTO_CONTEXTO, EVENTO_LOGRO, EVENTO_QINTI, guardar,
-  leer, leerCasa, panelDeQinti, ponerCasa, horaDeDormir, puntoAlSoltar, sitioDePunto, panelBajo, type CajaPanel, conLetras, contarTravesura, permitida, puedeTraviesa, recordarPermiso, mirada, OCIO, rutaSinTravesuras, siguienteTravesura, type CuentaTravesuras, type Travesura, moduloDeRuta, puedeHablar, puedeSenalar, rutaSinQinti, saludoAlLlegar, textoSaludo, type Ayuda, type Contexto, type Datos, type Descartes, type Preferencias,
+  leer, leerCasa, panelDeQinti, ponerCasa, horaDeDormir, puntoAlSoltar, sitioDePunto, panelBajo, type CajaPanel, conLetras, contarTravesura, permitida, puedeTraviesa, recordarPermiso, mirada, OCIO, rutaSinTravesuras, siguienteTravesura, type CuentaTravesuras, type Travesura, moduloDeRuta, puedeHablar, puedeSenalar, rutaSinQinti, enEditorDeFotos, saludoAlLlegar, textoSaludo, type Ayuda, type Contexto, type Datos, type Descartes, type Preferencias,
 } from '../../qinti'
 import { EVENTO_LECTURA_QINTI, oirTitulos, qintiPuedeLeer } from '../../qintiLectura'
 import { frase, PERSONALIDADES, personalidadDe, type Ocasion } from '../../qintiPersonalidad'
@@ -138,7 +138,7 @@ function useEnPanelActivo(): boolean {
 
 function SegunDonde() {
   const enPanelActivo = useEnPanelActivo()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const [p, setP] = useState<Preferencias>(leer)
   useEffect(() => {
     const cambio = (e: Event) => setP((e as CustomEvent<Preferencias>).detail)
@@ -159,7 +159,7 @@ function SegunDonde() {
     api<{ activa: boolean }>('/api/cuenta/qinti').then((r) => recordarPermiso(r.activa)).catch(() => {})
   }, [sesion, pathname])
   if (!permitida() || !enPanelActivo) return null
-  if (!sesion || rutaSinQinti(pathname) || p.lugar === 'oculta' || (p.lugar === 'inicio' && pathname !== '/')) return null
+  if (!sesion || rutaSinQinti(pathname) || enEditorDeFotos(pathname, search) || p.lugar === 'oculta' || (p.lugar === 'inicio' && pathname !== '/')) return null
   return <Companera p={p} pathname={pathname} />
 }
 

@@ -12,12 +12,12 @@ import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined'
  * así cada opción tiene dirección propia: se puede volver a ella, abrirla en
  * otra pestaña y llegar a ella desde un aviso.
  */
+import MicNoneOutlinedIcon from '@mui/icons-material/MicNoneOutlined'
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined'
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined'
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined'
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
-import CropOutlinedIcon from '@mui/icons-material/CropOutlined'
 import CakeOutlinedIcon from '@mui/icons-material/CakeOutlined'
 import type { SvgIconComponent } from '@mui/icons-material'
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
@@ -64,7 +64,7 @@ import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { veEspacioPersonal } from './contextoEmisor.ts'
 
-export type IdModulo = 'inicio' | 'documentos' | 'hojas' | 'recibidos' | 'proyectos' | 'representacion' | 'rendicion' | 'fototeca' | 'prensa' | 'mapa' | 'observatorio' | 'obs' | 'raphi' | 'inteligencia' | 'directorio' | 'contrasenas' | 'admin' | 'tareas' | 'chat' | 'drive' | 'cuenta'
+export type IdModulo = 'inicio' | 'documentos' | 'hojas' | 'recibidos' | 'proyectos' | 'representacion' | 'rendicion' | 'fototeca' | 'prensa' | 'mapa' | 'observatorio' | 'obs' | 'raphi' | 'inteligencia' | 'directorio' | 'contrasenas' | 'reuniones' | 'admin' | 'tareas' | 'chat' | 'drive' | 'cuenta'
 
 export interface Opcion {
   etiqueta: string
@@ -75,6 +75,9 @@ export interface Opcion {
   ayuda?: string
   /** Una acción (crear, incorporar) se pinta distinto de un lugar. */
   accion?: boolean
+  /** Se abre AL LADO, en la vista dividida (2026-12-16, Edison: «En la Mediateca» debe abrir un split a la derecha);
+   *  donde no cabe una división (celular), aquí mismo. Lo hace el Marco con `abrirAlLado` de entrePaneles.ts. */
+  alLado?: boolean
   soloAdmin?: boolean
   /** Solo para el dueño del generador de prompts (2026-11-16; el servidor lo dice al entrar: `generador_prompts`). */
   soloDuenoPrompts?: boolean
@@ -200,21 +203,29 @@ export const MODULOS: Modulo[] = [
     id: 'prensa',
     nombre: 'Prensa',
     corto: 'Prensa',
-    ruta: '/prensa',
+    // Se entra por «Recientes» (2026-12-19, Edison: «cuando abro el módulo Prensa siempre me abre el Estudio y una pieza;
+    // debería abrir primero la sección Recientes»): desde ahí se elige qué seguir. El Estudio sigue en su pestaña.
+    ruta: '/prensa?ver=recientes',
     icono: NewspaperOutlinedIcon,
-    descripcion: 'Notas de prensa registradas y el estudio de piezas, fotos y videos de la entidad.',
+    descripcion: 'El estudio de piezas, fotos y videos de la entidad, y las noticias registradas.',
     opciones: [
-      // Piezas de prensa (2026-10-12, fase 9.4): noticias procesadas con el prompt, notas y comunicados, con estado y responsable.
-      { etiqueta: 'Piezas', ruta: '/prensa?ver=piezas', icono: NewspaperOutlinedIcon, ayuda: 'Noticias y notas registradas: estado, responsable y acción sugerida' },
-      { etiqueta: 'Nueva pieza', ruta: '/prensa?ver=piezas&nueva=1', icono: AddOutlinedIcon, accion: true, ayuda: 'A mano o desde el resultado del prompt de prensa' },
+      // Piezas (2026-12-16, Edison: «por qué Piezas siempre está vacía»): las piezas que se diseñan en el estudio, todas,
+      // de la más reciente a la más vieja. Antes «Piezas» era el registro de noticias (ahora «Noticias», al final).
+      { etiqueta: 'Piezas', ruta: '/prensa?ver=piezas', icono: DashboardCustomizeOutlinedIcon, ayuda: 'Todas las piezas del estudio: un toque la abre' },
+      { etiqueta: 'Nueva pieza', ruta: '/prensa?nueva=1', icono: AddOutlinedIcon, accion: true, ayuda: 'El estudio en su inicio: elegir tamaño o plantilla' },
       { etiqueta: 'Estudio', ruta: '/prensa', icono: DashboardCustomizeOutlinedIcon, ayuda: 'Publicaciones con las plantillas de la marca' },
-      { etiqueta: 'Fotos', ruta: '/prensa?vista=foto', icono: AutoFixHighOutlinedIcon, ayuda: 'Editor de fotos: capas, selecciones, curvas, retoque' },
+      // Fotos (2026-12-16, Edison: «fusionar con marcos y frames»): un solo editor, como Snapseed en el celular y Photoshop
+      // en la laptop, con los marcos de la marca dentro. Las capas de miniPaint siguen en su menú («Capas avanzado»).
+      { etiqueta: 'Fotos', ruta: '/prensa?vista=foto', icono: AutoFixHighOutlinedIcon, ayuda: 'Editar fotos y ponerles el marco de la marca, también desde el celular' },
       { etiqueta: 'Video', ruta: '/prensa?vista=video', icono: MovieFilterOutlinedIcon, ayuda: 'Editor de video: línea de tiempo, títulos, subtítulos automáticos' },
-      { etiqueta: 'Formatos y marcos', ruta: '/prensa?vista=media', icono: CropOutlinedIcon, ayuda: 'Encuadre rápido, marcos y rótulos para redes' },
       // Lo exportado vive solo en la Mediateca (2026-10-20): se ve en su panel «Prensa», no en una pantalla aparte.
-      { etiqueta: 'En la Mediateca', ruta: '/fototeca?prensa=todo', icono: PhotoLibraryOutlinedIcon, ayuda: 'Posts, historias, portadas y videos exportados del estudio' },
+      // Al lado (2026-12-16): con la Mediateca a la derecha se arrastran sus fotos al editor de la izquierda.
+      { etiqueta: 'En la Mediateca', ruta: '/fototeca?prensa=todo', icono: PhotoLibraryOutlinedIcon, alLado: true, ayuda: 'La Mediateca al lado: lo exportado del estudio, y sus fotos para arrastrar al editor' },
       // Recientes (2026-11-21, Edison: «quiero una sección de recientes aquí»): lo último de los tres editores, para seguir.
       { etiqueta: 'Recientes', ruta: '/prensa?ver=recientes', icono: HistoryOutlinedIcon, ayuda: 'Lo último trabajado en piezas, fotos y videos: un toque lo abre' },
+      // Noticias (2026-10-12, fase 9.4; «Piezas» hasta el 2026-12-16): noticias procesadas con el prompt, notas y
+      // comunicados, con estado y responsable (el registro de Awana).
+      { etiqueta: 'Noticias', ruta: '/prensa?ver=noticias', icono: NewspaperOutlinedIcon, ayuda: 'Noticias y notas registradas: estado, responsable y acción sugerida' },
     ],
   },
   {
@@ -252,6 +263,20 @@ export const MODULOS: Modulo[] = [
       { etiqueta: 'Jerarquía', ruta: '/directorio?pestana=jerarquia', icono: LanOutlinedIcon, ayuda: 'Organigrama: quién depende de quién' },
       { etiqueta: 'Distritos', ruta: '/directorio?pestana=distritos', icono: CakeOutlinedIcon, ayuda: 'Distritos con su ley de creación y aniversario' },
       { etiqueta: 'Mesas de partes', ruta: '/mesas-de-partes', icono: InboxOutlinedIcon, ayuda: 'Datos del titular y accesos para enviar documentos' },
+    ],
+  },
+  {
+    // Grabar una reunión desde el celular y leerla transcrita (2026-12-21, Fase 13, M1 paso 6).
+    id: 'reuniones',
+    nombre: 'Reuniones',
+    corto: 'Reuniones',
+    ruta: '/reuniones',
+    icono: MicNoneOutlinedIcon,
+    descripcion: 'Grabar una reunión con el celular y leerla transcrita.',
+    roles: ['administrador', 'secretaria', 'asesor', 'diputado', 'prensa'],
+    opciones: [
+      { etiqueta: 'Reuniones grabadas', ruta: '/reuniones', icono: MicNoneOutlinedIcon },
+      { etiqueta: 'Grabar una reunión', ruta: '/reuniones?grabar=1', icono: AddOutlinedIcon, accion: true, ayuda: 'Con el celular en la mesa; se transcribe sola' },
     ],
   },
   {

@@ -3,7 +3,8 @@
  *
  *   1. CACHÉ Y MODO SIN CONEXIÓN: que el sistema ABRA siempre, con o sin servidor, y que una
  *      publicación nunca deje la aplicación en blanco.
- *   2. NOTIFICACIONES (push y notificationclick, las del chat): al final del archivo.
+ *   2. NOTIFICACIONES (push y notificationclick: las de la campana y las del chat).
+ *   3. COMPARTIR DESDE OTRA APLICACIÓN (Web Share Target): al final del archivo.
  *
  * El build antepone `self.__QILLQA_PUBLICACION__` con la versión y la lista exacta de archivos
  * (vite.publicacion.ts): cada publicación produce un sw.js distinto y el navegador instala el
@@ -350,8 +351,36 @@ self.addEventListener('fetch', (evento) => {
 // cuerpo, la ruta que abre, la etiqueta que lo agrupa (`chat-<canal>`: una conversación, un aviso
 // que se renueva), la vibración propia de Qillqa, el ícono y la insignia. El SONIDO lo pone el
 // sistema operativo (en Android, el canal de notificaciones de Chrome): la Web no puede elegirlo.
+//
+// Botones (2026-12-21): «Abrir» en todos y «Marcar visto» en los de la campana, que traen su firma (`visto`: {u, a, f}).
+// Este worker no tiene la sesión: la firma vale solo para marcar leído ese aviso. Cuando un aviso renueva a otro de la
+// misma cosa (la misma tarea, el mismo recibido) se lleva también las firmas anteriores: marcar visto el que se ve los
+// marca todos, como en la campana. El iPhone no muestra botones: ahí se toca el aviso.
 
 const VIBRACION_QILLQA = [90, 60, 90, 60, 220] // la misma de servicios/push.py, por si el aviso no la trae
+const MAX_VISTOS = 20
+
+/** Las firmas de «Marcar visto» de los avisos que este renueva y la suya, sin repetir. */
+function juntarVistos(previos, propio) {
+  const porAviso = new Map()
+  for (const n of previos) for (const v of (n.data && n.data.vistos) || []) porAviso.set(v.a, v)
+  if (propio && propio.a) porAviso.set(propio.a, propio)
+  return [...porAviso.values()].slice(-MAX_VISTOS)
+}
+
+const botonesDe = (vistos) => [{ action: 'abrir', title: 'Abrir' }, ...(vistos.length ? [{ action: 'visto', title: 'Marcar visto' }] : [])]
+
+/** Marca leídos en la campana esos avisos. → los que no llegaron al servidor (sin red, o caído). */
+async function marcarVistos(vistos) {
+  const llegaron = await Promise.all(
+    vistos.map((v) =>
+      fetch('/api/push/visto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v), keepalive: true })
+        .then((r) => r.status < 500)
+        .catch(() => false),
+    ),
+  )
+  return vistos.filter((_, i) => !llegaron[i])
+}
 
 self.addEventListener('push', (evento) => {
   let d = {}
@@ -366,6 +395,7 @@ self.addEventListener('push', (evento) => {
       // Varios mensajes de la misma conversación: un solo aviso que cuenta cuántos van.
       const previos = await self.registration.getNotifications({ tag })
       const n = previos.reduce((m, x) => Math.max(m, (x.data && x.data.n) || 1), 0) + 1
+      const vistos = juntarVistos(previos, d.visto)
       const titulo = (d.titulo || 'Qillqa') + (d.clase === 'chat' && n > 1 ? ` · ${n} mensajes` : '')
       await self.registration.showNotification(titulo, {
         body: d.cuerpo || '',
@@ -376,7 +406,8 @@ self.addEventListener('push', (evento) => {
         vibrate: d.vibrar || VIBRACION_QILLQA,
         timestamp: d.enviado_en ? Date.parse(d.enviado_en) : Date.now(),
         lang: 'es-PE',
-        data: { url: d.url || '/', clase: d.clase || 'aviso', n },
+        actions: botonesDe(vistos),
+        data: { url: d.url || '/', clase: d.clase || 'aviso', n, vistos },
       })
       if (self.navigator && 'setAppBadge' in self.navigator) self.navigator.setAppBadge().catch(() => {})
       // Acuse de llegada al dispositivo (el segundo ✓ de quien escribió): sin sesión, con la firma del aviso.
@@ -389,6 +420,22 @@ self.addEventListener('push', (evento) => {
 
 self.addEventListener('notificationclick', (evento) => {
   evento.notification.close()
+  if (evento.action === 'visto') {
+    const { title, body, icon, badge, tag, lang, data } = evento.notification
+    evento.waitUntil(
+      (async () => {
+        const faltan = await marcarVistos((data && data.vistos) || [])
+        // Sin red no se dio por visto: el aviso vuelve a su sitio, sin sonar, para marcarlo después.
+        if (faltan.length) {
+          await self.registration.showNotification(title, { body, icon, badge, tag, lang, silent: true, actions: botonesDe(faltan), data: { ...data, vistos: faltan } })
+          return
+        }
+        const quedan = await self.registration.getNotifications()
+        if (!quedan.length && self.navigator && 'clearAppBadge' in self.navigator) self.navigator.clearAppBadge().catch(() => {})
+      })(),
+    )
+    return
+  }
   const url = new URL((evento.notification.data && evento.notification.data.url) || '/', self.location.origin).href
   evento.waitUntil(
     (async () => {
@@ -403,6 +450,89 @@ self.addEventListener('notificationclick', (evento) => {
         return
       }
       await self.clients.openWindow(url)
+    })(),
+  )
+})
+
+/* ==========================================================================================
+ * 3. COMPARTIR DESDE OTRA APLICACIÓN (Web Share Target, 2026-12-16)
+ *
+ * Edison: que Qillqa salga en el menú «Compartir» del celular (Galería, WhatsApp, Telegram, Archivos). El
+ * manifiesto declara `share_target`: Android ENVÍA un formulario multipart a POST /compartir (título, texto, url y
+ * los archivos). No lo atiende el servidor: lo recibe este worker, lo guarda en IndexedDB tal cual llegó (los
+ * archivos enteros, sin achicar) y redirige a GET /compartir?envio=<id>, donde la página «¿A dónde va?»
+ * (src/paginas/Compartir.tsx, src/compartir.ts) lo lee y lo entrega al módulo que la persona elige.
+ *
+ *   · Va en su propio `fetch`: la sección 1 deja pasar todo lo que no es GET, y aquí solo se toma ESTE POST.
+ *   · Lo guardado vive en el equipo hasta que se entrega o se descarta; lo que pase de VIDA_COMPARTIDO_MS se borra
+ *     en el próximo envío (nadie lo va a usar y ocupa el disco del celular).
+ *   · Sin worker (servidor de desarrollo, o un POST que llega antes de instalarse) el servidor contesta con la misma
+ *     página y `?error=sin-worker` (vite.config.ts, compartirSinWorker): nunca un 404 en blanco.
+ * ======================================================================================== */
+
+const BASE_COMPARTIDO = 'qillqa-compartido'
+const ALMACEN_COMPARTIDO = 'envios'
+const VIDA_COMPARTIDO_MS = 7 * 24 * 60 * 60 * 1000
+
+function abrirCompartido() {
+  return new Promise((resolver, rechazar) => {
+    const pedido = indexedDB.open(BASE_COMPARTIDO, 1)
+    pedido.onupgradeneeded = () => pedido.result.createObjectStore(ALMACEN_COMPARTIDO, { keyPath: 'id' })
+    pedido.onsuccess = () => resolver(pedido.result)
+    pedido.onerror = () => rechazar(pedido.error)
+  })
+}
+
+const textoDe = (v) => (typeof v === 'string' ? v.trim() : '')
+
+async function guardarCompartido(datos) {
+  const archivos = datos.getAll('archivos').filter((a) => a && typeof a === 'object' && a.size > 0)
+  const id = self.crypto && self.crypto.randomUUID ? self.crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)
+  const envio = {
+    id,
+    recibido: Date.now(),
+    titulo: textoDe(datos.get('titulo')),
+    texto: textoDe(datos.get('texto')),
+    url: textoDe(datos.get('url')),
+    archivos: archivos.map((a) => ({ nombre: a.name || 'archivo', tipo: a.type || '', tamano: a.size, contenido: a })),
+  }
+  const base = await abrirCompartido()
+  try {
+    await new Promise((resolver, rechazar) => {
+      const tx = base.transaction(ALMACEN_COMPARTIDO, 'readwrite')
+      const almacen = tx.objectStore(ALMACEN_COMPARTIDO)
+      const limite = Date.now() - VIDA_COMPARTIDO_MS
+      almacen.openCursor().onsuccess = (e) => {
+        const cursor = e.target.result
+        if (!cursor) return
+        if (cursor.value.recibido < limite) cursor.delete()
+        cursor.continue()
+      }
+      almacen.put(envio)
+      tx.oncomplete = () => resolver()
+      tx.onerror = () => rechazar(tx.error)
+      tx.onabort = () => rechazar(tx.error)
+    })
+  } finally {
+    base.close()
+  }
+  return id
+}
+
+self.addEventListener('fetch', (evento) => {
+  const peticion = evento.request
+  if (peticion.method !== 'POST') return
+  const url = new URL(peticion.url)
+  if (url.origin !== self.location.origin || url.pathname !== '/compartir') return
+  evento.respondWith(
+    (async () => {
+      let destino
+      try {
+        destino = '/compartir?envio=' + encodeURIComponent(await guardarCompartido(await peticion.formData()))
+      } catch {
+        destino = '/compartir?error=guardar'
+      }
+      return Response.redirect(new URL(destino, self.location.origin).href, 303)
     })(),
   )
 })

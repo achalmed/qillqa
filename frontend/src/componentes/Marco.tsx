@@ -142,6 +142,7 @@ import { temaOscuro } from '../theme'
 import { BarraPagina, BotonRecoger, ContextoPaleta, PestanaPanel, useAltoMarco, usePanelRecogido } from '@qillqa/tiqsi'
 import { abrirAcercaDe, QILLQA } from '../acercaDe'
 import AcercaDe from './AcercaDe'
+import { abrirAlLado } from '../entrePaneles'
 import ExtensionNavegador, { ItemExtension, useExtension } from './ExtensionNavegador'
 import {
   DESPACHO, PERSONAL, cambiarEmisor, emisorActivo, recordarVisible, veEspacioPersonal, type Emisor,
@@ -448,7 +449,7 @@ function Cajon({ abierto, alCerrar, actual, rutaActiva }: { abierto: boolean; al
                 {opciones.length > 0 && (
                   <Box sx={{ pl: 5, py: 0.25 }}>
                     {opciones.map((o) => (
-                      <ListItemButton key={o.ruta} selected={o.ruta === rutaActiva} data-ruta={o.ruta} title={o.ayuda} onClick={() => ir(o.ruta)}
+                      <ListItemButton key={o.ruta} selected={o.ruta === rutaActiva} data-ruta={o.ruta} title={o.ayuda} onClick={() => { if (o.alLado) { alCerrar(); abrirAlLado(o.ruta, ir) } else ir(o.ruta) }}
                         sx={{ minHeight: '34px !important', py: 0.25, '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent !important' } }}>
                         <ListItemText primary={o.etiqueta} primaryTypographyProps={{ noWrap: true, fontSize: ESCALA.nota,
                           fontWeight: o.ruta === rutaActiva || o.accion ? PESO.destacado : PESO.normal, color: o.ruta === rutaActiva || o.accion ? 'text.primary' : 'text.secondary' }} />
@@ -769,7 +770,7 @@ function MarcoCompleto({
         etiqueta: o.etiqueta,
         icono: <Icono sx={{ fontSize: 18 }} />,
         activa: o === seccionActual,
-        alPulsar: () => navegar(o.ruta, DESDE_MENU),
+        alPulsar: () => (o.alLado ? abrirAlLado(o.ruta, (r) => navegar(r, DESDE_MENU)) : navegar(o.ruta, DESDE_MENU)),
       }
     })
   }, [opciones, sinFranjaDeModulo, angosta, opcionesModulo, seccionActual, navegar])

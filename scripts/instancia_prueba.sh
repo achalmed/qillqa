@@ -207,6 +207,10 @@ export IMAGENES_CACHE_DIR="$ESTADO/cache-imagenes"
 export RAPHI_DIR="$ESTADO/raphi"
 # Las cachés de Inteligencia Legislativa (texto de los informes, El Peruano): las suyas, nunca las de producción.
 export YACHAY_DIR="$ESTADO/yachay"
+# El audio de las reuniones (2026-12-21): sin esto iría a la carpeta real ($XDG_DATA_HOME/qillqa/reuniones).
+export REUNIONES_DIR="$ESTADO/reuniones"
+# La app de Android que se descarga (2026-12-21): la de la prueba, no la publicada.
+export APP_ANDROID_DIR="$ESTADO/app-android"
 # El Observatorio (2026-11-14): su carpeta propia. Antes la prueba usaba la de producción y escribía en ella
 # `coyuntura.json` (con el formato de la rama en ensayo), sus gráficos y `ajustes.json`, el interruptor del envío al
 # chat. Se copian los datos de producción (solo lectura) al arrancar; el interruptor y los avisos no: los de la prueba.

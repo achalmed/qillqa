@@ -4,10 +4,15 @@
  * editor. Los datos los da Ruray (`GET /api/piezas/editor/api/recientes`, bajo la cookie del editor de piezas, que se
  * pide antes) y la mezcla vive en ../recientesPrensa.ts. Las piezas muestran la miniatura que el editor guarda al
  * trabajar; lo que aún no la tiene, el icono de su editor.
+ *
+ * Con `piezas` (2026-12-16, Edison: «por qué Piezas siempre está vacía, no es lo mismo que Recientes»), es «Piezas»:
+ * TODAS las piezas del estudio (no solo las 60 últimas: `?todas=1`), con un buscador por nombre y «Nueva pieza».
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Alert, Box, Button, ButtonBase, CircularProgress, Tab, Tabs, Typography } from '@mui/material'
+import { Alert, Box, Button, ButtonBase, CircularProgress, InputAdornment, Tab, Tabs, TextField, Typography } from '@mui/material'
+import SearchIcon from '@mui/icons-material/Search'
+import AddIcon from '@mui/icons-material/Add'
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
 import { FICHA_MENOR, FranjaTitulo, VacioFicha, aTinta, entrada } from '@qillqa/tiqsi'
 import DashboardCustomizeOutlinedIcon from '@mui/icons-material/DashboardCustomizeOutlined'
@@ -30,12 +35,18 @@ const FILTROS: { valor: TipoReciente | 'todo'; etiqueta: string }[] = [
   { valor: 'video', etiqueta: 'Videos' },
 ]
 
-export default function RecientesPrensa() {
+/** Sin tildes ni mayúsculas, para buscar «campaña» escribiendo «campana». */
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+export default function RecientesPrensa({ piezas = false }: { piezas?: boolean }) {
   const navegar = useNavigate()
+  const [q, setQ] = useState('')
   const [datos, setDatos] = useState<DatosRecientes | null>(null)
   const [error, setError] = useState('')
   const [filtro, setFiltro] = useState<TipoReciente | 'todo'>('todo')
   const [intento, setIntento] = useState(0)
+  // «Piezas» puede traer cientos: se pintan de 120 en 120 («Ver más» al final).
+  const [limite, setLimite] = useState(120)
 
   useEffect(() => {
     let vivo = true
@@ -43,7 +54,7 @@ export default function RecientesPrensa() {
       try {
         // La lista vive bajo la cookie del editor de piezas: primero su sesión (la misma que abre su pantalla).
         await api(PREFIJO_PIEZAS + 'sesion', { method: 'POST', body: '{}' })
-        const r = await fetch(PREFIJO_PIEZAS + 'api/recientes', { credentials: 'same-origin', cache: 'no-store' })
+        const r = await fetch(PREFIJO_PIEZAS + 'api/recientes' + (piezas ? '?todas=1' : ''), { credentials: 'same-origin', cache: 'no-store' })
         if (!r.ok) throw new Error(r.status === 404 ? 'Esta lista llega con la próxima actualización del servidor.' : `No se pudo leer lo reciente (${r.status}).`)
         const d = await r.json()
         if (vivo) setDatos({ ediciones: d.ediciones ?? [], fotos: d.fotos ?? [], medios: d.medios ?? [], videos: d.videos ?? [] })
@@ -52,14 +63,29 @@ export default function RecientesPrensa() {
       }
     })()
     return () => { vivo = false }
-  }, [intento])
+  }, [intento, piezas])
 
-  const lista = useMemo(() => (datos ? recientes(datos, filtro === 'todo' ? null : filtro) : []), [datos, filtro])
+  const lista = useMemo(() => {
+    if (!datos) return []
+    const todas = recientes(datos, piezas ? 'pieza' : filtro === 'todo' ? null : filtro)
+    const partes = sinTildes(q).split(/\s+/).filter(Boolean)
+    return partes.length ? todas.filter((r) => partes.every((p) => sinTildes(r.nombre).includes(p))) : todas
+  }, [datos, filtro, piezas, q])
   // Las cifras de la franja son las de la propia lista: tocar una deja la cuadrícula con ese mismo número.
   const cuenta = (n: number, texto: string, uno: string, tipo: TipoReciente) => ({ n, texto, uno, alPulsar: () => setFiltro(tipo) })
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, width: '100%', maxWidth: 1280, mx: 'auto' }}>
+      {piezas ? (
+        <FranjaTitulo titulo="Piezas" nota="Todas las piezas del estudio, de la más reciente a la más vieja; toca una para abrirla"
+          contexto={datos ? [{ n: datos.ediciones.length, texto: 'piezas', uno: 'pieza' }] : undefined}>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+            <TextField size="small" type="search" placeholder="Buscar por nombre" value={q} onChange={(e) => setQ(e.target.value)}
+              sx={{ minWidth: 220 }} InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment> }} />
+            <Button variant="contained" disableElevation startIcon={<AddIcon />} onClick={() => navegar('/prensa?nueva=1')}>Nueva pieza</Button>
+          </Box>
+        </FranjaTitulo>
+      ) : (
       <FranjaTitulo titulo="Recientes" nota="Lo último trabajado en el estudio; toca una para seguir donde la dejaste"
         contexto={datos ? [
           cuenta(datos.ediciones.length, 'piezas', 'pieza', 'pieza'),
@@ -67,10 +93,12 @@ export default function RecientesPrensa() {
           cuenta(datos.medios.length, 'formatos y marcos', 'formato y marco', 'medio'),
           cuenta(datos.videos.length, 'videos', 'video', 'video'),
         ] : undefined} />
-      <Tabs value={filtro} onChange={(_, v) => setFiltro(v)} variant="scrollable" allowScrollButtonsMobile
+      )}
+      {!piezas && <Tabs value={filtro} onChange={(_, v) => setFiltro(v)} variant="scrollable" allowScrollButtonsMobile
         sx={{ mt: 1, mb: 2, minHeight: 40, '& .MuiTab-root': { minHeight: 40, fontSize: ESCALA.base, textTransform: 'none' } }}>
         {FILTROS.map((f) => <Tab key={f.valor} value={f.valor} label={f.etiqueta} />)}
-      </Tabs>
+      </Tabs>}
+      {piezas && <Box sx={{ height: 16 }} />}
 
       {!datos && !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 6 }}><CircularProgress size={28} /></Box>}
       {error && (
@@ -80,12 +108,18 @@ export default function RecientesPrensa() {
         </Alert>
       )}
       {datos && !lista.length && (
+        piezas ? (
+          <VacioFicha icono={<DashboardCustomizeOutlinedIcon />} titulo={q.trim() ? `Ninguna pieza se llama así («${q.trim()}»).` : 'Todavía no hay piezas.'}
+            accion={q.trim() ? <Button size="small" onClick={() => setQ('')}>Ver todas</Button>
+              : <Button size="small" onClick={() => navegar('/prensa?nueva=1')}>Nueva pieza</Button>} />
+        ) : (
         <VacioFicha icono={<HistoryOutlinedIcon />} titulo={filtro === 'todo' ? 'Todavía no hay nada guardado en el estudio.' : 'Todavía no hay nada de este tipo.'}
           accion={filtro === 'todo' ? undefined : <Button size="small" onClick={() => setFiltro('todo')}>Ver todo</Button>} />
+        )
       )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(150px, 100%), 1fr))', gap: 1.5 }}>
-        {lista.map((r, i) => {
+        {lista.slice(0, piezas ? limite : undefined).map((r, i) => {
           const Icono = ICONO[r.tipo]
           return (
             <ButtonBase key={r.clave} onClick={() => navegar(r.ruta)} focusRipple
@@ -113,6 +147,11 @@ export default function RecientesPrensa() {
           )
         })}
       </Box>
+      {piezas && lista.length > limite && (
+        <Box sx={{ display: 'grid', placeItems: 'center', mt: 2 }}>
+          <Button onClick={() => setLimite((n) => n + 120)}>Ver más ({lista.length - limite})</Button>
+        </Box>
+      )}
     </Box>
   )
 }

@@ -82,7 +82,9 @@ def test_dataurl_de_una_pieza():
             pr.decodificar_dataurl(malo)
 
 
-def test_materializar_es_idempotente(tmp_path, monkeypatch):
+def test_el_banco_lee_la_mediateca_sin_guardar_nada(tmp_path, monkeypatch):
+    """El banco del editor no guarda la foto (2026-12-16): una que no va tal cual (sin su original a mano, o con ajustes)
+    se lee de la exportación que la Mediateca guarda en su caché, y nada se escribe en el banco."""
     from rikchay import fototeca as ft
 
     llamadas = []
@@ -94,12 +96,10 @@ def test_materializar_es_idempotente(tmp_path, monkeypatch):
         return origen
 
     monkeypatch.setattr(ft, "exportar", exportar)
-    banco = tmp_path / "banco"
-    a = pr.materializar(banco, 3, "originales/ab/x.jpg", "ab" * 32, {})
-    b = pr.materializar(banco, 3, "originales/ab/x.jpg", "ab" * 32, {})
-    assert a == b == banco / "fototeca" / "ft-3-0.jpg" and a.read_bytes() == b"jpg"
-    assert llamadas == [pr.PRESET]
-    assert not [p for p in (banco / "fototeca").iterdir() if p.name.startswith(".")]
+    foto = {"id": 3, "archivo": "originales/ab/x.jpg", "sha256": "ab" * 32, "ajustes": {}}
+    assert pr.ruta_de_ficha(foto) == origen and llamadas == [pr.PRESET]
+    assert pr.nombre_en_banco(foto) == "ft-3-0.jpg"
+    assert not hasattr(pr, "materializar") and not hasattr(pr, "enlazar")
 
 
 def test_roles_de_prensa_en_las_cuentas():
@@ -149,14 +149,14 @@ def test_metadatos_de_una_pieza():
     m = pr.metadatos_pieza(canal="facebook", medio="foto", ancho=1080, alto=1920, titulo="Convocatoria",
                            foto_origen=12, pieza={"id": 4, "titular": "Visita a la UGEL"})
     assert m["ambito"] == "prensa" and m["categoria"] == "historia"
-    assert m["etiquetas"] == ["Pieza de prensa", "Historia", "Facebook"]
+    assert m["etiquetas"] == []          # la red, solo al compartirla (2026-12-21)
     assert m["titulo"] == "Convocatoria"
     assert m["descripcion"] == ("Pieza hecha en el estudio de Prensa para Facebook, con la foto n.º 12 de la Mediateca. "
                                 "Para la pieza de prensa «Visita a la UGEL».")
     # Sin nombre escrito, el título es el de la pieza de prensa; sin ella, el formato.
     assert pr.metadatos_pieza(canal="", medio="foto", ancho=1, alto=1, pieza={"id": 4, "titular": "Visita"})["titulo"] == "Visita"
     sola = pr.metadatos_pieza(canal="", medio="video", ancho=1920, alto=1080)
-    assert sola["titulo"] == "Video" and sola["etiquetas"] == ["Pieza de prensa", "Video"]
+    assert sola["titulo"] == "Video" and sola["etiquetas"] == []
     assert sola["descripcion"] == "Video hecho en el estudio de Prensa."
 
 

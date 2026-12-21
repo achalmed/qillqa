@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "qillqa.chaski",
+      "sha256_cert_fingerprints": [
+        "50:5F:DF:8D:7F:28:44:53:7B:36:55:44:65:CE:8A:7B:45:6B:7C:C7:0A:5A:2A:2F:05:2B:E2:A9:E1:72:D1:7A"
+      ]
+    }
+  }
+]

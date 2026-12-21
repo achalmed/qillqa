@@ -218,6 +218,17 @@ async def fijar_ventana(datos: Ventana, usuario: Usuario = Depends(solo_administ
     return ventana
 
 
+@router.post("/programacion/reenviar")
+async def reenviar_programacion(usuario: Usuario = Depends(solo_administrador), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """«Volver a enviar la de hoy» (2026-12-16): la programación del día, al día con la Agenda, otra vez en el grupo."""
+    from app.servicios import avisos_chat
+
+    r = await avisos_chat.reenviar_programacion(sesion)
+    await sesion.commit()
+    log.info("Centro del bot: %s volvió a enviar la programación del día (%s).", usuario.nombre_usuario, r["motivo"])
+    return r
+
+
 class Interruptor(BaseModel):
     enviar: bool
 

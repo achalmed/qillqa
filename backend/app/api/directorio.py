@@ -358,6 +358,11 @@ async def ubigeos(usuario: Usuario = Depends(usuario_o_carga)) -> Response:
                     headers={"Cache-Control": "private, max-age=86400", "ETag": etiqueta})
 
 
+# Lo más que se lista o se descarga de una vez. Con los directorios del Congreso (2026-12-21) las personas pasan de 5000,
+# que era el tope: la página habría dejado de mostrar el final del alfabeto sin avisar.
+MAX_LISTADO = 20_000
+
+
 # ------------------------------ instituciones ------------------------
 
 @router.get("/instituciones")
@@ -368,11 +373,11 @@ async def listar_instituciones(
     usuario: Usuario = Depends(usuario_o_carga),
     sesion: AsyncSession = Depends(obtener_sesion),
 ) -> list[dict]:
-    """`limite` alto (máx. 5000) lo usa la página Directorio para cargar el
+    """`limite` alto (hasta MAX_LISTADO) lo usa la página Directorio para cargar el
     árbol de jerarquía COMPLETO y los selectores de institución padre — con los
     organigramas oficiales el directorio pasa de varios miles de dependencias."""
     filas = await svc.buscar_instituciones(
-        sesion, q, incluir_inactivos=inactivos, limite=max(1, min(5000, limite))
+        sesion, q, incluir_inactivos=inactivos, limite=max(1, min(MAX_LISTADO, limite))
     )
     return [svc.resumen_inst(i) for i in filas]
 
@@ -583,7 +588,7 @@ async def listar_personas(
     usuario: Usuario = Depends(usuario_o_carga),
     sesion: AsyncSession = Depends(obtener_sesion),
 ) -> list[dict]:
-    """`limite` alto (máx. 5000) lo usa la página Directorio para ver a TODAS las
+    """`limite` alto (hasta MAX_LISTADO) lo usa la página Directorio para ver a TODAS las
     personas y medir qué datos faltan; el autocompletado sigue con 50."""
     if institucion_id is not None:
         consulta = select(Persona).where(Persona.institucion_id == institucion_id)
@@ -591,7 +596,7 @@ async def listar_personas(
             consulta = consulta.where(Persona.activo.is_(True))
         filas = list((await sesion.execute(consulta.order_by(Persona.nombre))).scalars().all())
     else:
-        filas = await svc.buscar_personas(sesion, q, incluir_inactivos=inactivos, limite=max(1, min(5000, limite)))
+        filas = await svc.buscar_personas(sesion, q, incluir_inactivos=inactivos, limite=max(1, min(MAX_LISTADO, limite)))
     return await _con_cuenta_y_favorito(sesion, usuario, [svc.resumen_persona(p) for p in filas])
 
 
@@ -1582,7 +1587,7 @@ async def exportar_contactos(
     """Las personas activas como `.vcf` (vCard 3.0, lo que importan Google Contacts y el celular).
     Filtros: `ids` (lista separada por comas), `etiqueta` o `favoritos`; sin filtros, todas."""
     consulta = select(Persona).where(Persona.activo.is_(True)).order_by(Persona.nombre)
-    lista_ids = [int(x) for x in ids.split(",") if x.strip().isdigit()][:5000]
+    lista_ids = [int(x) for x in ids.split(",") if x.strip().isdigit()][:MAX_LISTADO]
     if lista_ids:
         consulta = consulta.where(Persona.id.in_(lista_ids))
     if favoritos:
@@ -1655,7 +1660,7 @@ async def descargar_contactos(
             salida += g.ids + ids_de(g.subgrupos)
         return salida
 
-    todos = list(dict.fromkeys(ids_de(datos.grupos)))[:5000]
+    todos = list(dict.fromkeys(ids_de(datos.grupos)))[:MAX_LISTADO]
     if not todos:
         raise HTTPException(422, "No hay contactos que descargar.")
     personas = {p.id: p for p in (await sesion.execute(select(Persona).where(Persona.id.in_(todos), Persona.activo.is_(True)))).scalars()}

@@ -40,7 +40,7 @@ RUTA_MODULO = {
     "documento-administrativo": ("Nuevo documento", "/documentos?nuevo=1&pegar={mid}"),
     # La moción de orden del día (2026-10-26, prompt 21): la Bandeja crea el borrador del tipo `mocion` con el bloque.
     "mocion": ("Nueva moción", "/documentos?nuevo=1&pegar={mid}"),
-    "pieza-de-prensa": ("Prensa", "/prensa?ver=piezas&pegar={mid}"),
+    "pieza-de-prensa": ("Prensa", "/prensa?ver=noticias&pegar={mid}"),   # «Noticias» desde el 2026-12-16
     "plan-de-tareas": ("Tareas", "/tareas?pegar={mid}"),
     # Rendición de cuentas (2026-10-18): los comprobantes leídos de las fotos van a la rendición abierta.
     "comprobantes-gasto": ("Rendición de cuentas", "/rendiciones?pegar={mid}"),

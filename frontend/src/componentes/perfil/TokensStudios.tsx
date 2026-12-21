@@ -6,6 +6,7 @@
  *
  * Desde el 2026-12-15 (Edison: «que suba solas las fotos marcadas como favoritas en la galería del celular») hay otro
  * alcance, «mediateca», que solo sube fotos: lo usa un Atajo del iPhone, y al emitirlo se muestran los pasos para armarlo.
+ * En Android (2026-12-16) lo usa chaski, la app que lee las favoritas de la galería (`../chaski`): mismo token, otros pasos.
  */
 import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
@@ -18,8 +19,17 @@ import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import { api } from '../../api'
 import { PALETA } from '../../paleta'
 
-type Alcance = 'yachay' | 'mediateca'
-const PARA: Record<Alcance, string> = { yachay: 'Los studios', mediateca: 'Favoritas del iPhone' }
+// «escaner», «recorrido», «hoy», «grabadora», «llamadas» y «galeria» no se emiten aquí: los pide sola la app Qillqa del teléfono (src/telefono.ts); aquí
+// se ven y se revocan.
+type Alcance = 'yachay' | 'mediateca' | 'escaner' | 'recorrido' | 'hoy' | 'grabadora' | 'llamadas' | 'galeria'
+const ROTULO: Partial<Record<Alcance, string>> = {
+  mediateca: 'Favoritas · ', escaner: 'Escáner · ', recorrido: 'Recorrido · ', hoy: 'Widget «Hoy» · ', grabadora: 'Grabadora · ',
+  llamadas: 'Quién llama · ', galeria: 'Galería · ',
+}
+// «Para» elige los pasos que se muestran; iPhone y Android emiten el mismo alcance «mediateca».
+type Para = 'yachay' | 'iphone' | 'android'
+const PARA: Record<Para, string> = { yachay: 'Los studios', iphone: 'Favoritas del iPhone', android: 'Favoritas de Android' }
+const alcanceDe = (p: Para): Alcance => (p === 'yachay' ? 'yachay' : 'mediateca')
 
 type Token = {
   id: number
@@ -45,8 +55,9 @@ export default function TokensStudios({ Fila, alAviso }: {
   const [lista, setLista] = useState<Token[]>([])
   const [nombre, setNombre] = useState('')
   const [nuevo, setNuevo] = useState('')
-  const [alcance, setAlcance] = useState<Alcance>('yachay')
-  const [nuevoAlcance, setNuevoAlcance] = useState<Alcance>('yachay')
+  const [para, setPara] = useState<Para>('yachay')
+  const [nuevoPara, setNuevoPara] = useState<Para>('yachay')
+  const alcance = alcanceDe(para)
   const [direccion, setDireccion] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
@@ -58,10 +69,10 @@ export default function TokensStudios({ Fila, alAviso }: {
     setOcupado(true)
     try {
       const r = await api<Token & { token: string; direccion?: string }>('/api/cuenta/tokens-studios', {
-        method: 'POST', body: JSON.stringify({ nombre: nombre || (alcance === 'mediateca' ? 'iPhone' : ''), alcance }),
+        method: 'POST', body: JSON.stringify({ nombre: nombre || (para === 'iphone' ? 'iPhone' : para === 'android' ? 'Android' : ''), alcance }),
       })
       setNuevo(r.token)
-      setNuevoAlcance(r.alcance)
+      setNuevoPara(para)
       setDireccion(r.direccion || `${window.location.origin}/api/fototeca/subir`)
       setNombre('')
       void cargar()
@@ -96,16 +107,18 @@ export default function TokensStudios({ Fila, alAviso }: {
         <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Typography sx={{ fontSize: 17, fontWeight: 600 }}>Tokens de los studios</Typography>
           <Typography variant="body2" color="text.secondary">
-            {alcance === 'mediateca'
+            {para === 'iphone'
               ? 'Un Atajo del iPhone lo usa para subir solas a la Mediateca las fotos que marque como favoritas. Solo sube fotos: no ve ni borra nada. Dura un año; cambiar la contraseña lo revoca.'
+              : para === 'android'
+              ? 'La app Chaski lo usa para subir solas a la Mediateca las fotos y videos que marque con el corazón en la galería. Solo sube fotos: no ve ni borra nada. Dura un año; cambiar la contraseña lo revoca.'
               : 'Biblioteca Studio, LaTeX Studio y Datafw Studio lo usan para leer y guardar en Yachay a su nombre; Data Studio, además, para traer los consolidados. Dura un año; cambiar la contraseña lo revoca.'}
           </Typography>
-          <TextField select size="small" label="Para" value={alcance} onChange={(e) => setAlcance(e.target.value as Alcance)}>
-            {(Object.keys(PARA) as Alcance[]).map((k) => <MenuItem key={k} value={k}>{PARA[k]}</MenuItem>)}
+          <TextField select size="small" label="Para" value={para} onChange={(e) => setPara(e.target.value as Para)}>
+            {(Object.keys(PARA) as Para[]).map((k) => <MenuItem key={k} value={k}>{PARA[k]}</MenuItem>)}
           </TextField>
           <Box sx={{ display: 'flex', gap: 1 }}>
             <TextField size="small" label="Para qué equipo" value={nombre} onChange={(e) => setNombre(e.target.value)}
-              placeholder={alcance === 'mediateca' ? 'iPhone' : 'Laptop'} sx={{ flex: 1 }} inputProps={{ maxLength: 120 }} />
+              placeholder={para === 'iphone' ? 'iPhone' : para === 'android' ? 'Android' : 'Laptop'} sx={{ flex: 1 }} inputProps={{ maxLength: 120 }} />
             <Button variant="contained" onClick={() => void emitir()} disabled={ocupado}>Emitir</Button>
           </Box>
 
@@ -113,10 +126,12 @@ export default function TokensStudios({ Fila, alAviso }: {
             <Box sx={{ p: 1.25, border: 1, borderColor: PALETA.borde, borderRadius: 1.5 }}>
               <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                 <Typography sx={{ flex: 1, minWidth: 0, fontFamily: 'monospace', fontSize: 13, overflowWrap: 'anywhere' }}>{nuevo}</Typography>
-                <Button size="small" onClick={() => void copiar(nuevoAlcance === 'mediateca' ? `Bearer ${nuevo}` : nuevo, 'Token')}>Copiar</Button>
+                <Button size="small" onClick={() => void copiar(nuevoPara === 'iphone' ? `Bearer ${nuevo}` : nuevo, 'Token')}>Copiar</Button>
               </Box>
-              {nuevoAlcance === 'mediateca' ? (
+              {nuevoPara === 'iphone' ? (
                 <PasosAtajo direccion={direccion} alCopiar={() => void copiar(direccion, 'Dirección')} />
+              ) : nuevoPara === 'android' ? (
+                <PasosAndroid direccion={raiz(direccion)} alCopiar={() => void copiar(raiz(direccion), 'Dirección')} />
               ) : (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
                   Se muestra solo esta vez. Guárdelo en el llavero con <code>yachay_cliente.py guardar</code> (en <code>yachay/cliente/</code>).
@@ -132,7 +147,7 @@ export default function TokensStudios({ Fila, alAviso }: {
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" noWrap>{t.nombre || t.prefijo}</Typography>
                     <Typography variant="caption" color="text.secondary">
-                      {t.alcance === 'mediateca' ? 'Favoritas del iPhone · ' : ''}
+                      {ROTULO[t.alcance] ?? ''}
                       {t.estado === 'vigente' ? `Vence el ${fecha(t.vence_en)}` : t.estado === 'vencido' ? 'Vencido' : 'Revocado'}
                       {t.escritura ? '' : ' · solo lectura'}
                       {t.ultimo_uso ? ` · usado ${hora(t.ultimo_uso)}` : ' · sin usar'}
@@ -176,6 +191,30 @@ function PasosAtajo({ direccion, alCopiar }: { direccion: string; alCopiar: () =
           </Box>
         </li>
         <li>En <b>Automatización</b>, elija «Cargador: está conectado» (o una hora del día), «Ejecutar inmediatamente» y este atajo.</li>
+      </Box>
+      <Typography variant="caption" color="text.secondary">
+        Llegan como favoritas y con su original. Si una ya estaba en la Mediateca no se vuelve a guardar.
+      </Typography>
+    </Box>
+  )
+}
+
+/** La dirección pública sin la ruta de subida: chaski pide solo la raíz de Qillqa. */
+const raiz = (direccion: string) => direccion.replace(/\/api\/fototeca\/subir$/, '')
+
+/** Cómo se conecta Chaski, la app Android de las favoritas (2026-12-16). Aquí «Copiar» copia el token solo, sin «Bearer». */
+function PasosAndroid({ direccion, alCopiar }: { direccion: string; alCopiar: () => void }) {
+  return (
+    <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+      <Typography variant="caption" color="text.secondary">Se muestra solo esta vez.</Typography>
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+        <Typography sx={{ flex: 1, minWidth: 0, fontFamily: 'monospace', fontSize: 12, overflowWrap: 'anywhere' }}>{direccion}</Typography>
+        <Button size="small" onClick={alCopiar}>Copiar</Button>
+      </Box>
+      <Box component="ol" sx={{ m: 0, pl: 2.25, fontSize: 13, lineHeight: 1.5, '& li': { mb: 0.5 } }}>
+        <li>Abra <b>Chaski</b> y pegue la dirección de arriba y el token en «Conexión con Qillqa»; toque «Guardar y probar».</li>
+        <li>Permita ver <b>todas</b> las fotos y videos, la ubicación de las fotos y el funcionamiento en segundo plano.</li>
+        <li>Marque fotos con el corazón en la galería: con wifi llegan solas en un momento, o toque «Subir ahora».</li>
       </Box>
       <Typography variant="caption" color="text.secondary">
         Llegan como favoritas y con su original. Si una ya estaba en la Mediateca no se vuelve a guardar.

@@ -179,3 +179,19 @@ def test_sin_oficio_que_pida_la_reunion_es_el_aviso_de_siempre(monkeypatch):
 
     t = _componer_con(monkeypatch, _SoloInvitaciones())
     assert not t.startswith("✅ *REUNIÓN CONFIRMADA") and "Confirmada sin documento" not in t
+
+
+# --- «No es reunión confirmada» (2026-12-16, Edison, por SEDA y la SUNASS: no confirmaron y se va igual) -----------
+
+def test_sin_documento_de_respuesta_lo_dice_la_respuesta_de_cada_invitado():
+    assert r.sin_documento_de_respuesta("OF-1", None) == {"nuestro": "OF-1", "recibido": ""}   # sin respuestas anotadas
+    assert r.sin_documento_de_respuesta("OF-1", {"invitados": 1, "todos": True, "decidido": True}) == {"nuestro": "OF-1", "recibido": ""}
+    assert r.sin_documento_de_respuesta("OF-1", {"invitados": 2, "todos": False, "decidido": True})["va_igual"] is True
+    assert r.sin_documento_de_respuesta("OF-1", {"invitados": 2, "todos": False, "decidido": False}) is None
+
+
+def test_vamos_igual_no_es_reunion_confirmada_por_la_entidad():
+    d = {**D, "confirma": {"nuestro": "Oficio N.° 0303-2026", "recibido": "", "va_igual": True}}
+    t = r.agenda(d, AHORA)
+    assert not t.startswith("✅ *REUNIÓN CONFIRMADA") and "Confirmada sin documento" not in t
+    assert "Sin confirmación de la entidad: vamos igual" in t and "Oficio N.° 0303-2026" in t

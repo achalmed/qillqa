@@ -43,7 +43,7 @@ import { PALETA } from '../paleta'
 const ACCESOS: Partial<Record<IdModulo, string[]>> = {
   documentos: ['/documentos?nuevo=1', '/documentos?incorporar=1', '/documentos?avanzada=1'],
   recibidos: ['/recibidos?subir=1', '/recibidos?vencidas=1'],
-  prensa: ['/prensa?ver=piezas&nueva=1'],
+  prensa: ['/prensa?nueva=1'],
   proyectos: ['/proyectos?ver=mias', '/proyectos?nuevo=1'],
   // 2026-10-06: sin «hoy» ni «agenda»: ya los enlaza el panel de hoy (PanelHoy).
   tareas: ['/tareas?nueva=1'],

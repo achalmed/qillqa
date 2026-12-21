@@ -14,7 +14,7 @@
 
 /** Pantallas que solo muestran: recargarlas no pierde trabajo. Un editor, un estudio o un informe a medio armar, no; el
  *  chat y la Mediateca tampoco, porque graban y suben sin dejar rastro en un campo. */
-export const RUTAS_DE_CONSULTA: readonly string[] = ['/', '/login', '/agenda', '/tareas', '/documentos', '/recibidos', '/directorio', '/proyectos']
+export const RUTAS_DE_CONSULTA: readonly string[] = ['/', '/login', '/agenda', '/gestion-publica', '/tareas', '/documentos', '/recibidos', '/directorio', '/proyectos']
 
 /** La marca de un build: los 8 primeros caracteres del hash de su archivo de entrada (vite.publicacion.ts §3). Pura. */
 export function marcaDeEntrada(ruta: string | null | undefined): string | null {

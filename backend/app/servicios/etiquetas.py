@@ -282,4 +282,7 @@ async def propagar(sesion: AsyncSession, entidad: str) -> int:
     from app.servicios import avisos_chat
 
     cambios += await avisos_chat.refrescar_mensajes_de(sesion, f"{p[0]}:{p[1]}")
+    if p[0] == "evento":
+        # Y la programación de hoy, si ya salió (2026-12-16): otra hora, otro lugar, cancelada, publicada al fin.
+        cambios += await avisos_chat.refrescar_programacion(sesion)
     return cambios

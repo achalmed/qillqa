@@ -65,8 +65,8 @@ function leerDirectorio(forzar = false): Promise<Datos> {
   if (!forzar && enCache && Date.now() - enCache.en < 5 * 60_000) return Promise.resolve(enCache.datos)
   if (!forzar && enCurso) return enCurso
   enCurso = Promise.all([
-    api<Institucion[]>('/api/directorio/instituciones?q=&inactivos=true&limite=5000'),
-    api<Persona[]>('/api/directorio/personas?q=&inactivos=true&limite=5000'),
+    api<Institucion[]>('/api/directorio/instituciones?q=&inactivos=true&limite=20000'),
+    api<Persona[]>('/api/directorio/personas?q=&inactivos=true&limite=20000'),
   ]).then(([instituciones, personas]) => {
     enCache = { datos: { instituciones, personas }, en: Date.now() }
     return enCache.datos

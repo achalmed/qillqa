@@ -56,6 +56,8 @@ def test_el_anfitrion_registra_todo_y_sabe_a_donde_va_cada_modulo():
     assert tareas == {"tareas": ["_recordatorios", "_programacion"], "chat": ["_telegram", "_vencidas"], "openproject": ["_openproject"],
                       "documentos": ["_saludos_aniversario"], "raphi": ["repartidor", "purga"],
                       # La sincronía automática de Inteligencia Legislativa (Yachay Y1): las fuentes baratas, cada pocas horas.
+                      # La etiqueta de la Semana por la fecha y la actividad de cada foto (rikchay, 2026-12-21).
+                      "fototeca": ["_semanas_al_dia"],
                       "inteligencia": ["bucle"],
                       # Los avisos del Observatorio (Qhawana, 2026-11-09): la ejecución del presupuesto, con sus gráficos; y la
                       # coyuntura diaria con su GIF (2026-11-14, `qhawana/coyuntura.py`; el envío, apagado de fábrica).
@@ -64,7 +66,9 @@ def test_el_anfitrion_registra_todo_y_sabe_a_donde_va_cada_modulo():
                       # caducidad de lo recibido (2026-12-03): lo que dejó de servir, a la papelera, una vez al día.
                       "recibidos": ["_datos_abiertos", "_avisos_programados", "_caducidad"],
                       # Los recordatorios de las notas adhesivas (2026-12-13, servicios/adhesivas.py): a la campana de su autor.
-                      "nucleo": ["_recordatorios_adhesivas"]}
+                      "nucleo": ["_recordatorios_adhesivas"],
+                      # Las reuniones grabadas (2026-12-21, servicios/reuniones.py): unirlas, transcribirlas y cumplir el plazo del audio.
+                      "reuniones": ["_reuniones"]}
 
 
 def test_reparte_las_bandejas_durables_de_qillqa_y_de_los_modulos():

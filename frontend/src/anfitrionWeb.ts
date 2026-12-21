@@ -31,6 +31,8 @@ import { configOP } from './openproject'
 import { configuracionAUrl, type Configuracion } from './consolidados'
 import { moduloActivo } from './modulos'
 import { llevarAHojas } from './llevarAHojas'
+import { escanearConElTelefono, galeriaDelTelefono, recorridoEnElTelefono } from './abrirTelefono'
+import { elTelefonoPuede } from './telefono'
 import { ANCHO_MINIMO, dividir, enPanel, guardarDivision } from './division'
 import { enMarco } from './vista'
 import { esInstanciaPrueba } from './entornoPrueba'
@@ -112,6 +114,10 @@ activarAnfitrionWeb({
   },
   // Por nombre, como las capacidades del backend: el módulo pide lo que aprovecha y, sin él (solo), no lo ofrece.
   servicios: {
+    // Solo dentro de la app de Android que lo sabe hacer (telefono.ts): sin el servicio, el módulo no ofrece el botón.
+    ...(elTelefonoPuede('escaner') ? { 'telefono.escanear': escanearConElTelefono } : {}),
+    ...(elTelefonoPuede('recorrido') ? { 'telefono.recorrido': recorridoEnElTelefono } : {}),
+    ...(elTelefonoPuede('galeria') ? { 'telefono.galeria': galeriaDelTelefono } : {}),
     'personas.buscar': (q: string, limite = 20) =>
       api(`/api/directorio/personas?q=${encodeURIComponent(q)}&limite=${limite}`),
     'referencias.buscar': (q: string, contexto = '') =>
@@ -262,6 +268,14 @@ activarAnfitrionWeb({
     // Qillqa tiene servidor de edición simultánea (/colab, web/colab/servidor.ts de Qillqasqa).
     'colab.disponible': () => true,
     'mediateca.traer_imagen': async (ruta: string) => (await import('@qillqa/rikchay/publico')).traerImagen(ruta),
+    // Subir a la Mediateca por la cola del equipo (2026-12-19, «Fotos de esta actividad» de la Semana): no se pierde sin
+    // señal; App.tsx (RetomarSubidas) sube lo pendiente al abrir y al volver la red.
+    'mediateca.subir_en_cola': async (...a: Parameters<typeof import('@qillqa/rikchay/publico').subirEnCola>) =>
+      (await import('@qillqa/rikchay/publico')).subirEnCola(...a),
+    // El corazón y las etiquetas de las fotos de la Semana (2026-12-21): son los de la Mediateca, no una copia.
+    'mediateca.fichas': async (ids: number[]) => (await import('@qillqa/rikchay/publico')).fichasDe(ids),
+    'mediateca.cambiar': async (...a: Parameters<typeof import('@qillqa/rikchay/publico').cambiarFichas>) =>
+      (await import('@qillqa/rikchay/publico')).cambiarFichas(...a),
   },
   piezas: {
     'personas.Avatar': AvatarPersona,
@@ -283,6 +297,9 @@ activarAnfitrionWeb({
     'visor.Avanzado': VisorAvanzado,
     'visor.Incrustado': VisorIncrustado,
     'mediateca.Selector': SelectorMediateca,
+    'mediateca.Marcas': nombrada(() => import('@qillqa/rikchay/publico'), 'MarcasFoto'),
+    'mediateca.Ficha': nombrada(() => import('@qillqa/rikchay/publico'), 'FichaMediateca'),
+    'mediateca.Etiquetar': nombrada(() => import('@qillqa/rikchay/publico'), 'DialogoEtiquetar'),
     'tareas.BotonAgendaDocumento': deTareas('BotonAgendaDocumento'),
     'raphi.Acciones': RaphiSiEncendida,
     // El panel de una tabla vinculada a un consolidado (2026-11-12): agregar por CUI, quitar, mover y columnas desde el documento.

@@ -16,10 +16,10 @@ const propia = (): string | null =>
 
 const intentada = (): string | null => { try { return sessionStorage.getItem(CLAVE_INTENTADA) } catch { return null } }
 
-/** Algo abierto, embebido, con el cursor dentro o sonando. */
+/** Algo abierto, embebido, con el cursor dentro, sonando o grabando (`data-ocupada`). */
 function ocupada(): boolean {
   const foco = document.activeElement
-  return document.querySelector('[role="dialog"], iframe') !== null
+  return document.querySelector('[role="dialog"], iframe, [data-ocupada]') !== null
     || (foco instanceof HTMLElement && (foco.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(foco.tagName)))
     || [...document.querySelectorAll<HTMLMediaElement>('video, audio')].some((m) => !m.paused)
 }

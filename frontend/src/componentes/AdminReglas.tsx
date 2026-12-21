@@ -36,7 +36,7 @@ interface Vocab { eventos: { nombre: string; que: string; campos: string[] }[]; 
 type Borrador = Omit<Regla, 'id' | 'de_fabrica' | 'que'> & { condicion_texto: string }
 
 const ETIQUETA_ACCION: Record<string, string> = { notificar: 'Avisar en la campana', tarea: 'Crear una tarea', publicar: 'Publicar en un canal del chat', telegram: 'Mandar al grupo de Telegram (si hay puente)' }
-const ETIQUETA_DESTINO: Record<string, string> = { responsable: 'al responsable', autor: 'a quien lo hizo', equipo: 'a todo el equipo', administradores: 'a quien administra' }
+const ETIQUETA_DESTINO: Record<string, string> = { responsable: 'al responsable', autor: 'a quien lo hizo', equipo: 'a todo el equipo', administradores: 'a quien administra', piden_firma: 'a quien eligió «Por firmar y enviar»' }
 const destinoTexto = (d: string) => ETIQUETA_DESTINO[d] ?? (d.startsWith('rol:') ? `al rol ${d.slice(4)}` : d.startsWith('canal:') ? `en el canal ${d.slice(6)}` : d)
 export const condicionTexto = (c: Record<string, unknown>) => Object.entries(c).map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(' | ') : String(v)}`).join(' y ')
 export const condicionDe = (texto: string): Record<string, string | string[]> => {

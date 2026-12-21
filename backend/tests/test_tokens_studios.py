@@ -106,6 +106,175 @@ def test_el_de_la_mediateca_no_lee_ni_toca_otra_cosa(ruta):
     assert e.value.status_code == 403 and "subir fotos" in e.value.detail
 
 
+def test_el_del_escaner_solo_deja_escaneos():
+    token, fila, usuario = _emitido(alcance="escaner", nombre="Teléfono")
+    assert _usar(token, _Sesion(fila, usuario), metodo="POST", ruta="/api/entradas/escaneos/subir") is usuario
+
+
+@pytest.mark.parametrize("ruta", ["/api/entradas/escaneos", "/api/entradas/escaneos/3", "/api/entradas/escaneos/3/analizar",
+                                  "/api/entradas/escaneos/subirX", "/api/entradas", "/api/entradas/12", "/api/entradas/analizar",
+                                  "/api/fototeca/subir", "/api/inteligencia/fichas", "/api/documentos",
+                                  "/api/cuenta/tokens-studios/codigo"])
+def test_el_del_escaner_no_lista_ni_abre_ni_registra(ruta):
+    token, fila, usuario = _emitido(alcance="escaner")
+    with pytest.raises(HTTPException) as e:
+        _usar(token, _Sesion(fila, usuario), ruta=ruta)
+    assert e.value.status_code == 403 and "escaneos por revisar" in e.value.detail
+
+
+@pytest.mark.parametrize("metodo, ruta", [("GET", "/api/semanas/recorrido"), ("POST", "/api/fototeca/subir")])
+def test_el_del_recorrido_lee_los_tramos_y_sube_las_fotos(metodo, ruta):
+    token, fila, usuario = _emitido(alcance="recorrido", nombre="Teléfono")
+    assert _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta) is usuario
+
+
+@pytest.mark.parametrize("ruta", ["/api/semanas", "/api/semanas/3", "/api/semanas/3/fotos-subir", "/api/semanas/recorridoX",
+                                  "/api/fototeca", "/api/fototeca/existen", "/api/fototeca/12/original", "/api/fototeca/lote",
+                                  "/api/fototeca/subirX", "/api/entradas/escaneos/subir", "/api/agenda/eventos",
+                                  "/api/inteligencia/fichas", "/api/documentos", "/api/cuenta/tokens-studios/codigo"])
+def test_el_del_recorrido_no_abre_nada_mas(ruta):
+    for metodo in ("GET", "POST", "DELETE"):
+        token, fila, usuario = _emitido(alcance="recorrido")
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta)
+        assert e.value.status_code == 403 and "recorrido" in e.value.detail
+
+
+def test_el_del_widget_lee_el_resumen_del_dia():
+    token, fila, usuario = _emitido(alcance="hoy", nombre="Teléfono", escritura=False)
+    assert _usar(token, _Sesion(fila, usuario), ruta="/api/telefono/hoy") is usuario
+
+
+@pytest.mark.parametrize("ruta", ["/api/telefono", "/api/telefono/hoyX", "/api/documentos", "/api/documentos/3", "/api/entradas",
+                                  "/api/agenda/hoy", "/api/agenda/eventos", "/api/tareas/resumen", "/api/notificaciones",
+                                  "/api/entradas/escaneos/subir", "/api/semanas/recorrido", "/api/fototeca/subir",
+                                  "/api/inteligencia/fichas", "/api/cuenta/tokens-studios/codigo"])
+def test_el_del_widget_no_abre_nada_mas(ruta):
+    for metodo in ("GET", "POST", "DELETE"):
+        token, fila, usuario = _emitido(alcance="hoy", escritura=False)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta)
+        assert e.value.status_code == 403 and "resumen del día" in e.value.detail
+
+
+def test_el_del_widget_no_escribe_ni_en_su_ruta():
+    token, fila, usuario = _emitido(alcance="hoy", escritura=False)
+    with pytest.raises(HTTPException) as e:
+        _usar(token, _Sesion(fila, usuario), metodo="POST", ruta="/api/telefono/hoy")
+    assert e.value.status_code == 403
+
+
+REUNION = "/api/reuniones/0b0e7c1a-5d2f-4c3b-9a8e-7f6d5c4b3a21"
+
+
+@pytest.mark.parametrize("metodo, ruta", [("GET", "/api/reuniones/aviso"), ("PUT", REUNION), ("PUT", f"{REUNION}/trozos/12"),
+                                          ("POST", f"{REUNION}/fin"), ("POST", f"{REUNION}/cerrar")])
+def test_el_de_la_grabadora_abre_y_envia_una_reunion(metodo, ruta):
+    token, fila, usuario = _emitido(alcance="grabadora", nombre="Teléfono")
+    assert _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta) is usuario
+
+
+@pytest.mark.parametrize("metodo, ruta", [
+    ("GET", "/api/reuniones"), ("GET", REUNION), ("GET", f"{REUNION}/audio"), ("HEAD", f"{REUNION}/audio"),   # ni listar, ni leer, ni oír
+    ("PATCH", REUNION), ("DELETE", REUNION), ("POST", f"{REUNION}/transcribir"), ("POST", REUNION),
+    ("GET", f"{REUNION}/trozos/1"), ("PUT", f"{REUNION}/trozos/1/x"), ("PUT", "/api/reuniones"), ("PUT", "/api/reuniones/"),
+    ("PUT", f"{REUNION}/fin"), ("PUT", f"{REUNION}/audio"), ("POST", "/api/reuniones/aviso"),
+    ("POST", "/api/entradas/escaneos/subir"), ("POST", "/api/fototeca/subir"), ("GET", "/api/telefono/hoy"), ("GET", "/api/documentos"),
+    ("GET", "/api/inteligencia/fichas"), ("POST", "/api/cuenta/tokens-studios/codigo")])
+def test_el_de_la_grabadora_no_abre_nada_mas(metodo, ruta):
+    token, fila, usuario = _emitido(alcance="grabadora")
+    with pytest.raises(HTTPException) as e:
+        _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta)
+    assert e.value.status_code == 403 and "reuniones que graba" in e.value.detail
+
+
+@pytest.mark.parametrize("metodo, ruta", [("GET", "/api/fototeca/celular/ordenes"), ("POST", "/api/fototeca/celular/ordenes/hechas")])
+def test_el_de_la_galeria_lee_lo_pedido_y_dice_que_hizo(metodo, ruta):
+    token, fila, usuario = _emitido(alcance="galeria", nombre="Teléfono")
+    assert _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta) is usuario
+    for otro in ("yachay", "mediateca", "escaner", "recorrido", "hoy", "grabadora"):
+        token, fila, usuario = _emitido(alcance=otro)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta)
+        assert e.value.status_code == 403
+
+
+@pytest.mark.parametrize("metodo, ruta", [
+    ("GET", "/api/fototeca"), ("GET", "/api/fototeca/celular"), ("PATCH", "/api/fototeca/celular"), ("POST", "/api/fototeca/celular/eliminar"),
+    ("DELETE", "/api/fototeca/celular/pendientes"), ("GET", "/api/fototeca/12"), ("DELETE", "/api/fototeca/12"), ("PATCH", "/api/fototeca/lote"),
+    ("POST", "/api/fototeca/subir"), ("GET", "/api/fototeca/celular/ordenes/hechas"), ("GET", "/api/documentos")])
+def test_el_de_la_galeria_no_abre_nada_mas(metodo, ruta):
+    token, fila, usuario = _emitido(alcance="galeria")
+    with pytest.raises(HTTPException) as e:
+        _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta)
+    assert e.value.status_code == 403 and "galería del teléfono" in e.value.detail
+
+
+def test_los_otros_tokens_no_envian_reuniones():
+    for alcance in ("yachay", "mediateca", "escaner", "recorrido", "hoy", "galeria"):
+        token, fila, usuario = _emitido(alcance=alcance)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo="PUT", ruta=REUNION)
+        assert e.value.status_code == 403
+
+
+def test_los_otros_tokens_no_leen_el_resumen_del_dia():
+    for alcance in ("yachay", "mediateca", "escaner", "recorrido", "grabadora"):
+        token, fila, usuario = _emitido(alcance=alcance)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), ruta="/api/telefono/hoy")
+        assert e.value.status_code == 403
+
+
+def test_el_de_las_llamadas_lee_quien_es_cada_telefono():
+    token, fila, usuario = _emitido(alcance="llamadas", nombre="Teléfono", escritura=False)
+    assert _usar(token, _Sesion(fila, usuario), ruta="/api/telefono/directorio") is usuario
+
+
+@pytest.mark.parametrize("ruta", ["/api/telefono/directorio/3", "/api/telefono/directorioX", "/api/telefono/hoy", "/api/telefono",
+                                  "/api/directorio/personas", "/api/directorio/personas/3", "/api/directorio/exportar",
+                                  "/api/directorio/instituciones", "/api/reuniones/aviso", "/api/fototeca/existen",
+                                  "/api/inteligencia/fichas", "/api/cuenta/tokens-studios/codigo"])
+def test_el_de_las_llamadas_no_abre_nada_mas(ruta):
+    for metodo in ("GET", "POST", "PUT", "DELETE"):
+        token, fila, usuario = _emitido(alcance="llamadas", escritura=False)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta)
+        assert e.value.status_code == 403 and "quién es cada teléfono" in e.value.detail
+
+
+def test_el_de_las_llamadas_no_escribe_ni_en_su_ruta():
+    for metodo in ("POST", "PUT", "PATCH", "DELETE"):
+        token, fila, usuario = _emitido(alcance="llamadas", escritura=False)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta="/api/telefono/directorio")
+        assert e.value.status_code == 403
+
+
+def test_los_otros_tokens_no_leen_el_directorio_del_telefono():
+    for alcance in set(seg.ALCANCES_STUDIO) - {"llamadas"}:
+        token, fila, usuario = _emitido(alcance=alcance)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), ruta="/api/telefono/directorio")
+        assert e.value.status_code == 403
+
+
+def test_los_otros_tokens_no_leen_el_recorrido():
+    for alcance in ("yachay", "mediateca", "escaner"):
+        token, fila, usuario = _emitido(alcance=alcance)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), ruta="/api/semanas/recorrido")
+        assert e.value.status_code == 403
+
+
+def test_los_otros_tokens_no_dejan_escaneos():
+    for alcance in ("yachay", "mediateca", "recorrido"):
+        token, fila, usuario = _emitido(alcance=alcance)
+        with pytest.raises(HTTPException) as e:
+            _usar(token, _Sesion(fila, usuario), metodo="POST", ruta="/api/entradas/escaneos/subir")
+        assert e.value.status_code == 403
+
+
 def test_de_solo_lectura_no_escribe():
     token, fila, usuario = _emitido(escritura=False)
     assert _usar(token, _Sesion(fila, usuario)) is usuario
@@ -188,3 +357,107 @@ def test_la_vista_nunca_lleva_el_token_ni_su_huella():
     vista = api._vista(fila, datetime.now(timezone.utc))
     assert vista["estado"] == "vigente" and vista["prefijo"] == fila.prefijo
     assert "token" not in vista and "huella" not in vista and "cv" not in vista
+
+
+# --- el código del teléfono (2026-12-21) ----------------------------------------------------------------------
+class _SesionCanje:
+    """Lo justo de AsyncSession para `canjear`: la cuenta, sus tokens vigentes y lo que se agrega."""
+
+    def __init__(self, usuario, vigentes=()):
+        self.usuario, self.vigentes, self.agregados, self.commits = usuario, list(vigentes), [], 0
+
+    async def get(self, _modelo, _id):
+        return self.usuario if self.usuario is not None and self.usuario.id == _id else None
+
+    async def execute(self, _consulta):
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: self.vigentes))
+
+    def add(self, fila):
+        self.agregados.append(fila)
+
+    async def flush(self):
+        pass
+
+    async def commit(self):
+        self.commits += 1
+
+
+def _canjear(codigo, sesion):
+    return asyncio.run(api.canjear(api.Canje(codigo=codigo, nombre="A57"), sesion))
+
+
+def _codigo(usuario, alcance="escaner"):
+    return asyncio.run(api.pedir_codigo(api.PedirCodigo(alcance=alcance), usuario))["codigo"]
+
+
+def test_el_codigo_se_cambia_una_sola_vez_por_un_token_del_escaner():
+    usuario = _persona()
+    sesion = _SesionCanje(usuario)
+    codigo = _codigo(usuario)
+    r = _canjear(codigo, sesion)
+    fila = next(x for x in sesion.agregados if isinstance(x, TokenStudio))
+    assert r["alcance"] == fila.alcance == "escaner" and r["cuenta"] == usuario.id and sesion.commits == 1
+    assert fila.huella == seg.huella_token_studio(r["token"]) and fila.cv == seg.huella_clave(usuario)
+    assert codigo not in api._CODIGOS                 # en memoria, solo su huella
+    with pytest.raises(HTTPException) as e:
+        _canjear(codigo, sesion)
+    assert e.value.status_code == 401
+
+
+@pytest.mark.parametrize("alcance, dias", [("escaner", seg.DIAS_STUDIO), ("recorrido", 21), ("hoy", seg.DIAS_STUDIO),
+                                           ("grabadora", seg.DIAS_STUDIO), ("galeria", seg.DIAS_STUDIO),
+                                           ("llamadas", seg.DIAS_STUDIO)])
+def test_cada_funcion_del_telefono_dura_lo_suyo(alcance, dias):
+    usuario = _persona()
+    sesion = _SesionCanje(usuario)
+    assert _canjear(_codigo(usuario, alcance), sesion)["alcance"] == alcance
+    fila = next(x for x in sesion.agregados if isinstance(x, TokenStudio))
+    assert fila.vence_en - fila.creado_en == timedelta(days=dias)
+    assert fila.escritura is (alcance not in ("hoy", "llamadas"))      # el del widget y el de las llamadas solo leen
+
+
+def test_los_codigos_de_dos_funciones_no_se_pisan():
+    usuario = _persona()
+    uno, otro = _codigo(usuario, "escaner"), _codigo(usuario, "recorrido")
+    assert _canjear(uno, _SesionCanje(usuario))["alcance"] == "escaner"
+    assert _canjear(otro, _SesionCanje(usuario))["alcance"] == "recorrido"
+
+
+def test_un_codigo_vencido_inventado_o_reemplazado_no_vale():
+    usuario = _persona()
+    viejo = api.nuevo_codigo(usuario, "escaner", datetime.now(timezone.utc) - timedelta(seconds=api.SEGUNDOS_CODIGO + 1))
+    primero = _codigo(usuario)
+    _codigo(usuario)
+    for codigo in (viejo, primero, "x" * 43):
+        with pytest.raises(HTTPException) as e:
+            _canjear(codigo, _SesionCanje(usuario))
+        assert e.value.status_code == 401
+
+
+@pytest.mark.parametrize("cambio", [{"activo": False}, {"debe_cambiar_clave": True}, {"clave_hash": "hash-2"}])
+def test_el_codigo_cae_con_la_cuenta_o_con_la_clave(cambio):
+    codigo = _codigo(_persona())
+    with pytest.raises(HTTPException) as e:
+        _canjear(codigo, _SesionCanje(_persona(**cambio)))
+    assert e.value.status_code == 401
+
+
+def test_solo_el_alcance_del_telefono_va_por_codigo_y_no_se_emite_a_mano():
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(api.pedir_codigo(api.PedirCodigo(alcance="mediateca"), _persona()))
+    assert e.value.status_code == 422
+    for alcance in seg.ALCANCES_TELEFONO:
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(api.crear(api.NuevoToken(alcance=alcance), _persona(), _SesionCanje(_persona())))
+        assert e.value.status_code == 422
+
+
+def test_un_telefono_mas_revoca_el_mas_viejo():
+    usuario = _persona()
+    vigentes = [_emitido(usuario, id=i, alcance="escaner")[1] for i in (9, 8, 7)]    # el más nuevo primero
+    _canjear(_codigo(usuario), _SesionCanje(usuario, vigentes))
+    assert [v.revocado_en is None for v in vigentes] == [True, True, False]
+
+
+def test_desde_telegram_no_se_pide_el_codigo():
+    assert seg.vedado_en_telegram("/api/cuenta/tokens-studios/codigo", "POST")

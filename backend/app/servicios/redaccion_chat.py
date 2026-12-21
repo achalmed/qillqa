@@ -342,13 +342,23 @@ def recibido(d: dict, hoy: date, que: str = "registrada") -> str:
     con_accion = atencion not in ("", "conocimiento")
     plazo = _fecha(d.get("plazo"))
     restantes = (plazo - hoy).days if plazo else None
+    # La fecha que cuenta es la del evento cuando la Mesa de Partes la da (`plazo_origen` = «evento», 2026-12-16): una
+    # invitación al 14 y 15 de diciembre decía «PLAZO: 25/11/2026 (vencido hace 21 días)», los 2 días hábiles que la
+    # regla pone a todo lo que hay que agendar.
+    evento = _t(d, "plazo_origen") == "evento"
+    if not plazo:
+        linea_plazo = "⏳ PLAZO: sin plazo explícito" if con_accion else ""
+    elif evento:
+        linea_plazo = f"🗓️ FECHA DEL EVENTO: {ddmm(plazo)} " + ("(ya pasó)" if restantes < 0 else faltan(plazo, hoy).replace("vence hoy", "es hoy"))
+    else:
+        linea_plazo = f"⏳ PLAZO: {ddmm(plazo)} {faltan(plazo, hoy)}"
     # La acción y la prioridad que confirmó una persona al registrar (2026-11-14) mandan sobre la regla.
     accion = _t(d, "aviso_accion") or ACCION.get(atencion, atencion.replace("_", " ").capitalize() + "." if atencion else "")
     cierre = [
         _si("✅ ACCIÓN REQUERIDA: ", accion),
         _si("👤 Responsable: ", _t(d, "responsable")),
-        f"⏳ PLAZO: {ddmm(plazo)} {faltan(plazo, hoy)}".strip() if plazo else ("⏳ PLAZO: sin plazo explícito" if con_accion else ""),
-        f"🚦 PRIORIDAD: {PRIORIDAD_FIJADA.get(_t(d, 'aviso_prioridad')) or prioridad(restantes, con_accion)}",
+        linea_plazo.strip(),
+        f"🚦 PRIORIDAD: {PRIORIDAD_FIJADA.get(_t(d, 'aviso_prioridad')) or prioridad(restantes, con_accion, agenda=evento)}",
     ]
     if d.get("fuera_de_plazo"):
         cierre.insert(0, "⚠️ Llegó fuera del plazo de subsanación.")
@@ -420,7 +430,7 @@ def agenda(d: dict, ahora: datetime, recordatorio: bool = False, reprogramada: b
         cabecera = "🏛️ *PLENO — NUEVA SESIÓN*"
     elif tipo == "comision":
         cabecera = "👥 *COMISIÓN — NUEVA SESIÓN*"
-    elif confirma:
+    elif confirma and not confirma.get("va_igual"):
         # La entidad concedió lo que el despacho pidió en su oficio (2026-12-11, Edison: «no es solicitud, es reunión
         # confirmada a nuestro documento»): se dice así, con el oficio nuestro y el que la confirma.
         cabecera = "✅ *REUNIÓN CONFIRMADA POR LA ENTIDAD*"
@@ -435,7 +445,9 @@ def agenda(d: dict, ahora: datetime, recordatorio: bool = False, reprogramada: b
         _si("🏷️ ", TIPOS.get(tipo, "") if tipo not in ("", "otro") else ""),
         _si("↩️ A nuestro: ", _t(confirma, "nuestro") if confirma else ""),
         _si("📨 La confirma: ", _t(confirma, "recibido") if confirma else ""),
-        "📨 Confirmada sin documento de respuesta" if confirma and not _t(confirma, "recibido") else "",
+        "📨 Confirmada sin documento de respuesta" if confirma and not _t(confirma, "recibido") and not confirma.get("va_igual") else "",
+        # La entidad no confirmó y el despacho decidió ir igual (2026-12-16, Edison: «no es reunión confirmada»).
+        "📨 Sin confirmación de la entidad: vamos igual" if confirma and confirma.get("va_igual") else "",
         _si("📅 Fecha: ", dia_largo(inicio or d.get("inicio"))),
         f"🕒 Hora: {hora}",
         _si("↩️ Antes: ", _antes(d) if reprogramada else ""),
@@ -1072,6 +1084,10 @@ async def datos_de_recibido(sesion, e: dict, d: dict) -> dict:
     responsable, la entidad y los documentos propios. Lo usan `componer` y la vista previa (`vista_previa_recibido`)."""
     d.update({k: e.get(k) for k in ("documento", "clase", "remitente", "remitente_cargo", "fecha_documento", "fecha_recepcion",
                                     "via", "std_numero", "resumen", "atencion", "plazo")})
+    # La fecha que cuenta, no la que puso la regla (2026-12-16): la Mesa de Partes da `plazo_limite` y de dónde sale
+    # (`plazo_origen`: «fijado», «evento» o «sugerido»), lo mismo que ve la pantalla y que decide si venció.
+    if e.get("plazo_limite"):
+        d["plazo"], d["plazo_origen"] = e["plazo_limite"], e.get("plazo_origen") or ""
     d.update({"asunto": e.get("asunto") or e.get("documento"), "responsable": e.get("responsable") or await _nombre(sesion, e.get("responsable_id"))})
     if e.get("respuesta_documento_id"):
         d["respuesta"] = (await _datos_documento(sesion, e["respuesta_documento_id"])).get("numero", "")
@@ -1140,6 +1156,21 @@ def pide_reunion(asunto: str) -> bool:
     return t.startswith("solicit") and "reunion" in t
 
 
+def sin_documento_de_respuesta(nuestro: str, asistencia: dict | None) -> dict | None:
+    """Sin recibido que la conceda, ¿la confirmó la entidad? Lo dice la respuesta anotada de cada invitado (2026-12-16,
+    Edison, por SEDA y la SUNASS, que no confirmaron y a las que se va igual: «no es reunión confirmada»): confirmada si
+    todos confirmaron; «vamos igual» (`va_igual`) si alguno no confirmó y el despacho decidió ir; None si alguno no
+    respondió o pide otra cosa. Sin respuestas anotadas (antes de existir), como el 2026-12-13: la confirmó. Pura."""
+    a = asistencia or {}
+    if not a.get("invitados"):
+        return {"nuestro": nuestro, "recibido": ""}
+    if a.get("todos"):
+        return {"nuestro": nuestro, "recibido": ""}
+    if a.get("decidido"):
+        return {"nuestro": nuestro, "recibido": "", "va_igual": True}
+    return None
+
+
 async def _confirmacion_de_evento(sesion, evento_id: int | None) -> dict | None:
     """{nuestro, recibido} si la actividad la confirmó una entidad en respuesta a un documento de la entidad (2026-12-11):
     el número vigente del nuestro y el del recibido que la concede, con quien lo firma. None si no es el caso o algo
@@ -1165,7 +1196,7 @@ async def _confirmacion_de_evento(sesion, evento_id: int | None) -> dict | None:
         for doc_id in [i for v in vinculos if (i := _id(v, "doc"))]:
             d = await _datos_documento(sesion, doc_id)
             if d.get("numero") and pide_reunion(d.get("asunto") or ""):
-                return {"nuestro": d["numero"], "recibido": ""}
+                return sin_documento_de_respuesta(d["numero"], (ficha or {}).get("asistencia"))
     except Exception:  # noqa: BLE001 — sin ese dato, la cabecera de siempre
         log.warning("No se pudo leer qué recibido confirma la actividad %s.", evento_id, exc_info=True)
     return None

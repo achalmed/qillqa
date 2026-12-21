@@ -4,12 +4,12 @@
  * información»). Tres pasos en una ventana:
  *   1. Se escribe la lista como salga y se copia el PROMPT (que la lleva dentro) a un asistente con búsqueda web: es
  *      él quien busca el nombre oficial de cada entidad y cita la fuente.
- *   2. Se pega aquí el YAML que devuelve.
+ *   2. Se pega aquí el YAML que devuelve, o se sube el archivo .yml en que se guardó (2026-12-21).
  *   3. REVISIÓN: cada contacto como quedaría, el que ya está en el directorio con lo que cambia en su ficha, los avisos
  *      (entidad que no está, lugar que no se reconoce, datos por confirmar) y su acción. Nada se guarda antes.
  * La lectura, los duplicados y la validación son del servidor (servicios/lista_contactos.py y la ficha del Directorio).
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -24,6 +24,7 @@ import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import { api } from '../../api'
 import { ESCALA, PESO } from '../../diseno'
 import { PALETA } from '../../paleta'
@@ -44,6 +45,7 @@ export default function CargarLista({ abierto, alCerrar, alTerminar }: {
 }) {
   const celular = useMediaQuery(useTheme().breakpoints.down('sm'))
   const [plantilla, setPlantilla] = useState<{ prompt: string; marca: string } | null>(null)
+  const entrada = useRef<HTMLInputElement>(null)
   const [lista, setLista] = useState('')
   const [yaml, setYaml] = useState('')
   const [copiado, setCopiado] = useState(false)
@@ -81,6 +83,16 @@ export default function CargarLista({ abierto, alCerrar, alTerminar }: {
       window.setTimeout(() => setCopiado(false), 2500)
     } catch {
       setError('No se pudo copiar: el navegador no dio permiso.')
+    }
+  }
+
+  // El archivo solo llena el cuadro: se revisa y se guarda igual que lo pegado.
+  const leerArchivo = async (archivo: File) => {
+    try {
+      setYaml(await archivo.text())
+      setError('')
+    } catch {
+      setError('No se pudo leer el archivo.')
     }
   }
 
@@ -156,7 +168,12 @@ export default function CargarLista({ abierto, alCerrar, alTerminar }: {
                 Péguelo en un asistente con búsqueda en internet. Busca el nombre oficial de cada entidad y devuelve la lista en YAML, con su fuente.
               </Typography>
             </Box>
-            {paso(2, 'Pegue aquí lo que le devolvió', 'El bloque YAML completo. Antes de guardar verá cada contacto y lo que cambia.')}
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }}>
+              {paso(2, 'Pegue aquí lo que le devolvió', 'El bloque YAML completo. Antes de guardar verá cada contacto y lo que cambia.')}
+              <Button variant="outlined" startIcon={<UploadFileOutlinedIcon />} onClick={() => entrada.current?.click()}>Subir el archivo</Button>
+              <input ref={entrada} hidden type="file" accept=".yml,.yaml,.txt" aria-label="Archivo YAML de la lista"
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void leerArchivo(f) }} />
+            </Box>
             <TextField multiline minRows={6} maxRows={14} value={yaml} onChange={(e) => setYaml(e.target.value)} placeholder={'contactos:\n  - nombres: …'}
               inputProps={{ 'aria-label': 'El YAML que devolvió el asistente', spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: ESCALA.nota } }} />
           </>

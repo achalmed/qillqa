@@ -139,7 +139,8 @@ VOCABULARIO: dict[str, dict] = {
 ACCIONES = ("notificar", "tarea", "publicar", "telegram")
 # Eventos tras los cuales se recomponen las copias vinculadas a la entidad (servicios/etiquetas.propagar).
 PROPAGAN = {"documento.numerado", "documento.estado"}
-DESTINOS_FIJOS = ("responsable", "autor", "equipo", "administradores")
+# «piden_firma»: quien encendió «Por firmar y enviar» en Mi perfil → Avisos y sonidos (2026-12-21, clases_aviso.py).
+DESTINOS_FIJOS = ("responsable", "autor", "equipo", "administradores", "piden_firma")
 ROLES = ("administrador", "secretaria", "asesor", "diputado", "prensa")
 
 # Los tipos de la Agenda que van a su tema «Agenda»; el Pleno y las comisiones van a los suyos (2026-11-09: un aviso en
@@ -395,6 +396,16 @@ TEXTOS_ANTERIORES: dict[str, tuple[str, ...]] = {
     "canal-noticia-nacional-internacional": ("Noticia: {titular} · {medio}",),
     "canal-noticia-local-regional": ("Noticia: {titular} · {medio}",),
 }
+# Lo que espera firma o envío, a la campana de quien lo pidió (2026-12-21, avisos por clase): los mismos hechos que mueven el
+# tema «Por firmar y enviar». Nadie lo recibe hasta encenderlo en Mi perfil.
+FABRICA += [
+    {"de_fabrica": "aviso-por-firmar", "evento": "documento.numerado", "nombre": "Avisar cada documento por firmar a quien lo eligió en Mi perfil",
+     "condicion": {}, "accion": "notificar", "destino": "piden_firma", "texto": "Por firmar {numero}: «{asunto}».", "activa": True},
+    {"de_fabrica": "aviso-por-firmar-de-nuevo", "evento": "documento.estado", "nombre": "Avisar lo que volvió a esperar firma a quien lo eligió en Mi perfil",
+     "condicion": {"estado": "APROBADO"}, "accion": "notificar", "destino": "piden_firma", "texto": "Por firmar otra vez {numero}: «{asunto}».", "activa": True},
+    {"de_fabrica": "aviso-por-enviar", "evento": "documento.estado", "nombre": "Avisar cada documento firmado por enviar a quien lo eligió en Mi perfil",
+     "condicion": {"estado": "FIRMADO"}, "accion": "notificar", "destino": "piden_firma", "texto": "Por enviar {numero}: «{asunto}».", "activa": True},
+]
 # Lo que SALE del tablero: el documento que vuelve a borrador o se archiva deja de verse en sus temas.
 # Una actividad descartada: su aviso deja de verse en estos temas, sin mandar otro (2026-11-24).
 SALEN_AL_DESCARTAR = ("agenda", "pleno", "comisiones", "representacion")
@@ -470,6 +481,10 @@ async def destinatarios(sesion: AsyncSession, destino: str, datos: dict, emitido
         ids |= set((await sesion.execute(select(Usuario.id).where(Usuario.activo.is_(True), Usuario.rol != "invitado"))).scalars().all())
     elif d == "administradores":
         ids |= set((await sesion.execute(select(Usuario.id).where(Usuario.activo.is_(True), Usuario.rol == "administrador"))).scalars().all())
+    elif d == "piden_firma":
+        from app.servicios import clases_aviso
+
+        ids |= await clases_aviso.quienes_piden(sesion, "firma")
     elif d.startswith("rol:"):
         ids |= set((await sesion.execute(select(Usuario.id).where(Usuario.activo.is_(True), Usuario.rol == d[4:]))).scalars().all())
     elif d.startswith("usuario:"):
@@ -494,7 +509,7 @@ async def _aplicar(sesion: AsyncSession, regla: ReglaEvento, ev: EventoSistema) 
     if regla.accion == "notificar":
         ids = await destinatarios(sesion, regla.destino, ev.datos, ev.emitido_por)
         for uid in ids:
-            notificaciones.crear(sesion, uid, texto[:400], "regla", destino=ev.entidad, evitar=ev.emitido_por)
+            notificaciones.crear(sesion, uid, texto[:400], "firma" if regla.destino == "piden_firma" else "regla", destino=ev.entidad, evitar=ev.emitido_por)
         return f"notificar→{len(ids)}"
     # Un módulo apagado en Administración (2026-10-18) no recibe nada de las reglas.
     from app.servicios import modulos
@@ -614,6 +629,11 @@ async def desde_bus(evento) -> None:
                 from app.servicios import avisos_chat
 
                 ev.acciones = [*(ev.acciones or []), *[await avisos_chat.retirar_del_tablero(sesion, ev.entidad, f) for f in SALEN_AL_DESCARTAR]]
+            if evento.tipo == "evento.creado":
+                # Una actividad nueva de hoy entra también a la programación ya publicada (2026-12-16, Edison).
+                from app.servicios import avisos_chat
+
+                await avisos_chat.refrescar_programacion(sesion)
             if evento.tipo in PONEN_AL_DIA:
                 # Lo demás que la nombra en el chat, al día, DESPUÉS de publicar el aviso nuevo en la misma bandeja: el chat
                 # ya retiró el anterior y no lo edita (2026-11-24). Sin regla encendida, el aviso de siempre se edita.

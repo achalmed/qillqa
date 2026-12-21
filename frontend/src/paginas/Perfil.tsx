@@ -4,6 +4,7 @@
  *   ┌ foto grande con el botón de cámara · nombre · «Info» ┐
  *   │ Nombre · Celular · Correo · DNI · Cargo · Rol · Usuario │  ← filas tocables
  *   └ Cambiar contraseña (la página de siempre, /clave)     ┘
+ *     Entrar con la huella (2026-12-21, componentes/perfil/Huella.tsx): activarla en este equipo y quitarla.
  *     Tokens de los studios (2026-11-17, componentes/perfil/TokensStudios.tsx): emitir y revocar el de Yachay.
  *
  * Cada fila abre su edición en una hoja inferior (diálogo en escritorio) que guarda SOLO ese
@@ -41,6 +42,7 @@ import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined'
+import AndroidIcon from '@mui/icons-material/Android'
 import AlternateEmailIcon from '@mui/icons-material/AlternateEmail'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -49,19 +51,25 @@ import LockResetIcon from '@mui/icons-material/LockReset'
 import SdStorageOutlinedIcon from '@mui/icons-material/SdStorageOutlined'
 import MailOutlineIcon from '@mui/icons-material/MailOutline'
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
+import PhoneCallbackOutlinedIcon from '@mui/icons-material/PhoneCallbackOutlined'
 import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined'
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
+import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined'
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline'
+import { llamadasEnElTelefono, widgetEnElTelefono } from '../abrirTelefono'
 import { api, borrarDatosDeEsteEquipo, subirArchivo } from '../api'
 import Marco from '../componentes/Marco'
 import { FranjaTitulo } from '@qillqa/tiqsi'
 import AvatarPersona from '../componentes/perfil/AvatarPersona'
 import AvisosYSonidos from '../componentes/perfil/AvisosYSonidos'
+import Huella from '../componentes/perfil/Huella'
 import TokensStudios from '../componentes/perfil/TokensStudios'
 import { abrirTarjeta, ponerVersion } from '../componentes/perfil/fotos'
 import { useVentanaVisible } from '@qillqa/rimay/publico'
 import { PALETA } from '../paleta'
+import { equipoDe, leerApp, situacion, type AppPublicada } from '../appAndroid'
+import { elTelefonoPuede, versionDeLaApp } from '../telefono'
 import { ETIQUETA_ROL, MAX_ACERCA, celularLegible, errorDe, nombresParaEditar, normalizarCelular, type MiPerfil } from '../perfil'
 
 type Campo = 'nombre' | 'celular' | 'email' | 'dni' | 'cargo' | 'acerca'
@@ -133,6 +141,23 @@ function DatosDelEquipo({ alAviso }: { alAviso: (t: string) => void }) {
         </Box>
       </Dialog>
     </>
+  )
+}
+
+/** La app de Android (2026-12-21): descargarla o saber si hay una más nueva. En un iPhone no sirve, y no sale. */
+function AppAndroid() {
+  const navegar = useNavigate()
+  const [app, setApp] = useState<AppPublicada | null>(null)
+  useEffect(() => { void leerApp().then(setApp).catch(() => undefined) }, [])
+  const equipo = equipoDe(navigator.userAgent)
+  if (!app || equipo === 'iphone') return null
+  const como = situacion(app.codigo, versionDeLaApp())
+  const valor = como === 'nueva' ? 'Hay una versión nueva' : como === 'al_dia' ? 'Tiene la última versión' : 'Instalar la app'
+  return (
+    <Tarjeta>
+      <Fila icono={<AndroidIcon />} etiqueta={`App para Android · ${app.version}`} valor={valor}
+        ayuda={como === 'fuera' ? 'Escanear, grabar reuniones, el widget del día y saber quién llama.' : undefined} alPulsar={() => navegar('/instalar-app')} />
+    </Tarjeta>
   )
 }
 
@@ -436,12 +461,31 @@ export default function Perfil() {
             <ComoAbrir alAviso={setAviso} />
           </Tarjeta>
 
+          {/* Solo dentro de la app de Android, que es quien lo pone en la pantalla de inicio (telefono.ts, 2026-12-21). */}
+          {elTelefonoPuede('hoy') && (
+            <Tarjeta>
+              <Fila icono={<WidgetsOutlinedIcon />} etiqueta="Pantalla de inicio" valor="Widget «Hoy»"
+                ayuda="Por firmar y enviar, la agenda de hoy y sus recibidos, sin abrir Qillqa." alPulsar={() => void widgetEnElTelefono()} />
+            </Tarjeta>
+          )}
+
+          <AppAndroid />
+
+          {/* También solo en esa app; la cuenta de invitado no se lleva el Directorio (backend/app/api/telefono.py). */}
+          {elTelefonoPuede('llamadas') && perfil.rol !== 'invitado' && (
+            <Tarjeta>
+              <Fila icono={<PhoneCallbackOutlinedIcon />} etiqueta="Llamadas" valor="Saber quién llama"
+                ayuda="El nombre, el cargo y la institución del Directorio al recibir una llamada." alPulsar={() => void llamadasEnElTelefono()} />
+            </Tarjeta>
+          )}
+
           <Tarjeta>
             <MostrarPresencia alAviso={setAviso} />
           </Tarjeta>
 
           <Tarjeta>
             <Fila icono={<LockResetIcon />} etiqueta="Seguridad" valor="Cambiar contraseña" alPulsar={() => navegar('/clave')} />
+            <Huella Fila={Fila} alAviso={setAviso} />
             {perfil.rol !== 'invitado' && <TokensStudios Fila={Fila} alAviso={setAviso} />}
           </Tarjeta>
 

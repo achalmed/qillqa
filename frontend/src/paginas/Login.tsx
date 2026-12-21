@@ -12,7 +12,9 @@ import TextField from '@mui/material/TextField'
 import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
+import FingerprintIcon from '@mui/icons-material/Fingerprint'
 import { api, recordarClaveTemporal } from '../api'
+import { entrarConHuella, huellaDisponible, motivoHuella } from '../huella'
 import { alCambiarEntorno, esInstanciaPrueba, esPrueba, preguntarEntorno } from '../entornoPrueba'
 import { destinoDespuesDeEntrar } from './Ir'
 import { ANCHO_MINIMO, leerDivision } from '../division'
@@ -20,7 +22,7 @@ import { motivoGuardado } from '../miniAppTelegram.ts'
 
 interface RespuestaLogin {
   token: string
-  usuario: { nombre: string; rol: string; debe_cambiar_clave?: boolean; debe_completar_datos?: boolean; generador_prompts?: boolean }
+  usuario: { nombre: string; cuenta: string; rol: string; debe_cambiar_clave?: boolean; debe_completar_datos?: boolean; generador_prompts?: boolean }
 }
 
 export default function Login() {
@@ -39,6 +41,9 @@ export default function Login() {
   // persona delante de un formulario que no sabe por qué le piden.
   const [error, setError] = useState(motivoGuardado)
   const [cargando, setCargando] = useState(false)
+  // «Entrar con la huella» (2026-12-21, `huella.ts`): solo si el equipo la tiene y Qillqa la admite en esta dirección.
+  const [conHuella, setConHuella] = useState(false)
+  useEffect(() => { void huellaDisponible().then(setConHuella) }, [])
   // «¿Olvidaste tu contraseña?»: avisa al administrador, que restablece la
   // cuenta a su clave inicial. No hay correo de recuperación porque el sistema
   // no guarda correos de los usuarios (ver api/auth.py::olvide_mi_clave).
@@ -62,6 +67,37 @@ export default function Login() {
     }
   }
 
+  /** Con la sesión en la mano: se guarda y se va a donde toque. Lo mismo con la contraseña y con la huella. */
+  const abrirSesion = (datos: RespuestaLogin, cuenta: string) => {
+    localStorage.setItem('qillqa_token', datos.token)
+    localStorage.setItem('qillqa_usuario', cuenta)
+    localStorage.setItem('qillqa_nombre', datos.usuario.nombre)
+    localStorage.setItem('qillqa_rol', datos.usuario.rol)
+    // La página «Generador de prompts», solo para su dueño (2026-11-16).
+    localStorage.setItem('qillqa_generador_prompts', datos.usuario.generador_prompts ? 'si' : 'no')
+    // Clave TEMPORAL (la puso el administrador y viajó por un mensaje): antes
+    // de nada, la persona elige la suya. El servidor también lo exige, así
+    // que esto solo evita el rebote feo de entrar y ser expulsado.
+    // Datos al primer ingreso (2026-10-18): después de la contraseña (si es temporal), sus datos.
+    if (datos.usuario.debe_completar_datos) localStorage.setItem('qillqa_datos_pendientes', 'si')
+    else localStorage.removeItem('qillqa_datos_pendientes')
+    localStorage.setItem('qillqa_pasos_ingreso', datos.usuario.debe_cambiar_clave && datos.usuario.debe_completar_datos ? '2' : '1')
+    if (datos.usuario.debe_cambiar_clave) {
+      localStorage.setItem('qillqa_clave_temporal', 'si')
+      recordarClaveTemporal(clave.trim())
+      navegar('/clave', { replace: true })
+      return
+    }
+    localStorage.removeItem('qillqa_clave_temporal')
+    if (datos.usuario.debe_completar_datos) { navegar('/bienvenida', { replace: true }); return }
+    const destino = destinoDespuesDeEntrar()
+    // Con una vista dividida guardada en este aparato, se vuelve a ella tal como estaba (2026-12-13): el marco de
+    // paneles solo se arma al CARGAR la página, así que aquí se carga, y no se navega por dentro.
+    const dividida = leerDivision()
+    if (dividida && window.innerWidth >= ANCHO_MINIMO) { window.location.replace(destino ?? dividida.afuera); return }
+    navegar(destino ?? '/', { replace: true })
+  }
+
   const entrar = async (evento: React.FormEvent) => {
     evento.preventDefault()
     setError('')
@@ -71,35 +107,22 @@ export default function Login() {
         method: 'POST',
         body: JSON.stringify({ usuario: usuario.trim(), clave: clave.trim() }),
       })
-      localStorage.setItem('qillqa_token', datos.token)
-      localStorage.setItem('qillqa_usuario', usuario.trim())
-      localStorage.setItem('qillqa_nombre', datos.usuario.nombre)
-      localStorage.setItem('qillqa_rol', datos.usuario.rol)
-      // La página «Generador de prompts», solo para su dueño (2026-11-16).
-      localStorage.setItem('qillqa_generador_prompts', datos.usuario.generador_prompts ? 'si' : 'no')
-      // Clave TEMPORAL (la puso el administrador y viajó por un mensaje): antes
-      // de nada, la persona elige la suya. El servidor también lo exige, así
-      // que esto solo evita el rebote feo de entrar y ser expulsado.
-      // Datos al primer ingreso (2026-10-18): después de la contraseña (si es temporal), sus datos.
-      if (datos.usuario.debe_completar_datos) localStorage.setItem('qillqa_datos_pendientes', 'si')
-      else localStorage.removeItem('qillqa_datos_pendientes')
-      localStorage.setItem('qillqa_pasos_ingreso', datos.usuario.debe_cambiar_clave && datos.usuario.debe_completar_datos ? '2' : '1')
-      if (datos.usuario.debe_cambiar_clave) {
-        localStorage.setItem('qillqa_clave_temporal', 'si')
-        recordarClaveTemporal(clave.trim())
-        navegar('/clave', { replace: true })
-        return
-      }
-      localStorage.removeItem('qillqa_clave_temporal')
-      if (datos.usuario.debe_completar_datos) { navegar('/bienvenida', { replace: true }); return }
-      const destino = destinoDespuesDeEntrar()
-      // Con una vista dividida guardada en este aparato, se vuelve a ella tal como estaba (2026-12-13): el marco de
-      // paneles solo se arma al CARGAR la página, así que aquí se carga, y no se navega por dentro.
-      const dividida = leerDivision()
-      if (dividida && window.innerWidth >= ANCHO_MINIMO) { window.location.replace(destino ?? dividida.afuera); return }
-      navegar(destino ?? '/', { replace: true })
+      abrirSesion(datos, usuario.trim())
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo iniciar sesión.')
+    } finally {
+      setCargando(false)
+    }
+  }
+
+  const entrarHuella = async () => {
+    setError('')
+    setCargando(true)
+    try {
+      const datos = await entrarConHuella<RespuestaLogin>()
+      abrirSesion(datos, datos.usuario.cuenta)
+    } catch (e) {
+      setError(motivoHuella(e, 'entrar'))
     } finally {
       setCargando(false)
     }
@@ -164,6 +187,11 @@ export default function Login() {
           >
             Ingresar
           </Button>
+          {conHuella && (
+            <Button fullWidth size="large" variant="outlined" startIcon={<FingerprintIcon />} sx={{ mt: 1.25 }} disabled={cargando} onClick={() => void entrarHuella()}>
+              Entrar con la huella
+            </Button>
+          )}
           <Box sx={{ textAlign: 'center', mt: 1.5 }}>
             <Link
               component="button"

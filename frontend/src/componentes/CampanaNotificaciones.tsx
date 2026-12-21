@@ -65,6 +65,7 @@ export function rutaAviso(a: { documento_id: number | null; proyecto_id?: number
   if (a.destino?.startsWith('op:')) return 'openproject'
   // Bandeja de entrada (2026-10-06): el aviso abre la ficha del documento recibido.
   if (a.destino?.startsWith('entrada:')) return `/recibidos?ver=${a.destino.slice(8)}`
+  if (a.destino?.startsWith('reunion:')) return `/reuniones?ver=${a.destino.slice(8)}`
   if (a.documento_id) return `/documentos/${a.documento_id}`
   if (a.proyecto_id) return `/proyectos/${a.proyecto_id}${a.destino ? `?ir=${encodeURIComponent(a.destino)}` : ''}`
   // Tareas y Agenda (2026-10-06): avisos de tareas y eventos sin documento ni proyecto.

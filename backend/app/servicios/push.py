@@ -19,6 +19,9 @@ dispositivo (RFC 8291) y lo firma con su clave PRIVADA VAPID (RFC 8292); el serv
   la docstring de esa función.
 - **Acuse de recibo**: el aviso lleva una firma HMAC (`firma_acuse`) con la que el service worker,
   que no tiene la sesión, confirma la llegada (`POST /api/push/recibido`): ese es el segundo ✓.
+- **Marcar visto** (2026-12-21): el aviso de la campana lleva otra firma con la misma clave (`firma_visto`), que vale
+  solo para marcar leído ESE aviso de ESA cuenta (`POST /api/push/visto`), desde el botón del aviso.
+- **Por clase** (2026-12-21): `enviar` deja fuera a quien apagó la clase del aviso (servicios/clases_aviso.py).
 
 Límite honesto (Android): el SONIDO de una notificación lo decide el sistema operativo (canal de
 notificaciones de Chrome); la Web no puede poner un sonido propio por aviso. Lo propio de Qillqa
@@ -34,7 +37,9 @@ import hashlib
 import hmac
 import json
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,14 +80,36 @@ def generar_claves() -> tuple[str, str]:
     return b64url(publica), pem
 
 
-def firma_acuse(usuario_id: int, canal_id: int, mensaje_id: int) -> str:
-    """HMAC corto con el secreto de la sesión: prueba que el acuse lo pide el aviso que mandó Qillqa."""
+def _firmar(mensaje: str) -> str:
+    """HMAC corto con el secreto de la sesión: prueba que lo pide el aviso que mandó Qillqa."""
     clave = hashlib.sha256(b"qillqa-push-acuse:" + config.jwt_secret.encode()).digest()
-    return hmac.new(clave, f"{usuario_id}:{canal_id}:{mensaje_id}".encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.new(clave, mensaje.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def firma_acuse(usuario_id: int, canal_id: int, mensaje_id: int) -> str:
+    """La firma con que el dispositivo confirma que le llegó un mensaje del chat."""
+    return _firmar(f"{usuario_id}:{canal_id}:{mensaje_id}")
 
 
 def acuse_valido(usuario_id: int, canal_id: int, mensaje_id: int, firma: str) -> bool:
     return hmac.compare_digest(firma_acuse(usuario_id, canal_id, mensaje_id), (firma or "")[:32])
+
+
+def firma_visto(usuario_id: int, aviso_id: int) -> str:
+    """La firma del botón «Marcar visto». Empieza por «visto:», que un acuse (tres números) nunca puede formar: una
+    firma no sirve para la otra acción."""
+    return _firmar(f"visto:{int(usuario_id)}:{int(aviso_id)}")
+
+
+def visto_valido(usuario_id: int, aviso_id: int, firma: str) -> bool:
+    return hmac.compare_digest(firma_visto(usuario_id, aviso_id), (firma or "")[:32])
+
+
+def etiqueta_aviso(documento_id: int | None, proyecto_id: int | None, destino: str, tipo: str) -> str:
+    """La etiqueta que agrupa: lo nuevo de una misma cosa renueva su aviso, y dos cosas distintas son dos avisos (dos
+    documentos encargados no se pisan, ni «Marcar visto» en uno toca al otro)."""
+    donde = f"doc:{documento_id}" if documento_id else f"pl:{proyecto_id}:{destino}" if proyecto_id else destino
+    return f"aviso-{donde or tipo or 'qillqa'}"[:60]
 
 
 def ruta_aviso(documento_id: int | None, proyecto_id: int | None, destino: str) -> str:
@@ -90,6 +117,8 @@ def ruta_aviso(documento_id: int | None, proyecto_id: int | None, destino: str) 
     d = destino or ""
     if d.startswith("entrada:"):
         return f"/recibidos?ver={d[8:]}"
+    if d.startswith("reunion:"):
+        return f"/reuniones?ver={d[8:]}"
     if documento_id:
         return f"/documentos/{documento_id}"
     if proyecto_id:
@@ -114,12 +143,14 @@ def recortar(texto: str, maximo: int = 180) -> str:
     return t if len(t) <= maximo else t[: maximo - 1] + "…"
 
 
-def carga(titulo: str, cuerpo: str, url: str, tag: str, *, clase: str = "aviso", acuse: dict | None = None) -> dict:
+def carga(titulo: str, cuerpo: str, url: str, tag: str, *, clase: str = "aviso", acuse: dict | None = None,
+          visto: dict | None = None) -> dict:
     """Lo que viaja cifrado al service worker. El aspecto (vibración, ícono, insignia) va aquí y
-    no en el worker para poder cambiarlo sin publicar la web."""
+    no en el worker para poder cambiarlo sin publicar la web. `clase`: la de servicios/clases_aviso.py («chat» la del
+    chat, «prueba» la de prueba). `visto`: {u, a, f}; con él, el aviso lleva el botón «Marcar visto»."""
     return {
         "titulo": recortar(titulo, 80) or "Qillqa", "cuerpo": recortar(cuerpo), "url": url or "/", "tag": tag, "clase": clase,
-        "vibrar": VIBRACION, "icono": ICONO, "insignia": INSIGNIA, "acuse": acuse or None,
+        "vibrar": VIBRACION, "icono": ICONO, "insignia": INSIGNIA, "acuse": acuse or None, "visto": visto or None,
         "enviado_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
 
@@ -165,7 +196,8 @@ def contacto() -> str:
     if c:
         return c if c.startswith(("mailto:", "https://")) else f"mailto:{c}"
     if (config.qillqa_url_publica or "").startswith("https://"):
-        return config.qillqa_url_publica.rstrip("/")
+        # Sin el puerto: `py_vapid` rechaza un `sub` que lo lleve y no saldría ningún aviso (el enlace de prueba va en :8443).
+        return f"https://{urlsplit(config.qillqa_url_publica).hostname}"
     return "mailto:qillqa@example.com"
 
 
@@ -212,10 +244,12 @@ def _enviar_uno(sub: dict, datos: str, privada: str) -> int:
 
 
 async def enviar(usuario_ids: set[int] | list[int], datos: dict) -> int:
-    """Envía `datos` a cada dispositivo suscrito de esas personas; borra lo caducado. → enviados."""
+    """Envía `datos` a cada dispositivo suscrito de esas personas, menos a quien apagó esa clase de aviso; borra lo
+    caducado. → enviados."""
     global _aviso_sin_libreria
     from app.db import SesionAsincrona
     from app.modelos_push import SuscripcionPush
+    from app.servicios import clases_aviso
 
     ids = {int(u) for u in usuario_ids if u}
     if not ids:
@@ -228,6 +262,10 @@ async def enviar(usuario_ids: set[int] | list[int], datos: dict) -> int:
     enviados = 0
     async with SesionAsincrona() as sesion:
         subs = (await sesion.execute(select(SuscripcionPush).where(SuscripcionPush.usuario_id.in_(ids)))).scalars().all()
+        if not subs:
+            return 0
+        quieren = await clases_aviso.los_que_quieren(sesion, {s.usuario_id for s in subs}, str(datos.get("clase") or ""))
+        subs = [s for s in subs if s.usuario_id in quieren]
         if not subs:
             return 0
         _, privada = await claves(sesion)
@@ -255,9 +293,10 @@ async def enviar(usuario_ids: set[int] | list[int], datos: dict) -> int:
     return enviados
 
 
-def programar(usuario_ids: set[int] | list[int], datos: dict, retraso: float = 0.0) -> None:
+def programar(usuario_ids: set[int] | list[int], datos: dict | Callable[[], dict], retraso: float = 0.0) -> None:
     """`enviar` en segundo plano, sin esperar (quien avisa sigue con su transacción). `retraso`
-    deja que esa transacción se confirme antes de que el aviso llegue y alguien lo toque."""
+    deja que esa transacción se confirme antes de que el aviso llegue y alguien lo toque. `datos` puede ser
+    una función: se llama pasado el retraso, cuando lo que se avisa ya tiene su id."""
     ids = {int(u) for u in usuario_ids if u}
     if not ids:
         return
@@ -270,7 +309,7 @@ def programar(usuario_ids: set[int] | list[int], datos: dict, retraso: float = 0
         try:
             if retraso:
                 await asyncio.sleep(retraso)
-            await enviar(ids, datos)
+            await enviar(ids, datos() if callable(datos) else datos)
         except Exception:  # noqa: BLE001  nunca por un aviso
             log.exception("Fallo al enviar avisos push")
 

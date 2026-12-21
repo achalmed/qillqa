@@ -141,6 +141,9 @@ export function moduloDeRuta(pathname: string, modulos: Pick<Modulo, 'id' | 'rut
 
 /** Donde no está: sin sesión, en lo público y al elegir la contraseña. */
 export const rutaSinQinti = (pathname: string): boolean => /^\/(login|clave|bienvenida|mesa-de-partes|firma|ir)(\/|$)/.test(pathname)
+/** El editor de fotos de Prensa ocupa toda la pantalla (2026-12-16, Edison: tapaba los controles y las fotos). */
+export const enEditorDeFotos = (pathname: string, search: string): boolean =>
+  pathname === '/prensa' && /[?&]vista=(foto|capas)(&|$)/.test(search)
 
 // --- con el dedo (2026-11-25, Edison: «más en el celular… debe ser fácil interactuar») -----------------------------------------
 //

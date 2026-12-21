@@ -85,10 +85,18 @@ async def iniciar_sesion(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario o contraseña incorrectos.",
         )
+    return await datos_de_ingreso(sesion, usuario)
+
+
+async def datos_de_ingreso(sesion: AsyncSession, usuario: Usuario) -> dict:
+    """La sesión y lo que la web guarda al entrar: la misma respuesta con la contraseña y con la huella
+    (api/llaves_acceso.py)."""
     return {
         "token": crear_token(usuario),
         "usuario": {
             "nombre": usuario.nombre_completo,
+            # Con qué cuenta se entró: con la huella nadie escribió el usuario.
+            "cuenta": usuario.nombre_usuario,
             "rol": usuario.rol,
             # Clave TEMPORAL (la puso el administrador): la interfaz manda
             # directo a la pantalla de cambio y el servidor bloquea el resto.

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { execSync } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { publicacionSegura, servirAssets, trozos } from './vite.publicacion'
 
 // «Acerca de Qillqa» (2026-10-19, src/acercaDe.ts): la versión, el commit y las bibliotecas de la web
@@ -159,6 +160,25 @@ const sinWorkerEnDesarrollo = (): Plugin => ({
   },
 })
 
+/* Compartir desde otra aplicación (2026-12-16, public/sw.js §3): Android manda lo compartido como POST /compartir y lo
+ * recibe el service worker. Si llega al servidor es que no hay worker (servidor de desarrollo, o el primer envío antes de
+ * que se instale): se contesta con la página y `?error=sin-worker`, que lo explica, en vez de un 404 en blanco. */
+const compartirSinWorker = (): Plugin => {
+  const responder = (peticion: IncomingMessage, respuesta: ServerResponse, siguiente: () => void) => {
+    if (peticion.method !== 'POST' || (peticion.url ?? '').split('?')[0] !== '/compartir') return siguiente()
+    peticion.resume() // el cuerpo no se guarda: se descarta
+    respuesta.statusCode = 303
+    respuesta.setHeader('Location', '/compartir?error=sin-worker')
+    respuesta.setHeader('Cache-Control', 'no-store')
+    respuesta.end()
+  }
+  return {
+    name: 'qillqa:compartir-sin-worker',
+    configureServer(servidor) { servidor.middlewares.use(responder) },
+    configurePreviewServer(servidor) { servidor.middlewares.use(responder) },
+  }
+}
+
 const propio = (c: string) => fileURLToPath(new URL(`./src/componentes/${c}.tsx`, import.meta.url))
 
 export default defineConfig({
@@ -174,7 +194,7 @@ export default defineConfig({
       if (source === '@tiptap/react') return propio('revision/Contenido')
       if (source === '../componentes/ObservacionesSeccion') return propio('revision/Secciones')
     },
-  }, sinWorkerEnDesarrollo(), react(), construccionEnElIndex(), publicacionSegura(), servirAssets()],
+  }, sinWorkerEnDesarrollo(), compartirSinWorker(), react(), construccionEnElIndex(), publicacionSegura(), servirAssets()],
   // Los proyectos de la plataforma se instalan desde su carpeta hermana (fase 10.2b: @qillqa/tiqsi). Sin seguir el
   // enlace, sus importaciones de React y MUI se resuelven aquí: una sola copia de React para todos.
   // Los avisos de abajo se ocultan con un gesto: el `Snackbar` de toda la web y de los módulos es componentes/AvisoConGesto.tsx. Y los

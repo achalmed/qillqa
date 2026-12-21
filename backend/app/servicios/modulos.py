@@ -75,6 +75,10 @@ CATALOGO: list[dict] = [
     # PDF, ofimática y conversión (Raphi R6, 2026-10-27): sus herramientas y la pieza «Raphi ▸» de los demás módulos.
     {"id": "raphi", "nombre": "Raphi", "que": "Unir, comprimir, OCR, foliar, sellar y convertir archivos.",
      "rutas": ["/api/raphi"], "activo": True},
+    # Grabar una reunión para transcribirla con Raphi (2026-12-21, Fase 13, M1 paso 6). Es una pantalla de Qillqa, no de
+    # Raphi: Raphi borra todo a las 24 horas y aquí manda la regla de la entidad (docs/decisiones.md §Grabar reuniones).
+    {"id": "reuniones", "nombre": "Reuniones", "que": "Grabar una reunión desde el celular y leer su transcripción.",
+     "rutas": ["/api/reuniones"], "activo": True},
     # Yachay (Y1, 2026-10-27; antes «Inteligencia Legislativa», Edison 2026-11-15): investigación y escritura.
     {"id": "inteligencia", "nombre": "Yachay", "que": "Investigación y escritura: el acervo, las normas y el Congreso, los estudios y los documentos.",
      "rutas": ["/api/inteligencia"], "activo": True},
