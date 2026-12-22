@@ -38,7 +38,7 @@
  *   dónde se está: «Documentos · Bandeja» (Edison 2026-10-12). Las pestañas que
  *   pone una página (las de un proyecto, una semana) siguen como pestañas.
  */
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useContext } from 'react'
 import { createPortal } from 'react-dom'
 import { Embebido } from '../embebido'
@@ -85,7 +85,7 @@ import FullscreenIcon from '@mui/icons-material/Fullscreen'
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit'
 import InstallDesktopIcon from '@mui/icons-material/InstallDesktop'
 import { alternarPantallaCompleta, comoAplicacion, instalar, usePantallaCompleta, usePuedeInstalar } from '../pantalla'
-import { api, cerrarSesion } from '../api'
+import { api, cerrarSesion, confirmarServidor } from '../api'
 import { desactivarAvisos } from '../avisosPush'
 
 /** «Salir» a propósito (2026-10-13): primero da de baja los avisos de este equipo (si no, el
@@ -106,6 +106,7 @@ import { idDelToken } from '@qillqa/rimay/publico'
 import BotonModulo, { MARGEN_FLOTANTE, RESERVA_FLOTANTE } from './BotonModulo'
 import BarraInferior, { HojaCrear, RESERVA_BARRA, RESERVA_RIEL, RielTableta, type Destino, type GrupoHoja } from './BarraInferior'
 import FranjaSinConexion, { IndicadorConexion } from './FranjaSinConexion'
+import TirarParaActualizar from './TirarParaActualizar'
 import FranjaPrueba from './FranjaPrueba'
 import AvisoAlVolver from './AvisoAlVolver'
 import AvisoBreve from './AvisoBreve'
@@ -660,6 +661,8 @@ function MarcoCompleto({
 }) {
   const navegar = useNavigate()
   const barraMarco = useAltoMarco()
+  // Tirar hacia abajo para actualizar: la pantalla se vuelve a montar y pide de nuevo lo suyo (TirarParaActualizar.tsx).
+  const [vuelta, setVuelta] = useState(0)
   const { pathname } = useLocation()
   const [consulta] = useSearchParams()
   const tema = useTheme()
@@ -1138,9 +1141,14 @@ function MarcoCompleto({
             las pestañas a la vista, en vez de que la carga global tape toda la pantalla (2026-12-14, Edison: «muestra blanco
             mientras carga info»). Solo pasa la primera vez que se baja cada trozo; después queda en caché. */}
         <Suspense fallback={<Box sx={{ flex: 1, minHeight: 240, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'text.disabled' }}><CircularProgress size={28} color="inherit" /></Box>}>
-          {children}
+          <Fragment key={vuelta}>{children}</Fragment>
         </Suspense>
       </Box>
+      <TirarParaActualizar alActualizar={() => {
+        confirmarServidor()
+        setVuelta((n) => n + 1)
+        window.dispatchEvent(new Event('qillqa:actualizar'))
+      }} />
 
       {mostrarBoton && (
         <BotonModulo

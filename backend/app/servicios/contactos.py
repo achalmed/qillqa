@@ -910,30 +910,101 @@ def a_markdown(grupos: list[dict], filas: dict, titulo: str, descripcion: str = 
             return [""] + _tabla_md(ids, filas, con_notas, cubiertos, marcar_destacados)
         return [linea for i in ids for linea in [""] + _ficha_md(filas[i], con_notas, cubiertos, marcar_destacados)]
 
+    for paso in _recorrido(grupos, filas, sola, conteo_titulos):
+        if paso[0] == "titulo":
+            salida += ["", "#" * paso[1] + " " + paso[2]]
+        else:
+            salida += bloque(paso[1])
+    if leyenda and abreviaturas:
+        salida += ["", _abreviaturas(leyenda)]
+    if nota.strip():
+        salida += ["", nota.strip()]
+    return "\n".join(salida) + "\n"
+
+
+def _abreviaturas(leyenda: dict[str, str]) -> str:
+    return "Abreviaturas: " + "; ".join(f"{s}: {n}" for s, n in sorted(leyenda.items(), key=lambda x: plano(x[0]))) + "."
+
+
+def _recorrido(grupos: list[dict], filas: dict, sola: bool, conteo_titulos: bool):
+    """El orden del archivo, el mismo para el .md y el cuadro: ("titulo", 2|3, texto) por grupo y subgrupo que traiga a
+    alguien (con cuántos, si se pide) y ("ids", [ids]) por cada tanda de contactos. `sola`: una sola tanda con todos, en
+    el orden de los grupos y sin títulos."""
     if sola:
-        vistos: list[int] = []
+        vistos: dict[int, None] = {}
         for g in grupos:
-            vistos += [i for i in g.get("ids", []) + [j for s in g.get("subgrupos", []) for j in s.get("ids", [])] if i in filas and i not in vistos]
-        salida += bloque(vistos)
-    for g in [] if sola else grupos:
+            for i in g.get("ids", []) + [j for s in g.get("subgrupos", []) for j in s.get("ids", [])]:
+                if i in filas:
+                    vistos.setdefault(i)
+        yield ("ids", list(vistos))
+        return
+    for g in grupos:
         n = _contar(g, filas)
         if not n:
             continue
         if g.get("titulo"):
-            salida += ["", f"## {g['titulo']}" + (f" ({n})" if conteo_titulos else "")]
+            yield ("titulo", 2, f"{g['titulo']}" + (f" ({n})" if conteo_titulos else ""))
         propios = [i for i in g.get("ids", []) if i in filas]
         if propios:
-            salida += bloque(propios)
+            yield ("ids", propios)
         for s in g.get("subgrupos", []):
             ids = [i for i in s.get("ids", []) if i in filas]
-            if not ids:
-                continue
-            salida += ["", f"### {s.get('titulo') or 'Otros'}" + (f" ({len(ids)})" if conteo_titulos else "")] + bloque(ids)
-    if leyenda and abreviaturas:
-        salida += ["", "Abreviaturas: " + "; ".join(f"{s}: {n}" for s, n in sorted(leyenda.items(), key=lambda x: plano(x[0]))) + "."]
-    if nota.strip():
-        salida += ["", nota.strip()]
-    return "\n".join(salida) + "\n"
+            if ids:
+                yield ("titulo", 3, f"{s.get('titulo') or 'Otros'}" + (f" ({len(ids)})" if conteo_titulos else ""))
+                yield ("ids", ids)
+
+
+# El cuadro sin columnas elegidas: lo de cada día, quién es, qué hace, dónde y cómo ubicarlo.
+COLUMNAS_CUADRO = [{"clave": c, "rotulo": "", "siglas": c == "institucion"}
+                   for c in ("numero", "nombre", "cargo", "institucion", "organizacion", "telefono")]
+
+
+def a_cuadro(grupos: list[dict], filas: dict, titulo: str, descripcion: str = "", hoy: date | None = None,
+             agrupar: list[str] | tuple[str, ...] = (), marcar_destacados: bool = True, columnas: list[dict] | None = None,
+             seguido: bool = False, lugar_comun: str = "", conteo_titulos: bool = True, abreviaturas: bool = True,
+             nota: str = "") -> dict:
+    """El directorio como cuadro para dibujar (2026-12-21, Edison: «generar imagen y pdf desde directorio, similar a lo
+    que hace la Agenda»): la tabla a medida del .md (`a_markdown` con `estilo="tabla"`) ya resuelta en celdas, para que la
+    web la dibuje en un lienzo (PNG) o en páginas A4 (PDF) sin repetir aquí ni allá cómo se escribe cada dato.
+
+    Devuelve {titulo, subtitulo, columnas: [{clave, rotulo}], bloques, abreviaturas, nota}; cada bloque es
+    {"titulo", "nivel"} (el de un grupo o subgrupo) o {"filas": [[celda, …]]}. Las columnas son las mismas en todo el
+    cuadro, para que las tablas de los grupos se lean alineadas: una que nadie llena no sale (salvo N.º y Nombre). La
+    numeración sigue de un grupo al siguiente. El DNI no es una columna elegible: no sale nunca."""
+    hoy = hoy or date.today()
+    elegidas = [c for c in (columnas or []) if c.get("clave") in ELEGIBLES_MD] or COLUMNAS_CUADRO
+    con_notas = any(c["clave"] == "notas" for c in elegidas)
+    cubiertos = tuple(a for a in ((() if seguido else tuple(agrupar)) + ((lugar_comun,) if lugar_comun else ())) if a)
+    leyenda: dict[str, str] = {}
+    bloques: list[dict] = []
+    for paso in _recorrido(grupos, filas, seguido, conteo_titulos):
+        if paso[0] == "titulo":
+            bloques.append({"titulo": paso[2], "nivel": paso[1]})
+        else:
+            bloques.append({"datos": [_celdas_elegidas(filas[i], elegidas, con_notas, cubiertos, marcar_destacados, leyenda)
+                                      for i in paso[1]]})
+    todos = [d for b in bloques for d in b.get("datos", [])]
+    cols = [c for c in elegidas if c["clave"] in ("numero", "nombre") or any(d.get(c["clave"]) for d in todos)]
+    numero = 1
+    for b in bloques:
+        if "datos" in b:
+            b["filas"] = []
+            for d in b.pop("datos"):
+                b["filas"].append([str(numero) if c["clave"] == "numero" else " ".join((d.get(c["clave"]) or "").split()) for c in cols])
+                numero += 1
+    total = len(todos)
+    conteo = f"{total} contacto{'s' if total != 1 else ''}" + ("" if marcar_destacados else f" destacado{'s' if total != 1 else ''}")
+    # Las siglas que de verdad salen: las de una columna que quedó en el cuadro.
+    usadas = {celda for b in bloques for f in b.get("filas", []) for celda in f}
+    leyenda = {s: n for s, n in leyenda.items() if s in usadas}
+    return {
+        "titulo": titulo.strip() or "Contactos",
+        "subtitulo": f"{hoy.strftime('%d/%m/%Y')} · {conteo}" + (f" · {descripcion.strip()}" if descripcion.strip() else ""),
+        "columnas": [{"clave": c["clave"], "rotulo": (c.get("rotulo") or "").strip() or ELEGIBLES_MD[c["clave"]]} for c in cols],
+        "bloques": [b for b in bloques if "titulo" in b or b["filas"]],
+        "abreviaturas": _abreviaturas(leyenda) if abreviaturas and leyenda else "",
+        "nota": nota.strip(),
+    }
 
 
 def a_excel(grupos: list[dict], filas: dict, titulo: str = "Contactos", con_notas: bool = False) -> bytes:

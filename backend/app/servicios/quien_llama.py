@@ -82,14 +82,34 @@ def _donde(nombre: str | None, siglas: str | None) -> str:
     return siglas if siglas and len(nombre) > LARGO_INSTITUCION else nombre or siglas
 
 
-def ficha(p, institucion: str | None = "", siglas: str | None = "") -> dict | None:
+def correos(*campos: str | None) -> list[str]:
+    """Los correos que parecen correos, en minúscula, sin repetir y en su orden. Pura."""
+    salida: list[str] = []
+    for c in campos:
+        for parte in re.split(r"[\s,;/]+", c or ""):
+            parte = parte.strip().lower()
+            if re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", parte) and parte not in salida:
+                salida.append(parte)
+    return salida
+
+
+def ficha(p, institucion: str | None = "", siglas: str | None = "", completa: bool = False) -> dict | None:
     """Lo mínimo de una persona activa, con su versión; None si no está vigente, no tiene nombre o ningún teléfono sirve. Quien no
-    es de una institución va con su organización y el cargo que tiene en ella. Pura."""
-    numeros = telefonos(p.celular, p.celular2, p.telefono) if p.activo and p.unido_a is None else []
-    if not numeros or not _texto(p.nombre):
+    es de una institución va con su organización y el cargo que tiene en ella. Con `completa` (la de los contactos del teléfono,
+    2026-12-21, `servicios/contactos_telefono.py`) van además los nombres, los apellidos y los correos, la institución con su
+    nombre entero, y basta un correo para salir. Pura."""
+    vigente = p.activo and p.unido_a is None
+    numeros = telefonos(p.celular, p.celular2, p.telefono) if vigente else []
+    mails = correos(p.email, p.email_alterno) if vigente and completa else []
+    if not (numeros or mails) or not _texto(p.nombre):
         return None
-    donde = _donde(institucion, siglas) or _donde(p.organizacion, p.organizacion_siglas)
+    if completa:
+        donde = _texto(institucion) or _texto(siglas) or _texto(p.organizacion) or _texto(p.organizacion_siglas)
+    else:
+        donde = _donde(institucion, siglas) or _donde(p.organizacion, p.organizacion_siglas)
     datos = {"nombre": _texto(p.nombre), "cargo": _texto(p.cargo) or _texto(p.organizacion_cargo), "institucion": donde, "telefonos": numeros}
+    if completa:
+        datos.update(nombres=_texto(p.nombres), apellidos=_texto(p.apellidos), correos=mails)
     v = hashlib.sha256(json.dumps(datos, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
     return {"id": p.id, "v": v, **datos}
 
@@ -100,7 +120,7 @@ def huella(fichas: list[dict]) -> str:
     return hashlib.sha256(lineas.encode()).hexdigest()
 
 
-def respuesta(filas: list, ahora: datetime, desde: datetime | None = None) -> dict:
+def respuesta(filas: list, ahora: datetime, desde: datetime | None = None, completa: bool = False) -> dict:
     """Lo que recibe la app. `filas`: (persona, nombre de la institución, siglas, fecha en que cambió la institución). Sin `desde`, o con
     uno que no puede ser, va todo. Pura."""
     if desde is not None and desde.tzinfo is None:
@@ -108,7 +128,7 @@ def respuesta(filas: list, ahora: datetime, desde: datetime | None = None) -> di
     completo = desde is None or desde > ahora
     fichas, cambiadas, bajas = [], [], []
     for p, nombre, siglas, cambio_institucion in filas:
-        f = ficha(p, nombre, siglas)
+        f = ficha(p, nombre, siglas, completa)
         if f is not None:
             fichas.append(f)
         if completo:
@@ -120,11 +140,13 @@ def respuesta(filas: list, ahora: datetime, desde: datetime | None = None) -> di
             "fichas": fichas if completo else cambiadas, "bajas": bajas}
 
 
-async def leer(sesion: AsyncSession, desde: datetime | None = None) -> dict:
+async def leer(sesion: AsyncSession, desde: datetime | None = None, completa: bool = False) -> dict:
     ahora = (await sesion.execute(select(func.now()))).scalar_one()
     columnas = (Persona.id, Persona.nombre, Persona.cargo, Persona.celular, Persona.celular2, Persona.telefono, Persona.activo,
-                Persona.unido_a, Persona.organizacion, Persona.organizacion_siglas, Persona.organizacion_cargo, Persona.actualizado_en)
+                Persona.unido_a, Persona.organizacion, Persona.organizacion_siglas, Persona.organizacion_cargo, Persona.actualizado_en,
+                Persona.nombres, Persona.apellidos, Persona.email, Persona.email_alterno)
     consulta = (select(*columnas, Institucion.nombre.label("inst_nombre"), Institucion.siglas.label("inst_siglas"),
                        Institucion.actualizado_en.label("inst_cambio"))
                 .outerjoin(Institucion, Persona.institucion_id == Institucion.id).order_by(Persona.id))
-    return respuesta([(f, f.inst_nombre, f.inst_siglas, f.inst_cambio) for f in (await sesion.execute(consulta)).all()], ahora, desde)
+    return respuesta([(f, f.inst_nombre, f.inst_siglas, f.inst_cambio) for f in (await sesion.execute(consulta)).all()], ahora, desde,
+                     completa)

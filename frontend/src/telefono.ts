@@ -12,7 +12,7 @@ const PARAMETRO = 'telefono'
 const MARCA_VERSION = 'qillqa_telefono_version'
 const PARAMETRO_VERSION = 'app'
 
-export type FuncionTelefono = 'escaner' | 'recorrido' | 'hoy' | 'grabadora' | 'galeria' | 'llamadas'
+export type FuncionTelefono = 'escaner' | 'recorrido' | 'hoy' | 'grabadora' | 'galeria' | 'llamadas' | 'centro' | 'contactos' | 'agenda'
 
 /** Las funciones que declara un `?telefono=…` (pura): palabras en minúscula, sin repetir. */
 export function funcionesDe(consulta: string): string[] {
@@ -28,7 +28,8 @@ export function versionDe(consulta: string): number {
 
 /** Un enlace que abre una pantalla de la app (pura). Con `package`, Android no lo ofrece a ninguna otra. */
 function enlace(pantalla: string, datos: Record<string, string>): string {
-  return `intent://${pantalla}?${new URLSearchParams(datos)}#Intent;scheme=qillqa;package=qillqa.chaski;end`
+  const consulta = new URLSearchParams(datos).toString()
+  return `intent://${pantalla}${consulta ? `?${consulta}` : ''}#Intent;scheme=qillqa;package=qillqa.chaski;end`
 }
 
 /** El que abre el escáner. */
@@ -54,6 +55,22 @@ export const enlaceGaleria = (cuenta: number, codigo = ''): string =>
 /** El que abre «Saber quién llama» (2026-12-21): la app dice qué copia guarda y solo se enciende tocando allí. */
 export const enlaceLlamadas = (cuenta: number, codigo = ''): string =>
   enlace('llamadas', { cuenta: String(cuenta), ...(codigo ? { codigo } : {}) })
+
+/**
+ * El que abre el centro de control de la app (2026-12-21): cómo está cada función, lo que necesita de Android y los accesos
+ * guardados. No lleva código ni cuenta, porque no conecta nada; solo la versión publicada (`GET /api/telefono/app`), que la app
+ * no puede preguntar por sí misma y muestra junto a la suya.
+ */
+export const enlaceCentro = (publicada = 0): string =>
+  enlace('centro', publicada > 0 ? { publicada: String(publicada) } : {})
+
+/** El que abre «El Directorio en sus contactos» (2026-12-21): la app dice qué baja, qué sube y quién lo ve; se enciende tocando allí. */
+export const enlaceContactos = (cuenta: number, codigo = ''): string =>
+  enlace('contactos', { cuenta: String(cuenta), ...(codigo ? { codigo } : {}) })
+
+/** El que abre «La Agenda en su calendario» (2026-12-21): lo mismo, para el calendario del teléfono. */
+export const enlaceAgenda = (cuenta: number, codigo = ''): string =>
+  enlace('agenda', { cuenta: String(cuenta), ...(codigo ? { codigo } : {}) })
 
 function leer(): { funciones: string[]; version: number } {
   const enUrl = funcionesDe(window.location.search)

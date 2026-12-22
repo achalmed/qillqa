@@ -1,5 +1,6 @@
 """backend/tests/test_telefono_hoy.py — el resumen del día del widget «Hoy» (2026-12-21, Fase 13, M2): qué trae, qué no
-puede traer (lo reservado y los asuntos), qué pasa sin pendientes, con un módulo apagado y sin sesión. Los contratos se
+puede traer (lo reservado y los asuntos), qué pasa sin pendientes, con un módulo apagado y sin sesión. Y lo que suma para los
+demás widgets (2026-12-21): la agenda de siete días, las tareas a cargo y la Semana de Representación vigente. Los contratos se
 simulan con lo que devuelven de verdad; el recorrido completo se hizo en una instancia aislada."""
 import os
 from types import SimpleNamespace
@@ -31,8 +32,11 @@ class _Agenda:
         {"hora": "15:30", "titulo": "Mesa de trabajo", "lugar": "Sala 2", "tipo": "reunion", "evento_id": 8,
          "ocurrencia": None, "temas": ["agua"]}]}
 
+    def __init__(self):
+        self.pedidas = []
+
     async def programacion_del_dia(self, fecha=None):
-        self.pedida = fecha
+        self.pedidas.append(fecha)
         return {**self.dia, "fecha": fecha}
 
 
@@ -46,11 +50,32 @@ class _Recibidos:
         return {"total": len(self.filas), "items": self.filas[:limite]}
 
 
+class _Tareas:
+    """Lo que devuelve `tareas_de` de Minka: con el título, que no debe viajar."""
+    filas = [{"id": 1, "titulo": "Tarea que no debe verse", "vencida": True, "vence_en": "2026-12-01T23:59:00-05:00",
+              "automatica": False},
+             {"id": 2, "titulo": "Llamar", "vencida": False, "vence_en": None, "automatica": False},
+             {"id": 3, "titulo": "Firmar el oficio", "vencida": True, "vence_en": "2026-12-02T23:59:00-05:00", "automatica": True}]
+
+    async def tareas_de(self, usuario_id=None, limite=30):
+        self.de, self.limite = usuario_id, limite
+        return self.filas
+
+
+class _Semanas:
+    lista = []
+
+    async def periodos(self, desde, hasta):
+        self.pedido = (desde, hasta)
+        return self.lista
+
+
 @pytest.fixture
 def montado(monkeypatch):
     """La ruta con los tres módulos simulados; `m.apagados` apaga uno y `m.contratos` lo desmonta."""
     m = SimpleNamespace(apagados=set(), contratos={"documentos.v1": _Documentos(), "agenda.v1": _Agenda(),
-                                                   "recibidos.v1": _Recibidos()})
+                                                   "recibidos.v1": _Recibidos(), "tareas.v1": _Tareas(),
+                                                   "semanas.v1": _Semanas()})
 
     async def _activo(_sesion, mid):
         return mid not in m.apagados
@@ -71,7 +96,7 @@ def test_el_resumen_del_dia(montado):
     assert r["agenda"] == {"n": 2, "actividades": [{"hora": "Todo el día", "titulo": "Jornada de campo"},
                                                    {"hora": "15:30", "titulo": "Mesa de trabajo"}]}
     assert r["recibidos"] == {"asignados": 3, "vencidos": 1, "por_vencer": 1}
-    assert r["generado"].startswith(r["fecha"]) and montado.contratos["agenda.v1"].pedida == r["fecha"]
+    assert r["generado"].startswith(r["fecha"]) and montado.contratos["agenda.v1"].pedidas[0] == r["fecha"]
 
 
 def test_los_recibidos_son_los_abiertos_de_quien_pregunta(montado):
@@ -82,8 +107,9 @@ def test_los_recibidos_son_los_abiertos_de_quien_pregunta(montado):
 
 def test_no_viajan_asuntos_ni_remitentes_ni_lugares(montado):
     texto = montado.cliente.get("/api/telefono/hoy").text
+    montado.contratos["semanas.v1"].lista = [{"id": 4, "codigo": "SR-05", "inicio": "2000-01-01", "fin": "2999-12-31"}]
     for prohibido in ("asunto", "remitente", "lugar", "Asunto que no debe verse", "Una persona", "Lugar reservado", "Sala 2",
-                      "evento_id"):
+                      "evento_id", "Tarea que no debe verse", "Llamar", "titulo\": \"Firmar", "temas", "agua"):
         assert prohibido not in texto
 
 
@@ -96,7 +122,8 @@ def test_sin_pendientes_son_ceros_y_no_un_error(montado):
     assert r["recibidos"] == {"asignados": 0, "vencidos": 0, "por_vencer": 0}
 
 
-@pytest.mark.parametrize("mid, clave", [("tareas", "agenda"), ("recibidos", "recibidos")])
+@pytest.mark.parametrize("mid, clave", [("tareas", "agenda"), ("recibidos", "recibidos"), ("tareas", "semana"),
+                                        ("tareas", "tareas"), ("representacion", "representacion")])
 def test_un_modulo_apagado_no_se_cuenta(montado, mid, clave):
     montado.apagados.add(mid)
     r = montado.cliente.get("/api/telefono/hoy").json()
@@ -107,6 +134,7 @@ def test_un_modulo_sin_montar_tampoco(montado):
     montado.contratos = {}
     r = montado.cliente.get("/api/telefono/hoy").json()
     assert (r["documentos"], r["agenda"], r["recibidos"]) == (None, None, None) and r["fecha"]
+    assert (r["semana"], r["tareas"], r["representacion"]) == (None, None, None)
 
 
 def test_si_un_modulo_falla_no_se_responde_un_cero_falso(montado):
@@ -169,3 +197,50 @@ def test_los_contratos_apartan_lo_reservado_al_preguntar(montado, monkeypatch):
     condiciones = eventos.split("WHERE", 1)[1]
     assert "agenda_eventos.privado IS false" in condiciones and "creado_por" not in condiciones
     assert "documentos.personal IS false" in de_documentos[0] and "documentos.oculto IS false" in de_documentos[0]
+
+
+def test_la_agenda_de_siete_dias_empieza_hoy(montado):
+    from datetime import date, timedelta
+
+    r = montado.cliente.get("/api/telefono/hoy").json()
+    hoy = date.fromisoformat(r["fecha"])
+    assert [d["fecha"] for d in r["semana"]["dias"]] == [(hoy + timedelta(days=i)).isoformat() for i in range(7)]
+    assert montado.contratos["agenda.v1"].pedidas == [d["fecha"] for d in r["semana"]["dias"]]
+    assert r["semana"]["dias"][0] == {"fecha": r["fecha"], **r["agenda"]}
+    assert r["semana"]["dias"][3]["actividades"][1] == {"hora": "15:30", "titulo": "Mesa de trabajo"}
+
+
+def test_las_tareas_son_las_propias_y_sin_las_automaticas(montado):
+    r = montado.cliente.get("/api/telefono/hoy").json()
+    tareas = montado.contratos["tareas.v1"]
+    assert tareas.de == 5 and tareas.limite == 5000
+    assert r["tareas"] == {"abiertas": 2, "vencidas": 1, "hoy": 0}
+
+
+def test_las_tareas_que_vencen_hoy(montado):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    hoy = datetime.now(ZoneInfo(api.config.zona_horaria or "America/Lima")).date().isoformat()
+    montado.contratos["tareas.v1"].filas = [
+        {"id": 1, "vencida": False, "vence_en": f"{hoy}T23:59:00-05:00", "automatica": False},
+        {"id": 2, "vencida": True, "vence_en": f"{hoy}T00:01:00-05:00", "automatica": False},   # ya venció: no es «hoy»
+        {"id": 3, "vencida": False, "vence_en": "2999-01-01T23:59:00-05:00", "automatica": False}]
+    assert montado.cliente.get("/api/telefono/hoy").json()["tareas"] == {"abiertas": 3, "vencidas": 1, "hoy": 1}
+
+
+def test_sin_semana_vigente(montado):
+    r = montado.cliente.get("/api/telefono/hoy").json()
+    assert r["representacion"] == {"vigente": None}
+    assert montado.contratos["semanas.v1"].pedido == (r["fecha"], r["fecha"])
+
+
+def test_la_semana_vigente_dice_en_que_dia_va(montado):
+    from datetime import date, timedelta
+
+    hoy = date.fromisoformat(montado.cliente.get("/api/telefono/hoy").json()["fecha"])
+    montado.contratos["semanas.v1"].lista = [{"id": 4, "codigo": "SR-05", "inicio": (hoy - timedelta(days=2)).isoformat(),
+                                              "fin": (hoy + timedelta(days=2)).isoformat()}]
+    r = montado.cliente.get("/api/telefono/hoy").json()["representacion"]["vigente"]
+    assert r == {"codigo": "SR-05", "inicio": (hoy - timedelta(days=2)).isoformat(), "fin": (hoy + timedelta(days=2)).isoformat(),
+                 "dia": 3, "dias": 5}

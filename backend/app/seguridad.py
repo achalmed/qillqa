@@ -443,15 +443,25 @@ ALCANCES_STUDIO = {
     "grabadora": ("GET /api/reuniones/aviso", "PUT /api/reuniones/{}", "PUT /api/reuniones/{}/trozos/{}",
                   "POST /api/reuniones/{}/fin", "POST /api/reuniones/{}/cerrar"),
     # El de la galería (2026-12-21) lee qué pidió su dueño desde la Mediateca para las fotos de SU celular (eliminar, marcar
-    # favorita, poner en un álbum) y dice qué hizo. No crea ni quita esas órdenes, ni ve la Mediateca.
-    "galeria": ("GET /api/fototeca/celular/ordenes", "POST /api/fototeca/celular/ordenes/hechas"),
+    # favorita, poner en un álbum) y dice qué hizo. No crea ni quita esas órdenes, ni ve la Mediateca. Desde «En mi celular»
+    # (el mismo día) baja además el original de lo que su dueño marcó para tener sin conexión, y solo por su orden pendiente:
+    # no abre `/api/fototeca/{id}/original`, que daría cualquier foto.
+    "galeria": ("GET /api/fototeca/celular/ordenes", "GET /api/fototeca/celular/ordenes/{}/archivo",
+                "POST /api/fototeca/celular/ordenes/hechas"),
     # El de saber quién llama (2026-12-21) lee nombre, cargo, institución y teléfonos del Directorio. No abre `/api/directorio`,
     # que trae además correos, notas y direcciones.
     "llamadas": ("GET /api/telefono/directorio",),
+    # El de los contactos (2026-12-21) lleva todo el Directorio a la cuenta «Qillqa» de los contactos del teléfono, con correos, y
+    # deja POR REVISAR lo que la persona guarda o corrige allí. No escribe en el Directorio ni abre `/api/directorio`.
+    "contactos": ("GET /api/telefono/contactos", "POST /api/telefono/contactos/propuestas"),
+    # El de la agenda (2026-12-21) lee la Agenda que ve su dueño, desplegada para el calendario del teléfono, crea actividades
+    # (nacen reservadas), cambia las suyas sueltas y cancela; nunca borra. Solo esas rutas de Minka (`api_agenda_telefono.py`).
+    "agenda": ("GET /api/agenda/telefono", "POST /api/agenda/telefono", "PUT /api/agenda/telefono/{}",
+               "DELETE /api/agenda/telefono/{}"),
 }
 # Los que no se copian a mano: la app los pide con un código de un solo uso que la web le pasa en el enlace
 # (api/tokens_studios.py, `/codigo` y `/canje`). «mediateca» no entra: encenderla sube fotos a la vista del equipo.
-ALCANCES_TELEFONO = ("escaner", "recorrido", "hoy", "grabadora", "galeria", "llamadas")
+ALCANCES_TELEFONO = ("escaner", "recorrido", "hoy", "grabadora", "galeria", "llamadas", "contactos", "agenda")
 # Los que solo leen: el canje los emite sin escritura, aunque mañana su ruta admita otro método.
 LECTURA_TELEFONO = frozenset({"hoy", "llamadas"})
 # Lo que dura el de cada función del teléfono, si no es un año: el del recorrido, la Semana y lo que tarde en subir la cola.
@@ -466,6 +476,8 @@ DONDE_VALE_STUDIO = {
     "grabadora": "solo para enviar las reuniones que graba el teléfono",
     "galeria": "solo para lo que se pidió hacer en la galería del teléfono",
     "llamadas": "solo para leer quién es cada teléfono del Directorio",
+    "contactos": "solo para llevar el Directorio a los contactos del teléfono y proponer lo que cambie allí",
+    "agenda": "solo para la Agenda en el calendario del teléfono",
 }
 DIAS_STUDIO = 365        # lo que dura si no se pide otra cosa: un año
 DIAS_STUDIO_MAX = 730    # nunca más de dos: un token olvidado deja de servir solo

@@ -19,12 +19,12 @@ import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import { api } from '../../api'
 import { PALETA } from '../../paleta'
 
-// «escaner», «recorrido», «hoy», «grabadora», «llamadas» y «galeria» no se emiten aquí: los pide sola la app Qillqa del teléfono (src/telefono.ts); aquí
+// «escaner», «recorrido», «hoy», «grabadora», «llamadas», «galeria», «contactos» y «agenda» no se emiten aquí: los pide sola la app Qillqa del teléfono (src/telefono.ts); aquí
 // se ven y se revocan.
-type Alcance = 'yachay' | 'mediateca' | 'escaner' | 'recorrido' | 'hoy' | 'grabadora' | 'llamadas' | 'galeria'
+type Alcance = 'yachay' | 'mediateca' | 'escaner' | 'recorrido' | 'hoy' | 'grabadora' | 'llamadas' | 'galeria' | 'contactos' | 'agenda'
 const ROTULO: Partial<Record<Alcance, string>> = {
   mediateca: 'Favoritas · ', escaner: 'Escáner · ', recorrido: 'Recorrido · ', hoy: 'Widget «Hoy» · ', grabadora: 'Grabadora · ',
-  llamadas: 'Quién llama · ', galeria: 'Galería · ',
+  llamadas: 'Quién llama · ', galeria: 'Galería · ', contactos: 'Contactos · ', agenda: 'Calendario · ',
 }
 // «Para» elige los pasos que se muestran; iPhone y Android emiten el mismo alcance «mediateca».
 type Para = 'yachay' | 'iphone' | 'android'

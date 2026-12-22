@@ -363,6 +363,35 @@ def test_markdown_tabla_a_medida():
     assert "| N.º" not in c.a_markdown(grupos, filas, "C", hoy=date(2026, 10, 28), columnas=columnas)
 
 
+def test_cuadro_para_imagen_y_pdf():
+    """El cuadro que la web dibuja como imagen o PDF (2026-12-21): las mismas celdas que la tabla a medida del .md, con
+    columnas comunes a todos los grupos, numeración de corrido, los títulos como bloques y nunca el DNI."""
+    from datetime import date
+
+    filas = {1: {"id": 1, "nombre": "Ana Ejemplo", "cargo": "Secretaria", "organizacion_cargo": "", "institucion_nombre": "Municipalidad Provincial de Prueba",
+                 "institucion_siglas": "MPP", "organizacion": "", "organizacion_siglas": "", "celular": "987654321", "email": "",
+                 "dni": "10000001", "lugar": "", "destacado": False},
+             2: {"id": 2, "nombre": "Luis Muestra", "cargo": "", "organizacion_cargo": "Presidente", "institucion_nombre": "",
+                 "institucion_siglas": "", "organizacion": "Frente de Prueba", "organizacion_siglas": "FP", "celular": "",
+                 "email": "", "dni": "20000002", "lugar": "", "destacado": True}}
+    grupos = [{"titulo": "MPP", "ids": [1], "subgrupos": []}, {"titulo": "Frente de Prueba", "ids": [2, 99], "subgrupos": []},
+              {"titulo": "Vacío", "ids": [99], "subgrupos": []}]
+    q = c.a_cuadro(grupos, filas, " ", hoy=date(2026, 12, 21))
+    assert q["titulo"] == "Contactos" and q["subtitulo"] == "21/12/2026 · 2 contactos"
+    # Sin columnas elegidas, las de siempre; la que nadie llena no sale.
+    assert [k["rotulo"] for k in q["columnas"]] == ["N.º", "Nombre", "Cargo", "Institución", "Organización", "Teléfono"]
+    assert q["bloques"] == [{"titulo": "MPP (1)", "nivel": 2}, {"filas": [["1", "Ana Ejemplo", "Secretaria", "MPP", "", "Cel. 987 654 321"]]},
+                            {"titulo": "Frente de Prueba (1)", "nivel": 2},
+                            {"filas": [["2", "Luis Muestra (destacado)", "Presidente", "", "Frente de Prueba", ""]]}]
+    assert q["abreviaturas"] == "Abreviaturas: MPP: Municipalidad Provincial de Prueba."
+    assert "10000001" not in str(q) and "20000002" not in str(q)
+    # Seguido y con columnas elegidas: un solo bloque sin títulos, con los rótulos propios.
+    s = c.a_cuadro(grupos, filas, "C", hoy=date(2026, 12, 21), seguido=True, conteo_titulos=False, marcar_destacados=False, nota=" Nota. ",
+                   columnas=[{"clave": "numero"}, {"clave": "nombre", "rotulo": "Quién"}, {"clave": "correo"}])
+    assert s["columnas"] == [{"clave": "numero", "rotulo": "N.º"}, {"clave": "nombre", "rotulo": "Quién"}]
+    assert s["bloques"] == [{"filas": [["1", "Ana Ejemplo"], ["2", "Luis Muestra"]]}] and s["nota"] == "Nota." and s["abreviaturas"] == ""
+
+
 def test_markdown_fichas_a_medida():
     """La lista a medida del ejemplo de Edison (2026-10-28): grupos por institución sin conteo, contactos numerados de
     corrido y, debajo de cada uno, «Gremio: …», «Cargo: …», «Teléfono: …»; sin leyenda y con su nota al final."""

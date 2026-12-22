@@ -52,12 +52,14 @@ import SdStorageOutlinedIcon from '@mui/icons-material/SdStorageOutlined'
 import MailOutlineIcon from '@mui/icons-material/MailOutline'
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
 import PhoneCallbackOutlinedIcon from '@mui/icons-material/PhoneCallbackOutlined'
+import ContactsOutlinedIcon from '@mui/icons-material/ContactsOutlined'
+import EventOutlinedIcon from '@mui/icons-material/EventOutlined'
 import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined'
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined'
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline'
-import { llamadasEnElTelefono, widgetEnElTelefono } from '../abrirTelefono'
+import { agendaEnElTelefono, contactosEnElTelefono, llamadasEnElTelefono, widgetEnElTelefono } from '../abrirTelefono'
 import { api, borrarDatosDeEsteEquipo, subirArchivo } from '../api'
 import Marco from '../componentes/Marco'
 import { FranjaTitulo } from '@qillqa/tiqsi'
@@ -69,7 +71,7 @@ import { abrirTarjeta, ponerVersion } from '../componentes/perfil/fotos'
 import { useVentanaVisible } from '@qillqa/rimay/publico'
 import { PALETA } from '../paleta'
 import { equipoDe, leerApp, situacion, type AppPublicada } from '../appAndroid'
-import { elTelefonoPuede, versionDeLaApp } from '../telefono'
+import { elTelefonoPuede, enlaceCentro, versionDeLaApp } from '../telefono'
 import { ETIQUETA_ROL, MAX_ACERCA, celularLegible, errorDe, nombresParaEditar, normalizarCelular, type MiPerfil } from '../perfil'
 
 type Campo = 'nombre' | 'celular' | 'email' | 'dni' | 'cargo' | 'acerca'
@@ -144,19 +146,31 @@ function DatosDelEquipo({ alAviso }: { alAviso: (t: string) => void }) {
   )
 }
 
-/** La app de Android (2026-12-21): descargarla o saber si hay una más nueva. En un iPhone no sirve, y no sale. */
+/**
+ * La app de Android (2026-12-21): descargarla o saber si hay una más nueva y, dentro de ella, abrir su centro de control (cómo
+ * está cada función, los permisos de Android y los accesos guardados; telefono.ts). En un iPhone no sirve, y no sale.
+ */
 function AppAndroid() {
   const navegar = useNavigate()
   const [app, setApp] = useState<AppPublicada | null>(null)
   useEffect(() => { void leerApp().then(setApp).catch(() => undefined) }, [])
   const equipo = equipoDe(navigator.userAgent)
-  if (!app || equipo === 'iphone') return null
-  const como = situacion(app.codigo, versionDeLaApp())
+  // Las versiones anteriores a la 0.11 no tienen centro: no lo declaran y la fila no sale.
+  const centro = elTelefonoPuede('centro')
+  if ((!app && !centro) || equipo === 'iphone') return null
+  const como = app ? situacion(app.codigo, versionDeLaApp()) : 'al_dia'
   const valor = como === 'nueva' ? 'Hay una versión nueva' : como === 'al_dia' ? 'Tiene la última versión' : 'Instalar la app'
   return (
     <Tarjeta>
-      <Fila icono={<AndroidIcon />} etiqueta={`App para Android · ${app.version}`} valor={valor}
-        ayuda={como === 'fuera' ? 'Escanear, grabar reuniones, el widget del día y saber quién llama.' : undefined} alPulsar={() => navegar('/instalar-app')} />
+      {centro && (
+        <Fila icono={<TuneOutlinedIcon />} etiqueta="Este teléfono" valor="Centro de control"
+          ayuda="Cómo está cada función de la app, lo que necesita de Android y los accesos guardados."
+          alPulsar={() => { window.location.href = enlaceCentro(app?.codigo ?? 0) }} />
+      )}
+      {app && (
+        <Fila icono={<AndroidIcon />} etiqueta={`App para Android · ${app.version}`} valor={valor}
+          ayuda={como === 'fuera' ? 'Escanear, grabar reuniones, el widget del día y saber quién llama.' : undefined} alPulsar={() => navegar('/instalar-app')} />
+      )}
     </Tarjeta>
   )
 }
@@ -476,6 +490,21 @@ export default function Perfil() {
             <Tarjeta>
               <Fila icono={<PhoneCallbackOutlinedIcon />} etiqueta="Llamadas" valor="Saber quién llama"
                 ayuda="El nombre, el cargo y la institución del Directorio al recibir una llamada." alPulsar={() => void llamadasEnElTelefono()} />
+            </Tarjeta>
+          )}
+
+          {/* En los dos sentidos (2026-12-21, docs/decisiones.md §Contactos y calendario en el teléfono): lo que se agregue o corrija
+              en los contactos sube por revisar al Directorio; lo que se cree en el calendario, reservado a la Agenda. */}
+          {(elTelefonoPuede('contactos') || elTelefonoPuede('agenda')) && perfil.rol !== 'invitado' && (
+            <Tarjeta>
+              {elTelefonoPuede('contactos') && (
+                <Fila icono={<ContactsOutlinedIcon />} etiqueta="Contactos" valor="El Directorio en sus contactos"
+                  ayuda="Lo que agregue o corrija allí llega al Directorio por revisar." alPulsar={() => void contactosEnElTelefono()} />
+              )}
+              {elTelefonoPuede('agenda') && (
+                <Fila icono={<EventOutlinedIcon />} etiqueta="Calendario" valor="La Agenda en su calendario"
+                  ayuda="Lo que cree allí llega a la Agenda como reservado." alPulsar={() => void agendaEnElTelefono()} />
+              )}
             </Tarjeta>
           )}
 

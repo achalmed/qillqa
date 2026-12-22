@@ -86,9 +86,11 @@ import { ETIQUETAS_PROPUESTAS, agrupar, entidadDe, esUnidad, infoEntidad, cerrad
 import { copiarTexto } from '../../copiar'
 import { DialogoVisita } from './Visitas'
 import Repetidos, { leerRepetidos } from './Repetidos'
+import PropuestasTelefono, { cuantasPropuestas } from './PropuestasTelefono'
 import OrdenarInstituciones from './OrdenarInstituciones'
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined'
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
+import PhonelinkRingOutlinedIcon from '@mui/icons-material/PhonelinkRingOutlined'
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined'
 import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined'
 import TarjetaPersona from './TarjetaPersona'
@@ -539,9 +541,13 @@ export default function VistaContactos({
   const [verRepetidos, setVerRepetidos] = useState(false)
   // Ordenar las instituciones sueltas bajo su entidad (2026-11-14, OrdenarInstituciones.tsx): solo administración.
   const [verOrdenar, setVerOrdenar] = useState(false)
+  // Lo que propone el teléfono (2026-12-21, PropuestasTelefono.tsx): cuántas esperan, para el aviso de arriba.
+  const [nPropuestas, setNPropuestas] = useState(0)
+  const [verPropuestas, setVerPropuestas] = useState(false)
   useEffect(() => {
     if (invitado || personas === null) return
     leerRepetidos().then((g) => setNRepetidos(g.length)).catch(() => setNRepetidos(0))
+    cuantasPropuestas().then(setNPropuestas).catch(() => setNPropuestas(0))
   }, [personas, invitado])
   const [versionVisitas, setVersionVisitas] = useState(0)
   const [inactivos, setInactivos] = useState(false)
@@ -926,6 +932,15 @@ export default function VistaContactos({
       )}
       </Box>
 
+      {nPropuestas > 0 && !invitado && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, px: 2, py: 0.75, borderRadius: '16px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+          <PhonelinkRingOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+          <Typography variant="body2" sx={{ flex: 1 }}>
+            {nPropuestas === 1 ? 'Un contacto del teléfono espera revisión.' : `${nPropuestas} contactos del teléfono esperan revisión.`}
+          </Typography>
+          <Button size="small" onClick={() => setVerPropuestas(true)}>Revisar</Button>
+        </Box>
+      )}
       {nRepetidos > 0 && !invitado && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, px: 2, py: 0.75, borderRadius: '16px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
           <ContentCopyOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
@@ -1156,6 +1171,8 @@ export default function VistaContactos({
         alAvisar('success', `Visita de «${x?.nombre ?? ''}» registrada.`)
       }} />
       <Repetidos abierto={verRepetidos} porId={porId} alCerrar={() => setVerRepetidos(false)} alCambio={alRecargar}
+        alAvisar={(t, x) => alAvisar(t, x)} />
+      <PropuestasTelefono abierto={verPropuestas} alCerrar={() => setVerPropuestas(false)} alCambio={alRecargar}
         alAvisar={(t, x) => alAvisar(t, x)} />
       <OrdenarInstituciones abierto={verOrdenar} alCerrar={() => setVerOrdenar(false)} alCambio={alRecargar} alAvisar={(t, x) => alAvisar(t, x)} />
       <ImportarContactos abierto={importar} alCerrar={() => setImportar(false)} alTerminar={(t) => { setImportar(false); alAvisar('success', t); alRecargar() }} />

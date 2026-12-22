@@ -447,6 +447,30 @@ class ContactoDestacado(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class PropuestaContacto(Base):
+    """Lo que el teléfono de alguien del equipo propone al Directorio (2026-12-21, Edison: «del teléfono a Qillqa»; docs/decisiones.md
+    §Contactos y calendario en el teléfono): un contacto nuevo o una corrección guardados en la cuenta «Qillqa» de sus contactos. Queda
+    POR REVISAR hasta que alguien del equipo lo acepta (entra al Directorio por el camino de siempre, con su validación y su
+    bitácora) o lo rechaza; el Directorio no se toca antes. `ref` es el contacto en ese teléfono («<teléfono>:<id>»): si vuelve a
+    cambiar mientras está por revisar, se pone al día la misma propuesta. `cambios`: lo que propone, en el vocabulario de los
+    contactos (nombres, apellidos, nombre, cargo, institucion, telefonos, correos); `antes`: lo que el teléfono tenía de esa ficha."""
+
+    __tablename__ = "propuestas_contacto"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), index=True)
+    ref: Mapped[str] = mapped_column(String(80))
+    persona_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # None: un contacto nuevo
+    cambios: Mapped[dict] = mapped_column(JSONB, default=dict)
+    antes: Mapped[dict] = mapped_column(JSONB, default=dict)
+    estado: Mapped[str] = mapped_column(String(20), default="por_revisar", index=True)   # por_revisar | aceptada | rechazada
+    motivo: Mapped[str] = mapped_column(Text, default="")
+    resuelta_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    resuelta_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actualizada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class VisitaContacto(Base):
     """Una VISITA a la entidad (2026-10-22): quién vino, cuándo, a qué y dónde se le atendió («Oficina de la región»,
     «Semana de representación»…). El registro de visitas del Directorio y la ficha de cada contacto la leen; se exporta

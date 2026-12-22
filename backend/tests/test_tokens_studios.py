@@ -188,7 +188,8 @@ def test_el_de_la_grabadora_no_abre_nada_mas(metodo, ruta):
     assert e.value.status_code == 403 and "reuniones que graba" in e.value.detail
 
 
-@pytest.mark.parametrize("metodo, ruta", [("GET", "/api/fototeca/celular/ordenes"), ("POST", "/api/fototeca/celular/ordenes/hechas")])
+@pytest.mark.parametrize("metodo, ruta", [("GET", "/api/fototeca/celular/ordenes"), ("POST", "/api/fototeca/celular/ordenes/hechas"),
+                                          ("GET", "/api/fototeca/celular/ordenes/41/archivo")])
 def test_el_de_la_galeria_lee_lo_pedido_y_dice_que_hizo(metodo, ruta):
     token, fila, usuario = _emitido(alcance="galeria", nombre="Teléfono")
     assert _usar(token, _Sesion(fila, usuario), metodo=metodo, ruta=ruta) is usuario
@@ -202,7 +203,10 @@ def test_el_de_la_galeria_lee_lo_pedido_y_dice_que_hizo(metodo, ruta):
 @pytest.mark.parametrize("metodo, ruta", [
     ("GET", "/api/fototeca"), ("GET", "/api/fototeca/celular"), ("PATCH", "/api/fototeca/celular"), ("POST", "/api/fototeca/celular/eliminar"),
     ("DELETE", "/api/fototeca/celular/pendientes"), ("GET", "/api/fototeca/12"), ("DELETE", "/api/fototeca/12"), ("PATCH", "/api/fototeca/lote"),
-    ("POST", "/api/fototeca/subir"), ("GET", "/api/fototeca/celular/ordenes/hechas"), ("GET", "/api/documentos")])
+    ("POST", "/api/fototeca/subir"), ("GET", "/api/fototeca/celular/ordenes/hechas"), ("GET", "/api/documentos"),
+    ("GET", "/api/fototeca/12/original"), ("GET", "/api/fototeca/celular/copias"), ("POST", "/api/fototeca/celular/copias"),
+    ("DELETE", "/api/fototeca/celular/ordenes/41/archivo"), ("GET", "/api/fototeca/celular/ordenes/41/archivo/x"),
+    ("GET", "/api/fototeca/celular/ordenes/41/hechas")])
 def test_el_de_la_galeria_no_abre_nada_mas(metodo, ruta):
     token, fila, usuario = _emitido(alcance="galeria")
     with pytest.raises(HTTPException) as e:

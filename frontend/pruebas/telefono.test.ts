@@ -2,7 +2,7 @@
 // Correr desde frontend/: node --test pruebas/*.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { elTelefonoPuede, enlaceEscaner, enlaceGaleria, enlaceGrabar, enlaceHoy, enlaceLlamadas, enlaceRecorrido, funcionesDe } from '../src/telefono.ts'
+import { elTelefonoPuede, enlaceCentro, enlaceEscaner, enlaceGaleria, enlaceGrabar, enlaceHoy, enlaceLlamadas, enlaceRecorrido, funcionesDe } from '../src/telefono.ts'
 
 test('las funciones vienen con coma, sin repetir, y solo palabras simples', () => {
   assert.deepEqual(funcionesDe('?telefono=escaner'), ['escaner'])
@@ -49,4 +49,10 @@ test('fuera de la app no hay escáner, recorrido, widget, grabadora, galería ni
   assert.equal(elTelefonoPuede('grabadora'), false)
   assert.equal(elTelefonoPuede('galeria'), false)
   assert.equal(elTelefonoPuede('llamadas'), false)
+})
+
+test('el del centro de control no lleva cuenta ni código: solo la versión publicada, si se sabe', () => {
+  assert.equal(enlaceCentro(14), 'intent://centro?publicada=14#Intent;scheme=qillqa;package=qillqa.chaski;end')
+  assert.equal(enlaceCentro(), 'intent://centro#Intent;scheme=qillqa;package=qillqa.chaski;end')
+  assert.equal(enlaceCentro(0), 'intent://centro#Intent;scheme=qillqa;package=qillqa.chaski;end')
 })

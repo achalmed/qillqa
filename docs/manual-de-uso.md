@@ -2046,6 +2046,13 @@ quien está en el Directorio, también sin internet. Quien ya está en los conta
 entra en los contactos ni la leen otras aplicaciones; se pone al día una vez al día y se borra entera al apagarlo, en esa misma
 pantalla o quitando la cuenta «Directorio de Qillqa» en los ajustes del teléfono. El nombre se ve también con el teléfono
 bloqueado. Si no aparece alguien, falta su celular en el Directorio, o su fijo no tiene el código de la ciudad.
+**El Directorio en sus contactos** y **La Agenda en su calendario** (solo en la app de Android) ponen el Directorio entero en los
+contactos del teléfono, en la cuenta «Qillqa» (WhatsApp y las demás aplicaciones lo ven), y la Agenda en un calendario «Qillqa».
+Funcionan en los dos sentidos y solos. Un contacto agregado o corregido en esa cuenta llega a Qillqa **por revisar**: en Contactos
+aparece «N contactos del teléfono esperan revisión», y «Revisar» muestra lo que cambiaría para aceptarlo o rechazarlo. Una actividad
+creada en el calendario «Qillqa» llega a la Agenda como reservada; cambiada, se cambia; borrada, queda cancelada. Si alguien cambió lo
+mismo en Qillqa antes, gana Qillqa y el teléfono avisa. Apagarlos borra del teléfono la cuenta «Qillqa»; en Qillqa no se borra nada.
+Con los contactos encendidos, «Saber quién llama» no hace falta y se apaga.
 
 Tocar la foto o el nombre de alguien en el Chat (cabecera de un directo, integrantes de un grupo,
 autor de un mensaje) o en «en línea» abre su **tarjeta**: Mensaje, Llamar, WhatsApp, Correo y

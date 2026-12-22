@@ -19,7 +19,7 @@ from typing import Literal
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +38,7 @@ from app.servicios import repetidos as svc_repetidos
 from app.servicios import unidas as svc_unidas
 from app.servicios import ubigeo as svc_ubigeo
 from app.servicios import mesas_partes as mp
+from app.servicios import contactos_telefono as svc_contactos_telefono
 
 router = APIRouter(prefix="/api/directorio", tags=["directorio"])
 
@@ -1622,7 +1623,8 @@ class DescargaEntrada(BaseModel):
     """Lo que se descarga (2026-10-27, Edison: «que me deje elegir antes: todo, por departamento, institución,
     organización, solo destacados… y que el .md salga bien ordenado para compartir»): la web filtra y agrupa como
     en la lista y manda los grupos con los ids en su orden; aquí se arma el archivo."""
-    formato: Literal["xlsx", "md", "vcf"] = "xlsx"
+    # «cuadro» (2026-12-21): no es un archivo, es la tabla ya resuelta que la web dibuja como imagen o PDF.
+    formato: Literal["xlsx", "md", "vcf", "cuadro"] = "xlsx"
     titulo: str = Field(default="Contactos", max_length=200)
     descripcion: str = Field(default="", max_length=300)
     grupos: list[GrupoDescarga] = Field(default_factory=list)
@@ -1679,6 +1681,12 @@ async def descargar_contactos(
         orden = [filas[i] for i in todos if i in filas]
         return Response(svc_contactos.a_vcard(orden), media_type="text/vcard; charset=utf-8",
                         headers={**cabecera, "Content-Disposition": f'attachment; filename="{base}.vcf"'})
+    if datos.formato == "cuadro":
+        return JSONResponse(svc_contactos.a_cuadro(grupos, filas, datos.titulo, datos.descripcion, agrupar=datos.agrupar,
+                                                   marcar_destacados=not datos.solo_destacados,
+                                                   columnas=[c.model_dump() for c in datos.columnas], seguido=datos.seguido,
+                                                   lugar_comun=datos.lugar_comun, conteo_titulos=datos.conteo_titulos,
+                                                   abreviaturas=datos.abreviaturas, nota=datos.nota), headers=cabecera)
     if datos.formato == "md":
         texto = svc_contactos.a_markdown(grupos, filas, datos.titulo, datos.descripcion, con_notas=datos.con_notas,
                                          agrupar=datos.agrupar, marcar_destacados=not datos.solo_destacados, estilo=datos.estilo,
@@ -1946,3 +1954,42 @@ async def marcar_no_repetidos(
         a.valor = valor
     await sesion.commit()
     return {"ok": True}
+
+
+# --- lo que propone el teléfono (2026-12-21, servicios/contactos_telefono.py; docs/decisiones.md §Contactos y calendario en el
+# teléfono): un contacto nuevo o una corrección guardados en la cuenta «Qillqa» de los contactos de alguien del equipo. Nada entra
+# al Directorio hasta que alguien lo acepta aquí.
+
+
+class RechazoEntrada(BaseModel):
+    motivo: str = Field(default="", max_length=300)
+
+
+@router.get("/propuestas")
+async def propuestas(usuario: Usuario = Depends(usuario_o_carga), sesion: AsyncSession = Depends(obtener_sesion)) -> list[dict]:
+    """Las por revisar, la más reciente primero: quién la mandó, la ficha de hoy, lo que cambia y lo que se escribiría."""
+    with _como_http():
+        svc.sin_invitado(usuario)
+    return await svc_contactos_telefono.por_revisar(sesion)
+
+
+@router.get("/propuestas/cuantas")
+async def cuantas_propuestas(usuario: Usuario = Depends(usuario_o_carga), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    return {"n": 0 if usuario.rol == "invitado" else await svc_contactos_telefono.cuantas(sesion)}
+
+
+@router.post("/propuestas/{pid}/aceptar")
+async def aceptar_propuesta(pid: int, usuario: Usuario = Depends(usuario_o_carga), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """La lleva al Directorio (crea la ficha o corrige solo lo propuesto), con la validación y la bitácora de siempre. Un
+    duplicado o un teléfono que no lo es: 422 con el motivo, y sigue por revisar."""
+    with _como_http():
+        svc.sin_invitado(usuario)
+        return await svc_contactos_telefono.aceptar(sesion, pid, usuario)
+
+
+@router.post("/propuestas/{pid}/rechazar")
+async def rechazar_propuesta(pid: int, datos: RechazoEntrada, usuario: Usuario = Depends(usuario_o_carga),
+                             sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    with _como_http():
+        svc.sin_invitado(usuario)
+        return await svc_contactos_telefono.rechazar(sesion, pid, usuario, datos.motivo)

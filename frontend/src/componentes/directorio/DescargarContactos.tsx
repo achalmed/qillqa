@@ -6,7 +6,8 @@
  * que arma el Excel, el Markdown o el vCard. Llega con lo que la lista tiene filtrado y agrupado; se cambia lo que haga
  * falta y la cuenta de abajo dice cuántos saldrán. En Markdown en tabla o en fichas (2026-10-28) se eligen los datos, su
  * orden, su rótulo y las siglas con su leyenda al pie, todos seguidos o por grupo, el título de cada grupo y una nota al
- * final (`columnasTabla.ts`); el título del archivo se puede reescribir.
+ * final (`columnasTabla.ts`); el título del archivo se puede reescribir. En imagen o PDF (2026-12-21, Edison: «como la
+ * Agenda») sale esa misma tabla a medida, dibujada en el equipo (`cuadroContactos.ts`); la imagen también se copia.
  */
 import { useMemo, useState } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
@@ -28,17 +29,21 @@ import Typography from '@mui/material/Typography'
 import CheckIcon from '@mui/icons-material/Check'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
-import { descargarConCuerpo } from '../../api'
+import { api, descargarConCuerpo } from '../../api'
+import { guardarEn } from '../../descargas'
 import type { Institucion, Persona } from '../../directorio'
 import { CON_SIGLAS, FORMAS_TITULO, MODELOS, ROTULO, deModelo, leerGuardadas, lugarComun, mover, paraEnviar, tituloDeGrupo, type Columna, type FormaTitulo } from './columnasTabla'
+import { copiarCuadro, cuadroPdf, cuadroPng, type Cuadro } from './cuadroContactos'
 import { agrupar, enUso, esEtiquetaDeLugar, etiquetasEnUso, filtrar, lugaresEnUso, plano, type Agrupacion, type Instituciones } from './contactos'
 
-type Formato = 'xlsx' | 'md' | 'vcf'
+type Formato = 'xlsx' | 'md' | 'vcf' | 'png' | 'pdf'
 
 const FORMATOS: { v: Formato; t: string; ayuda: string }[] = [
   { v: 'xlsx', t: 'Excel', ayuda: 'Una fila por contacto, con su grupo; filtros y columnas listas.' },
   { v: 'md', t: 'Markdown', ayuda: 'Secciones por grupo, listo para pegar o compartir en Telegram o un chat.' },
   { v: 'vcf', t: 'vCard', ayuda: 'Para importar en el celular o en Google Contacts.' },
+  { v: 'png', t: 'Imagen', ayuda: 'Un cuadro para mandar por chat o pegar en un mensaje; con muchos contactos, mejor el PDF.' },
+  { v: 'pdf', t: 'PDF', ayuda: 'El cuadro en hojas A4 para imprimir o compartir, con los títulos de columna en cada hoja.' },
 ]
 const AGRUPAR: { v: Agrupacion | ''; t: string }[] = [
   { v: '', t: 'Sin grupos (A–Z)' }, { v: 'lugar', t: 'Lugar' }, { v: 'departamento', t: 'Departamento' }, { v: 'provincia', t: 'Provincia' },
@@ -119,20 +124,22 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
   const titulo = tituloPropio ?? tituloAuto
   // «solo destacados» ya lo dice el conteo («10 contactos destacados»).
   const descripcion = soloFavoritos ? 'solo favoritos' : ''
-  const tablaAMedida = formato === 'md' && estilo !== 'lista'
-  const fichas = estilo === 'fichas'
+  // La imagen y el PDF son siempre la tabla a medida: las mismas columnas, grupos y siglas que el Markdown en tabla.
+  const esCuadro = formato === 'png' || formato === 'pdf'
+  const conTexto = formato === 'md' || esCuadro
+  const tablaAMedida = (formato === 'md' && estilo !== 'lista') || esCuadro
+  const fichas = !esCuadro && estilo === 'fichas'
   const conTitulos = !!modo && !(tablaAMedida && seguido)
   const porEntidad = [modo, luego].some((m) => m === 'institucion' || m === 'organizacion')
   const conSiglas = tablaAMedida && columnas.some((c) => c.activa && c.siglas && CON_SIGLAS.has(c.clave))
   const nombreArchivo = (plano(titulo).replace(/[^a-z0-9ñ]+/g, '-').replace(/^-|-$/g, '') || 'contactos') + '.' + formato
 
-  const bajar = async () => {
-    setBajando(true)
-    try {
-      const cuerpo = {
-        formato, titulo, descripcion, con_notas: conNotas && !tablaAMedida, solo_destacados: soloDestacados, estilo: fichas ? 'lista' : estilo,
+  const [copiando, setCopiando] = useState(false)
+  const cuerpo = () => ({
+        formato: esCuadro ? 'cuadro' : formato, titulo, descripcion, con_notas: conNotas && !tablaAMedida, solo_destacados: soloDestacados,
+        estilo: esCuadro ? 'tabla' : fichas ? 'lista' : estilo,
         columnas: tablaAMedida ? paraEnviar(columnas) : [], seguido: tablaAMedida && seguido, lugar_comun: lugarComun(lugarElegido?.nivel),
-        conteo_titulos: conteoTitulos, abreviaturas, nota: formato === 'md' ? nota : '',
+        conteo_titulos: conteoTitulos, abreviaturas, nota: conTexto ? nota : '',
         // Los modos de los títulos: lo que ya dicen no se repite en cada contacto del Markdown.
         agrupar: modo ? [modo, luego].filter(Boolean) : [],
         grupos: modo
@@ -141,13 +148,39 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
             subgrupos: (g.subgrupos ?? []).map((s) => ({ titulo: tituloDeGrupo(s, luego, formaTitulo, infoInst), ids: s.contactos.map((p) => p.id), subgrupos: [] })),
           }))
           : [{ titulo: '', ids: grupos.flatMap((g) => g.contactos.map((p) => p.id)), subgrupos: [] }],
+  })
+  // El cuadro lo resuelve el servidor (las celdas, como en el Markdown) y aquí se dibuja.
+  const traerCuadro = () => api<Cuadro>('/api/directorio/contactos/descargar', { method: 'POST', body: JSON.stringify(cuerpo()) })
+  const bajar = async () => {
+    setBajando(true)
+    try {
+      let destino: string
+      if (esCuadro) {
+        const cuadro = await traerCuadro()
+        const blob = formato === 'png' ? await cuadroPng(cuadro) : await cuadroPdf(cuadro)
+        try { destino = await guardarEn(blob, nombreArchivo) } catch (e) {
+          if (e instanceof DOMException && e.name === 'AbortError') destino = 'cancelado'
+          else throw e
+        }
+      } else {
+        destino = await descargarConCuerpo('/api/directorio/contactos/descargar', cuerpo(), nombreArchivo)
       }
-      const destino = await descargarConCuerpo('/api/directorio/contactos/descargar', cuerpo, nombreArchivo)
       if (destino !== 'cancelado') { alAvisar('success', `Descargado ${nombreArchivo} (${lista.length} contacto${lista.length === 1 ? '' : 's'}).`); alCerrar() }
     } catch (e) {
       alAvisar('error', e instanceof Error ? e.message : 'No se pudo descargar.')
     } finally {
       setBajando(false)
+    }
+  }
+  const copiar = async () => {
+    setCopiando(true)
+    try {
+      await copiarCuadro(await traerCuadro())
+      alAvisar('success', `Imagen copiada (${lista.length} contacto${lista.length === 1 ? '' : 's'}): péguela en el chat.`)
+    } catch (e) {
+      alAvisar('error', e instanceof Error ? e.message : 'No se pudo copiar la imagen.')
+    } finally {
+      setCopiando(false)
     }
   }
 
@@ -167,21 +200,21 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
             helperText={tituloPropio === null ? 'Sale de lo elegido; se puede reescribir' : undefined}
             InputProps={tituloPropio !== null ? { endAdornment: <Button size="small" onClick={() => setTituloPropio(null)} sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}>Automático</Button> } : undefined} />
         )}
-        {formato === 'md' && (
+        {conTexto && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-            <ToggleButtonGroup exclusive value={estilo} onChange={(_, v: 'lista' | 'fichas' | 'tabla' | null) => { if (v) setEstilo(v) }} size="small">
+            {formato === 'md' && <ToggleButtonGroup exclusive value={estilo} onChange={(_, v: 'lista' | 'fichas' | 'tabla' | null) => { if (v) setEstilo(v) }} size="small">
               <ToggleButton value="lista" sx={{ textTransform: 'none', px: 1.5 }}>Lista</ToggleButton>
               <ToggleButton value="fichas" sx={{ textTransform: 'none', px: 1.5 }}>Fichas</ToggleButton>
               <ToggleButton value="tabla" sx={{ textTransform: 'none', px: 1.5 }}>Tabla</ToggleButton>
-            </ToggleButtonGroup>
-            {estilo !== 'lista' && (
+            </ToggleButtonGroup>}
+            {tablaAMedida && (
               <ToggleButtonGroup exclusive value={seguido ? 'una' : 'grupos'} onChange={(_, v: string | null) => { if (v) setSeguido(v === 'una') }} size="small">
                 <ToggleButton value="una" sx={{ textTransform: 'none', px: 1.5 }}>{fichas ? 'Seguidas' : 'Una sola'}</ToggleButton>
                 <ToggleButton value="grupos" sx={{ textTransform: 'none', px: 1.5 }}>{fichas ? 'Por grupo' : 'Una por grupo'}</ToggleButton>
               </ToggleButtonGroup>
             )}
             <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
-              {estilo === 'lista' ? 'Un contacto por línea, con sus datos debajo.'
+              {!tablaAMedida ? 'Un contacto por línea, con sus datos debajo.'
                 : fichas ? (seguido ? 'Cada contacto con los datos elegidos debajo, «Rótulo: valor», en el orden de «Ordenar por».'
                   : 'Cada grupo con su título y sus contactos, numerados de corrido; lo que dice el título no se repite.')
                   : seguido ? 'Todos en una tabla numerada, en el orden de «Ordenar por»; las siglas, explicadas al pie.'
@@ -270,7 +303,7 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
             </TextField>
           </Box>
         )}
-        {formato === 'md' && (conTitulos || conSiglas) && (
+        {conTexto && (conTitulos || conSiglas) && (
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 1 }}>
             {conTitulos && porEntidad && (
               <TextField select label="Títulos de grupo" value={formaTitulo} onChange={(e) => setFormaTitulo(e.target.value as FormaTitulo)} size="small" sx={{ minWidth: 200 }}>
@@ -281,9 +314,9 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
             {conSiglas && <FormControlLabel control={<Checkbox checked={abreviaturas} onChange={(e) => setAbreviaturas(e.target.checked)} size="small" />} label="Abreviaturas al pie" />}
           </Box>
         )}
-        {formato === 'md' && (
+        {conTexto && (
           <TextField label="Nota al final" value={nota} onChange={(e) => setNota(e.target.value)} size="small" multiline minRows={1} maxRows={5}
-            inputProps={{ maxLength: 1500 }} placeholder="Nota: las siglas son referenciales…" helperText="Opcional; sale tal como se escribe, al pie del archivo" />
+            inputProps={{ maxLength: 1500 }} placeholder="Nota: las siglas son referenciales…" helperText={`Opcional; sale tal como se escribe, al pie ${esCuadro ? 'del cuadro' : 'del archivo'}`} />
         )}
         <Typography variant="body2" color="text.secondary">
           {lista.length === 0 ? 'Nadie coincide con lo elegido.'
@@ -292,6 +325,9 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
       </DialogContent>
       <DialogActions>
         <Button onClick={alCerrar}>Cancelar</Button>
+        {formato === 'png' && (
+          <Button onClick={() => void copiar()} disabled={copiando || bajando || lista.length === 0}>{copiando ? 'Copiando…' : 'Copiar imagen'}</Button>
+        )}
         <Button variant="contained" disableElevation onClick={() => void bajar()} disabled={bajando || lista.length === 0}>{bajando ? 'Descargando…' : 'Descargar'}</Button>
       </DialogActions>
     </Dialog>
