@@ -18,7 +18,7 @@ from app.servicios.contactos import clave_nombre, clave_telefono, limpiar_etique
 
 # Lo que se completa en la principal cuando está vacío (el nombre, nunca: es el de la principal).
 COMPLETAR = ("cargo", "tratamiento", "institucion_id", "email", "email_alterno", "telefono", "celular", "celular2", "anexo",
-             "oficina", "area", "lugar", "organizacion", "nombres", "apellidos", "formacion", "foto",
+             "oficina", "area", "lugar", "organizacion", "nombres", "apellidos", "formacion", "dni", "foto",
              "departamento", "provincia", "distrito", "centro_poblado", "direccion", "ubigeo", "organizacion_siglas", "organizacion_cargo")
 
 
@@ -35,6 +35,9 @@ def claves(p: dict) -> set[str]:
         t = clave_telefono(c or "")
         if t:
             salida.add("t:" + t)
+    dni = re.sub(r"\D", "", p.get("dni") or "")
+    if len(dni) == 8:
+        salida.add("d:" + dni)
     for e in (p.get("email"), p.get("email_alterno")):
         e = plano(e or "")
         if "@" in e:

@@ -1386,6 +1386,9 @@ agenda del despacho. Arriba, sus opciones: **Mis tareas**, **Hoy**, **Tablero**,
   General, planeamiento, control y Congreso. Arriba, lo próximo; después, doce meses con las fases de cada ciclo (los puntos
   son las fechas principales), y la lista de lo que vence, que se filtra por nivel de gobierno y sistema. Toque un ciclo para
   ver su recorrido y una fecha para ver a quién obliga, su norma y «Crear tarea».
+  - **Por entidad** muestra un renglón por ministerio, organismo autónomo, gobierno regional, municipalidad y lo que obliga a
+    toda entidad pública. Toque uno para ver sus fechas por proceso (el año escolar, el predial, el Sello Municipal). El filtro
+    de la lista también elige una sola entidad.
   - **Estimada** quiere decir que el cronograma de ese año aún no se publica: cuando salga, «Corregir» pone la fecha y la
     norma; «Volver a la fecha calculada» lo deshace. Lo que falte se agrega con «Añadir fecha».
   - Las fechas principales se ven también en la Agenda y en «Hoy». En «⋮» → «Qué se ve en la Agenda» se eligen todas o

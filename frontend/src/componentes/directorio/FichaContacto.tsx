@@ -178,6 +178,7 @@ export default function FichaContacto({
     p.organizacion_siglas && { etiqueta: 'Siglas de la organización', valor: p.organizacion_siglas },
     p.organizacion_cargo && { etiqueta: 'Cargo en la organización', valor: p.organizacion_cargo },
     p.formacion && { etiqueta: 'Carrera o formación', valor: p.formacion },
+    p.dni && { etiqueta: 'DNI', valor: p.dni, copia: p.dni },
     p.lugar && { etiqueta: 'Lugar', valor: p.lugar },
     p.area && { etiqueta: 'Área', valor: p.area },
     p.oficina && { etiqueta: 'Oficina o sede', valor: p.oficina },

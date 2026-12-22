@@ -43,6 +43,7 @@ import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined'
 import WorkOutlineIcon from '@mui/icons-material/WorkOutline'
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined'
 import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined'
+import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import { api, subirArchivo } from '../../api'
 import { TRATAMIENTOS, avisoCorreo, conDosPuntos, parecidas, siglasPropuestas, tipoUno, type Institucion, type Persona } from '../../directorio'
 import AvatarContacto from './AvatarContacto'
@@ -50,7 +51,7 @@ import { capitalDe, cargarUbigeos } from '../../ubigeo'
 import CamposLugar from './CamposLugar'
 import { PAPEL_LISTA, TITULO_GRUPO } from './estilos'
 import CampoSugerido from './CampoSugerido'
-import { celularPeruano, enUso, organizacionPorSiglas, partirNombre, plano, problemaTelefono, separarTratamiento, siglasDeOrganizacion } from './contactos'
+import { celularPeruano, enUso, organizacionPorSiglas, partirNombre, plano, problemaDni, problemaTelefono, separarTratamiento, siglasDeOrganizacion } from './contactos'
 import { CamposVisita, ElegirEtiquetas, registrarVisita, visitaVacia, type DatosVisita } from './Visitas'
 
 const VISITA = 'Visita a la entidad'
@@ -140,7 +141,7 @@ export default function FormularioContacto({
     const partes = inicial && !inicial.nombres && !inicial.apellidos ? partirNombre(inicial.nombre) : null
     setP(inicial ? {
       ...inicial, etiquetas: [...(inicial.etiquetas ?? [])], lugar: inicial.lugar ?? '', organizacion: inicial.organizacion ?? '',
-      celular2: inicial.celular2 ?? '', formacion: inicial.formacion ?? '', organizacion_siglas: inicial.organizacion_siglas ?? '',
+      celular2: inicial.celular2 ?? '', formacion: inicial.formacion ?? '', dni: inicial.dni ?? '', organizacion_siglas: inicial.organizacion_siglas ?? '',
       organizacion_cargo: inicial.organizacion_cargo ?? '',
       departamento: inicial.departamento ?? '', provincia: inicial.provincia ?? '', distrito: inicial.distrito ?? '',
       // Un lugar escrito que el servidor no reconoció (sin departamento) se muestra como centro poblado: a la vista,
@@ -209,6 +210,7 @@ export default function FormularioContacto({
         celular2: celularPeruano(p.celular2 ?? '') || (p.celular2 ?? '').trim(), email: p.email.trim().toLowerCase(),
         nombres, apellidos, nombre: [nombres, apellidos].filter(Boolean).join(' ') || p.nombre,
         organizacion: (p.organizacion ?? '').trim(), organizacion_siglas: (p.organizacion_siglas ?? '').trim().toUpperCase(), organizacion_cargo: (p.organizacion_cargo ?? '').trim(), formacion: (p.formacion ?? '').trim(),
+        dni: (p.dni ?? '').replace(/\D/g, ''),
         // El lugar viaja por sus campos; el texto `lugar` lo deriva el servidor (y un texto viejo no lo pisaría).
         lugar: undefined, departamento: (p.departamento ?? '').trim(), provincia: (p.provincia ?? '').trim(), distrito: (p.distrito ?? '').trim(),
         centro_poblado: (p.centro_poblado ?? '').trim(), direccion: (p.direccion ?? '').trim() }
@@ -295,9 +297,15 @@ export default function FormularioContacto({
           <TextField label="Apellidos" value={p.apellidos ?? ''} onChange={(e) => poner({ apellidos: e.target.value })}
             disabled={deCuenta} placeholder="Si es una persona" inputProps={{ autoComplete: 'off', maxLength: 100 }} />
         </Box>
-        {/* La carrera o formación es de la persona: va con su nombre, no con la institución (2026-10-27). */}
-        <CampoSugerido label="Carrera o formación" valor={p.formacion ?? ''} alCambiar={(v) => poner({ formacion: v })} opciones={sugerencias.formaciones}
-          placeholder="Economía, Administración, Educación…" icono={<SchoolOutlinedIcon />} />
+        {/* La carrera o formación es de la persona: va con su nombre, no con la institución (2026-10-27). El DNI, a su
+            lado (2026-12-21): 8 dígitos; el servidor rechaza otro largo. */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(0, 2fr)' }, gap: 2 }}>
+          <TextField label="DNI" value={p.dni ?? ''} onChange={(e) => poner({ dni: e.target.value })} placeholder="8 dígitos"
+            error={Boolean(problemaDni(p.dni))} helperText={problemaDni(p.dni) || undefined}
+            InputProps={{ startAdornment: <Icono><BadgeOutlinedIcon /></Icono> }} inputProps={{ autoComplete: 'off', inputMode: 'numeric', maxLength: 12 }} />
+          <CampoSugerido label="Carrera o formación" valor={p.formacion ?? ''} alCambiar={(v) => poner({ formacion: v })} opciones={sugerencias.formaciones}
+            placeholder="Economía, Administración, Educación…" icono={<SchoolOutlinedIcon />} />
+        </Box>
         </Grupo>
         <Grupo titulo="Contacto">
         <Box sx={dos}>
@@ -429,7 +437,7 @@ export default function FormularioContacto({
       </DialogContent>
       <DialogActions sx={{ px: 2, py: 1.25 }}>
         <Button onClick={alCerrar} disabled={guardando}>Cancelar</Button>
-        <Button variant="contained" disableElevation onClick={() => void guardar()} disabled={guardando || !((p.nombres ?? '').trim() || (p.apellidos ?? '').trim()) || Boolean(problemaTelefono(p.celular) || problemaTelefono(p.celular2 ?? '') || problemaTelefono(p.telefono))}>
+        <Button variant="contained" disableElevation onClick={() => void guardar()} disabled={guardando || !((p.nombres ?? '').trim() || (p.apellidos ?? '').trim()) || Boolean(problemaTelefono(p.celular) || problemaTelefono(p.celular2 ?? '') || problemaTelefono(p.telefono) || problemaDni(p.dni))}>
           {guardando ? 'Guardando…' : 'Guardar'}
         </Button>
       </DialogActions>

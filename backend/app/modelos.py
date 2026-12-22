@@ -402,6 +402,10 @@ class Persona(Base):
     apellidos: Mapped[str] = mapped_column(String(100), default="", server_default="")
     celular2: Mapped[str] = mapped_column(String(80), default="", server_default="")
     formacion: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # El DNI (2026-12-21, Edison, al pasar las hojas de asistencia de la Semana de Representación: «su DNI debe estar
+    # registrado en Qillqa, pero no en el PDF»): 8 dígitos o vacío (`contactos.validar_dni`). Es un dato personal: se ve
+    # en la ficha y sirve para hallar repetidos, pero no sale en la vCard, en los PDF ni en los listados.
+    dni: Mapped[str] = mapped_column(String(8), default="", server_default="")
     # Las SIGLAS de la organización aparte de su nombre completo (2026-10-27, Edison: «nombre completo y su sigla en otro
     # campo; no podemos combinar esos datos»), como `siglas` de la institución.
     organizacion_siglas: Mapped[str] = mapped_column(String(40), default="", server_default="")

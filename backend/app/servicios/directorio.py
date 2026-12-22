@@ -471,6 +471,7 @@ def resumen_persona(p: Persona) -> dict:
         "departamento": p.departamento or "", "provincia": p.provincia or "", "distrito": p.distrito or "",
         "centro_poblado": p.centro_poblado or "", "direccion": p.direccion or "", "ubigeo": p.ubigeo or "",
         "nombres": p.nombres or "", "apellidos": p.apellidos or "", "celular2": p.celular2 or "", "formacion": p.formacion or "",
+        "dni": p.dni or "",
         "organizacion_siglas": p.organizacion_siglas or "",
         "organizacion_cargo": p.organizacion_cargo or "",
         "unido_a": p.unido_a,
@@ -492,7 +493,7 @@ CAMPOS_HISTORIAL = {
     "oficina": "Oficina", "celular": "Celular", "celular2": "Segundo celular", "telefono": "Teléfono", "anexo": "Anexo",
     "email": "Correo", "email_alterno": "Correo alterno", "lugar": "Lugar", "direccion": "Dirección",
     "organizacion": "Organización", "organizacion_siglas": "Siglas de la organización",
-    "organizacion_cargo": "Cargo en la organización", "formacion": "Formación", "etiquetas": "Etiquetas",
+    "organizacion_cargo": "Cargo en la organización", "formacion": "Formación", "dni": "DNI", "etiquetas": "Etiquetas",
     "notas": "Notas", "activo": "Activo", "relevo": "Relevo",
 }
 
@@ -594,7 +595,7 @@ async def buscar_personas(
     cond = _condicion_palabras(q, [
         Persona.nombre, Persona.cargo, Persona.email, Persona.email_alterno,
         Persona.celular, Persona.telefono, Persona.anexo, Persona.area,
-        Persona.oficina, Persona.lugar, Persona.organizacion, Persona.celular2, Persona.formacion,
+        Persona.oficina, Persona.lugar, Persona.organizacion, Persona.celular2, Persona.formacion, Persona.dni,
         Institucion.nombre, Institucion.siglas,
     ])
     if cond is not None:
@@ -701,6 +702,8 @@ class PersonaEntrada(BaseModel):
     apellidos: str | None = None
     celular2: str | None = None
     formacion: str | None = None
+    # El DNI (2026-12-21): 8 dígitos o vacío. None = no se toca.
+    dni: str | None = None
     # Las siglas de la organización aparte de su nombre (2026-10-27).
     organizacion_siglas: str | None = None
     # El cargo en la organización, aparte del de la institución (2026-10-27).
@@ -716,7 +719,7 @@ class PersonaEntrada(BaseModel):
 
 
 # Lo que PersonaEntrada trae aparte de las columnas de siempre (se aplica solo si viene), con su largo.
-OPCIONALES_LARGO = {"organizacion": 200, "organizacion_siglas": 40, "organizacion_cargo": 120, "nombres": 100, "apellidos": 100, "celular2": 80, "formacion": 200}
+OPCIONALES_LARGO = {"organizacion": 200, "organizacion_siglas": 40, "organizacion_cargo": 120, "nombres": 100, "apellidos": 100, "celular2": 80, "formacion": 200, "dni": 8}
 # El lugar (texto y campos por ubigeo) lo aplica `ubigeo.aplicar`.
 LUGAR_PERSONA = {"lugar", "departamento", "provincia", "distrito", "centro_poblado", "direccion"}
 OPCIONALES_PERSONA = {"etiquetas", *OPCIONALES_LARGO, *LUGAR_PERSONA}
@@ -759,6 +762,9 @@ def telefonos_validos(datos: PersonaEntrada) -> None:
         valor = getattr(datos, campo)
         if valor is not None:
             setattr(datos, campo, contactos.validar_telefono(valor, rotulo))
+    # El DNI va con los teléfonos: un número que no lo es no entra (2026-12-21).
+    if datos.dni is not None:
+        datos.dni = contactos.validar_dni(datos.dni)
 
 
 def sin_invitado(usuario) -> None:

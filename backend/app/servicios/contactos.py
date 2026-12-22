@@ -191,6 +191,16 @@ def validar_telefono(texto: str, rotulo: str = "celular") -> str:
     return normalizar_celular(texto)
 
 
+def validar_dni(texto: str) -> str:
+    """El DNI limpio (8 dígitos, sin espacios ni puntos), vacío si no vino, o ValueError con el motivo (2026-12-21)."""
+    d = digitos(texto)
+    if not d:
+        return ""
+    if len(d) != 8:
+        raise ValueError(f"El DNI tiene {len(d)} dígitos: deben ser 8.")
+    return d
+
+
 def limpiar_etiquetas(etiquetas) -> list[str]:
     """Sin repetidas (sin distinguir tildes ni mayúsculas), recortadas, sin las de sistema."""
     salida: list[str] = []
@@ -456,22 +466,25 @@ def leer_archivo(nombre: str, contenido: bytes) -> list[dict]:
 
 
 def _claves(p: dict) -> dict[str, set[str]]:
+    dni = digitos(p.get("dni", "") or "")
     return {
+        # El DNI primero: es el único dato que no comparten dos personas (2026-12-21).
+        "dni": {dni} if len(dni) == 8 else set(),
         "celular": {k for k in (clave_telefono(p.get("celular", "")), clave_telefono(p.get("telefono", ""))) if k},
         "correo": {x for x in (plano(p.get("email", "")), plano(p.get("email_alterno", ""))) if x},
         "nombre": {k for k in (clave_nombre(p.get("nombre", "")),) if k},
     }
 
 
-MOTIVO = {"celular": "mismo celular", "correo": "mismo correo", "nombre": "mismo nombre"}
+MOTIVO = {"dni": "mismo DNI", "celular": "mismo celular", "correo": "mismo correo", "nombre": "mismo nombre"}
 
 
 class Indice:
     """Índice de las personas del directorio para hallar duplicados al importar o al proponer el
-    remitente de la mesa virtual. Orden de la prueba: celular, correo, nombre."""
+    remitente de la mesa virtual. Orden de la prueba: DNI, celular, correo, nombre."""
 
     def __init__(self, personas: list[dict]):
-        self.por: dict[str, dict[str, int]] = {"celular": {}, "correo": {}, "nombre": {}}
+        self.por: dict[str, dict[str, int]] = {"dni": {}, "celular": {}, "correo": {}, "nombre": {}}
         self.personas = {p["id"]: p for p in personas}
         for p in personas:
             for tipo, claves in _claves(p).items():
@@ -480,7 +493,7 @@ class Indice:
 
     def buscar(self, contacto: dict) -> tuple[int, str] | None:
         claves = _claves(contacto)
-        for tipo in ("celular", "correo", "nombre"):
+        for tipo in ("dni", "celular", "correo", "nombre"):
             for k in claves[tipo]:
                 if k in self.por[tipo]:
                     return self.por[tipo][k], tipo

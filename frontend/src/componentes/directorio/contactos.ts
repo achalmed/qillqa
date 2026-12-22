@@ -42,6 +42,7 @@ export interface ContactoLista {
   ubigeo?: string
   celular2?: string
   formacion?: string
+  dni?: string
   visitas?: number
   ultima_visita?: string
 }
@@ -465,6 +466,12 @@ export function problemaTelefono(v: string): string {
   return ''
 }
 
+/** Lo que impide guardar un DNI (2026-12-21): deben ser 8 dígitos. Vacío si está bien (o vacío). La regla del servidor. */
+export function problemaDni(v: string | undefined): string {
+  const d = (v ?? '').replace(/\D/g, '')
+  return d && d.length !== 8 ? `El DNI tiene ${d.length} dígitos: deben ser 8.` : ''
+}
+
 /** «987654321» → «987 654 321»; otro número, tal cual. */
 export function telefonoLegible(numero: string): string {
   const p = celularPeruano(numero)
@@ -533,7 +540,7 @@ export function filtrar<T extends ContactoLista>(lista: T[], f: Filtro, instituc
     if (etiqueta && !(c.etiquetas ?? []).some((e) => plano(e) === etiqueta)) return false
     if (!patrones.length) return true
     const texto = plano([c.nombre, c.cargo, c.area, c.oficina, c.email, c.email_alterno, c.celular, c.celular2, c.telefono, c.anexo,
-      institucion(c.institucion_id), c.organizacion, c.organizacion_siglas, c.organizacion_cargo, c.lugar, c.formacion, ...(c.etiquetas ?? [])].filter(Boolean).join(' '))
+      institucion(c.institucion_id), c.organizacion, c.organizacion_siglas, c.organizacion_cargo, c.lugar, c.formacion, c.dni, ...(c.etiquetas ?? [])].filter(Boolean).join(' '))
     const soloDigitos = texto.replace(/\s/g, '')
     return patrones.every((x) => x.empieza.test(texto) || (x.esNumero && soloDigitos.includes(x.palabra)))
   })

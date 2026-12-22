@@ -23,7 +23,7 @@ MARCA_LISTA = "{{LISTA}}"
 # Los campos de una ficha que la lista puede traer, con el nombre que el asistente debe usar.
 CAMPOS = ("tratamiento", "nombres", "apellidos", "cargo", "institucion", "institucion_siglas", "area", "departamento",
           "provincia", "distrito", "direccion", "celular", "celular2", "telefono", "anexo", "email", "email_alterno",
-          "organizacion", "organizacion_siglas", "organizacion_cargo", "formacion", "notas", "fuente")
+          "organizacion", "organizacion_siglas", "organizacion_cargo", "formacion", "dni", "notas", "fuente")
 # Otras formas de escribir la misma clave (sin tildes ni mayúsculas, con «_»).
 SINONIMOS = {
     "nombre": "nombre", "nombre_completo": "nombre", "apellido": "apellidos", "trato": "tratamiento", "titulo": "tratamiento",
@@ -33,13 +33,13 @@ SINONIMOS = {
     "fijo": "telefono", "telefono_fijo": "telefono", "correo": "email", "correo_electronico": "email", "e_mail": "email",
     "correo_alterno": "email_alterno", "otro_correo": "email_alterno", "gremio": "organizacion",
     "siglas_organizacion": "organizacion_siglas", "cargo_organizacion": "organizacion_cargo", "profesion": "formacion",
-    "carrera": "formacion", "nota": "notas", "observaciones": "notas", "fuentes": "fuente", "url": "fuente",
+    "carrera": "formacion", "documento": "dni", "documento_de_identidad": "dni", "nota": "notas", "observaciones": "notas", "fuentes": "fuente", "url": "fuente",
     "etiqueta": "etiquetas", "grupos": "etiquetas", "confirmar": "por_confirmar", "pendiente": "por_confirmar",
 }
 LARGOS = {"tratamiento": 40, "nombres": 100, "apellidos": 100, "nombre": 200, "cargo": 200, "institucion": 300,
           "institucion_siglas": 40, "area": 200, "departamento": 60, "provincia": 60, "distrito": 80, "direccion": 200,
           "celular": 80, "celular2": 80, "telefono": 80, "anexo": 20, "email": 200, "email_alterno": 200,
-          "organizacion": 200, "organizacion_siglas": 40, "organizacion_cargo": 120, "formacion": 200, "notas": 2000,
+          "organizacion": 200, "organizacion_siglas": 40, "organizacion_cargo": 120, "formacion": 200, "dni": 12, "notas": 2000,
           "fuente": 400}
 
 # Lo que se compara con la ficha que ya existe, con su rótulo. La institución se compara aparte (por su número).
@@ -48,7 +48,7 @@ COMPARABLES = (("tratamiento", "Tratamiento"), ("nombres", "Nombres"), ("apellid
                ("direccion", "Dirección"), ("celular", "Celular"), ("celular2", "Otro celular"), ("telefono", "Teléfono"),
                ("anexo", "Anexo"), ("email", "Correo"), ("email_alterno", "Otro correo"), ("organizacion", "Organización"),
                ("organizacion_siglas", "Siglas de la organización"), ("organizacion_cargo", "Cargo en la organización"),
-               ("formacion", "Formación"))
+               ("formacion", "Formación"), ("dni", "DNI"))
 TELEFONOS = {"celular", "celular2", "telefono"}
 
 PROMPT = f"""Eres un asistente de un despacho parlamentario del Perú. Te doy una lista de contactos escrita a mano, con
@@ -94,6 +94,7 @@ contactos:
     organizacion_siglas: ""
     organizacion_cargo: ""
     formacion: ""            # profesión, si consta
+    dni: ""                  # 8 dígitos, solo si yo lo escribí; nunca lo busques
     etiquetas: []            # palabras para agrupar, si las escribí en mi lista
     notas: ""                # lo que escribí y no cabe en otro campo
     fuente: ""               # la URL oficial de donde salió el dato

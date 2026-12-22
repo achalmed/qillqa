@@ -118,6 +118,8 @@ export interface Persona {
   apellidos?: string
   celular2?: string
   formacion?: string
+  /** El DNI (2026-12-21): 8 dígitos o vacío. Dato personal: se ve en la ficha, no sale en PDF ni listados. */
+  dni?: string
   /** Las siglas de la organización aparte de su nombre (2026-10-27). */
   organizacion_siglas?: string
   /** El cargo en la organización, aparte del cargo en la institución (2026-10-27). */
@@ -136,7 +138,7 @@ export const PERS_VACIA: Persona = {
   id: 0, nombre: '', cargo: '', tratamiento: '', institucion_id: null,
   email: '', email_alterno: '', telefono: '', celular: '', anexo: '',
   oficina: '', area: '', activo: true, notas: '', origen: 'manual', etiquetas: [], lugar: '', organizacion: '',
-  nombres: '', apellidos: '', celular2: '', formacion: '', organizacion_siglas: '', organizacion_cargo: '', departamento: '', provincia: '', distrito: '', centro_poblado: '', direccion: '', ubigeo: '',
+  nombres: '', apellidos: '', celular2: '', formacion: '', dni: '', organizacion_siglas: '', organizacion_cargo: '', departamento: '', provincia: '', distrito: '', centro_poblado: '', direccion: '', ubigeo: '',
 }
 
 /** Tipo de institución: el valor guardado (no cambia) y cómo se lee. */

@@ -1444,7 +1444,7 @@ def _ficha_de_lista(f: dict, instituciones: list[dict]) -> tuple[dict, dict | No
         or svc_contactos.institucion_por_nombre(f.get("institucion_siglas", ""), instituciones)
     d = {c: f.get(c, "") for c in ("tratamiento", "nombres", "apellidos", "cargo", "area", "departamento", "provincia", "distrito",
                                     "direccion", "celular", "celular2", "telefono", "anexo", "email", "email_alterno", "organizacion",
-                                    "organizacion_siglas", "organizacion_cargo", "formacion")}
+                                    "organizacion_siglas", "organizacion_cargo", "formacion", "dni")}
     if inst is None and f.get("institucion") and not d["organizacion"]:
         d["organizacion"], d["organizacion_siglas"] = f["institucion"][:200], f.get("institucion_siglas", "")
     d = {k: v for k, v in d.items() if v}

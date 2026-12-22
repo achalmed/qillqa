@@ -120,6 +120,8 @@ async def ciclo_de_vida(app: FastAPI):
             "apellidos varchar(100) NOT NULL DEFAULT ''",
             "celular2 varchar(80) NOT NULL DEFAULT ''",
             "formacion varchar(200) NOT NULL DEFAULT ''",
+            # El DNI del contacto (2026-12-21).
+            "dni varchar(8) NOT NULL DEFAULT ''",
             # Las siglas de la organización aparte de su nombre (2026-10-27).
             "organizacion_siglas varchar(40) NOT NULL DEFAULT ''",
             # El cargo en la organización aparte del cargo en la institución (2026-10-27).
