@@ -310,8 +310,17 @@ function recortar(texto: string, ancho: number, letra: string, medir: Medir): st
   return `${t.trimEnd()}…`
 }
 
-/** La imagen al portapapeles, para pegarla en un chat; sin permiso o sin soporte, falla con un mensaje claro. */
-export async function copiarCuadro(c: Cuadro): Promise<void> {
+/** La imagen al portapapeles, para pegarla en un chat. Se escribe en el mismo clic y la imagen llega después (la promesa
+ *  dentro del ClipboardItem): Safari del iPhone solo deja copiar durante el gesto, y traer el cuadro tarda. Sin permiso
+ *  (la ventana no está al frente) o sin soporte, falla con un mensaje que dice qué hacer. */
+export async function copiarCuadro(traer: () => Promise<Cuadro>): Promise<void> {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('Este navegador no copia imágenes; descárguela.')
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': cuadroPng(c) })])
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': traer().then(cuadroPng) })])
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'NotAllowedError') {
+      throw new Error('El navegador no dejó copiar la imagen (la ventana debe estar al frente); vuelva a intentarlo o descárguela.')
+    }
+    throw e
+  }
 }

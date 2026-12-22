@@ -882,7 +882,7 @@ export default function VistaContactos({
           mas={[
             !invitado && { etiqueta: 'Cargar una lista de contactos…', icono: <PlaylistAddOutlinedIcon fontSize="small" />, alPulsar: () => setCargarLista(true) },
             !invitado && { etiqueta: 'Importar contactos (.vcf, .csv)', icono: <UploadFileOutlinedIcon fontSize="small" />, alPulsar: () => setImportar(true) },
-            !invitado && { etiqueta: 'Descargar contactos (Excel, Markdown, vCard)…', icono: <FileDownloadOutlinedIcon fontSize="small" />, alPulsar: () => setDescargar(true) },
+            !invitado && { etiqueta: 'Descargar contactos (Excel, Markdown, vCard, imagen, PDF)…', icono: <FileDownloadOutlinedIcon fontSize="small" />, alPulsar: () => setDescargar(true) },
             !invitado && { etiqueta: nRepetidos ? `Revisar repetidos (${nRepetidos})` : 'Revisar repetidos', icono: <ContentCopyOutlinedIcon fontSize="small" />, alPulsar: () => setVerRepetidos(true) },
             esAdmin && { etiqueta: 'Ordenar instituciones', icono: <AccountTreeOutlinedIcon fontSize="small" />, alPulsar: () => setVerOrdenar(true) },
             !invitado && { etiqueta: 'Registro de visitas (Excel)', icono: <TableViewOutlinedIcon fontSize="small" />, alPulsar: () => void exportarVisitas() },

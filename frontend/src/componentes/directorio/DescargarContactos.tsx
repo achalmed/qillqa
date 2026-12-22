@@ -175,7 +175,7 @@ export default function DescargarContactos({ personas: todas, instituciones, nom
   const copiar = async () => {
     setCopiando(true)
     try {
-      await copiarCuadro(await traerCuadro())
+      await copiarCuadro(traerCuadro)
       alAvisar('success', `Imagen copiada (${lista.length} contacto${lista.length === 1 ? '' : 's'}): péguela en el chat.`)
     } catch (e) {
       alAvisar('error', e instanceof Error ? e.message : 'No se pudo copiar la imagen.')
