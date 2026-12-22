@@ -134,7 +134,9 @@ const SECCIONES_TALLER: Opcion[] = [
   // esas pantallas se muestre bajo el Taller, sin pestañas que elegir.
   { etiqueta: 'Taller', ruta: '/inteligencia/taller', icono: HandymanOutlinedIcon, ayuda: 'El camino de cada trabajo, de principio a fin: en qué va, qué falta y con qué se hace',
     tambien: ['/inteligencia', '/inteligencia/*', '/proyectos', '/proyectos/:id', '/proyectos/:id/*', '/observatorio'] },
-  { etiqueta: 'Nuevo proyecto de ley', ruta: '/proyectos?nuevo=1', icono: AddOutlinedIcon, accion: true, ayuda: 'Crear un proyecto de ley con sus fases y partes' },
+  // «Nuevo trabajo» (2026-12-21, Edison: «en el Taller no solo hacemos proyectos de ley, sino también presentaciones,
+  // monografías, tesis»): la ventana del Taller pregunta qué se hace y cómo empieza (a mano, con la IA o desde Word).
+  { etiqueta: 'Nuevo trabajo', ruta: '/inteligencia/taller?nuevo=1', icono: AddOutlinedIcon, accion: true, ayuda: 'Un proyecto de ley, una monografía, una tesis, un informe, una presentación o un post: a mano, con la IA o desde Word' },
   { etiqueta: 'Gestión de datos', ruta: '/observatorio?vista=gestion', icono: StorageOutlinedIcon, soloAdmin: true, accion: true, ayuda: 'Adquirir, procesar, versionar y revisar los datos: fuentes, catálogo, fases, paquetes y calidad' },
 ]
 

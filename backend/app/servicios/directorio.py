@@ -733,6 +733,17 @@ class CampoDeCuenta(PermissionError):
     """El cambio toca lo que dicta la cuenta de Qillqa de esa persona (se cambia en Mi perfil o en Administración)."""
 
 
+class CargoOcupado(ValueError):
+    """El puesto ya lo ocupa otra persona activa (`servicios/cargo_unico.py`): o entra como relevo, o es otro puesto."""
+
+    def __init__(self, ficha: dict, ocupantes: list[dict]):
+        self.cargo = ficha.get("cargo") or ""
+        self.ocupantes = [{"id": x["id"], "nombre": x["nombre"], "cargo": x["cargo"]} for x in ocupantes]
+        quienes = " y ".join(f"«{x['nombre']}» (n.º {x['id']})" for x in self.ocupantes)
+        super().__init__(f"El cargo «{self.cargo}» ya lo ocupa {quienes}. Si es un cambio de personal, regístrelo como relevo "
+                         "en la ficha de quien sale, desde Contactos.")
+
+
 def limpio(texto: str | None, largo: int) -> str:
     return re.sub(r"\s+", " ", texto or "").strip()[:largo]
 
@@ -780,10 +791,12 @@ def _cargos_sin_lugar(p: Persona) -> None:
     p.organizacion_cargo = contactos.cargo_sin_lugar(p.organizacion_cargo or "", p)
 
 
-async def crear_persona(sesion: AsyncSession, datos: PersonaEntrada, usuario, guardar: bool = True) -> Persona:
+async def crear_persona(sesion: AsyncSession, datos: PersonaEntrada, usuario, guardar: bool = True,
+                        releva: list[int] | None = None, otro_puesto: bool = False) -> Persona:
     """La ficha nueva, validada. Con `guardar` (de fábrica) se agrega a la sesión, toma número y se anota en la
     bitácora; sin él, solo se arma (una simulación, o para mirar antes si ya existe). ValueError si falta el nombre o un
-    teléfono no lo es; PermissionError si es la cuenta de invitado."""
+    teléfono no lo es; PermissionError si es la cuenta de invitado; CargoOcupado si el puesto ya tiene a alguien
+    (`releva` y `otro_puesto`, en `revisar_cargo`)."""
     from app.servicios import contactos
 
     datos.nombre = nombre_de(datos)
@@ -797,16 +810,48 @@ async def crear_persona(sesion: AsyncSession, datos: PersonaEntrada, usuario, gu
     ubigeo.aplicar(p, datos)
     _cargos_sin_lugar(p)
     if guardar:
-        await guardar_persona_nueva(sesion, p, usuario)
+        await guardar_persona_nueva(sesion, p, usuario, releva, otro_puesto)
     return p
 
 
-async def guardar_persona_nueva(sesion: AsyncSession, p: Persona, usuario) -> None:
+async def ocupantes_del_cargo(sesion: AsyncSession, ficha: dict, sin: int | None = None) -> list[dict]:
+    """Quiénes ocupan ya el puesto de `ficha` ([] si su cargo no es de una sola persona)."""
+    from app.servicios import cargo_unico
+
+    if cargo_unico.puesto(ficha) is None:
+        return []
+    activas = (await sesion.execute(select(Persona).where(
+        Persona.activo.is_(True), Persona.institucion_id == ficha["institucion_id"]))).scalars()
+    return cargo_unico.ocupantes(ficha, [resumen_persona(x) for x in activas], sin)
+
+
+async def revisar_cargo(sesion: AsyncSession, ficha: dict, sin: int | None = None, releva: list[int] | None = None,
+                        otro_puesto: bool = False) -> list[Persona]:
+    """UN CARGO, UNA PERSONA (2026-12-22): quienes salen del puesto porque entra `ficha`. CargoOcupado si lo ocupa alguien
+    que no viene en `releva` (los números que la persona vio y confirmó); con `otro_puesto`, dijo que son dos puestos
+    distintos y no se mira. ValueError si quien sale tiene cuenta de Qillqa. No escribe nada."""
+    if otro_puesto:
+        return []
+    ocupan = await ocupantes_del_cargo(sesion, ficha, sin)
+    if any(x["id"] not in (releva or []) for x in ocupan):
+        raise CargoOcupado(ficha, ocupan)
+    salen = [await sesion.get(Persona, x["id"]) for x in ocupan]
+    for p in salen:
+        if await cuenta_de(sesion, p.id) is not None:
+            raise ValueError(f"«{p.nombre}» tiene cuenta en Qillqa: su relevo se hace en Administración.")
+    return salen
+
+
+async def guardar_persona_nueva(sesion: AsyncSession, p: Persona, usuario, releva: list[int] | None = None,
+                                otro_puesto: bool = False) -> None:
     from app.servicios.eventos_bandeja import anotar_bitacora
 
+    salen = await revisar_cargo(sesion, resumen_persona(p), None, releva, otro_puesto)
     sesion.add(p)
     await sesion.flush()
     await anotar_bitacora(sesion, usuario, "directorio", f"Agregó al directorio a «{p.nombre}» ({p.cargo or 'sin cargo'})")
+    for anterior in salen:
+        await sale_del_puesto(sesion, anterior, p, usuario)
 
 
 # EL RELEVO DE PERSONAL (2026-12-13, Edison: «digamos que a este señor lo despiden: al directorio debe entrar el nuevo,
@@ -841,21 +886,11 @@ def ficha_del_relevo(anterior: dict, datos: RelevoEntrada) -> PersonaEntrada:
     return PersonaEntrada(**{**puesto, **propio})
 
 
-async def relevar(sesion: AsyncSession, persona_id: int, datos: RelevoEntrada, usuario) -> tuple[Persona, Persona]:
-    """Entra otra persona al puesto de la ficha `persona_id`: (la nueva, la anterior). LookupError si no existe;
-    ValueError si falta el nombre, si ya estaba inactiva o si es la ficha de una cuenta de Qillqa."""
+async def sale_del_puesto(sesion: AsyncSession, anterior: Persona, nueva: Persona, usuario) -> None:
+    """`anterior` pasa al historial porque `nueva` ocupa su puesto: inactiva, y las dos anotan quién relevó a quién."""
     from app.modelos import PersonaCambio
     from app.servicios.eventos_bandeja import anotar_bitacora
 
-    sin_invitado(usuario)
-    anterior = await sesion.get(Persona, persona_id)
-    if anterior is None:
-        raise LookupError("La persona no existe.")
-    if not anterior.activo:
-        raise ValueError("Esa ficha ya está inactiva: el relevo se hace sobre quien ocupa el puesto.")
-    if await cuenta_de(sesion, persona_id) is not None:
-        raise ValueError("Es la ficha de una cuenta de Qillqa: su relevo se hace en Administración.")
-    nueva = await crear_persona(sesion, ficha_del_relevo(resumen_persona(anterior), datos), usuario)
     anterior.activo = False
     quien = {"por": getattr(usuario, "id", None),
              "por_nombre": str(getattr(usuario, "nombre_completo", "") or getattr(usuario, "nombre_usuario", "") or "")}
@@ -864,6 +899,21 @@ async def relevar(sesion: AsyncSession, persona_id: int, datos: RelevoEntrada, u
     sesion.add(PersonaCambio(persona_id=nueva.id, **quien, cambios={"relevo": [anterior.nombre, nueva.nombre]}))
     await anotar_bitacora(sesion, usuario, "directorio",
                           f"Relevo en «{nueva.cargo or 'sin cargo'}»: entra «{nueva.nombre}», sale «{anterior.nombre}»")
+
+
+async def relevar(sesion: AsyncSession, persona_id: int, datos: RelevoEntrada, usuario) -> tuple[Persona, Persona]:
+    """Entra otra persona al puesto de la ficha `persona_id`: (la nueva, la anterior). LookupError si no existe;
+    ValueError si falta el nombre, si ya estaba inactiva o si es la ficha de una cuenta de Qillqa."""
+    sin_invitado(usuario)
+    anterior = await sesion.get(Persona, persona_id)
+    if anterior is None:
+        raise LookupError("La persona no existe.")
+    if not anterior.activo:
+        raise ValueError("Esa ficha ya está inactiva: el relevo se hace sobre quien ocupa el puesto.")
+    if await cuenta_de(sesion, persona_id) is not None:
+        raise ValueError("Es la ficha de una cuenta de Qillqa: su relevo se hace en Administración.")
+    nueva = await crear_persona(sesion, ficha_del_relevo(resumen_persona(anterior), datos), usuario, otro_puesto=True)
+    await sale_del_puesto(sesion, anterior, nueva, usuario)
     return nueva, anterior
 
 
@@ -899,7 +949,8 @@ async def anotar_edicion(sesion: AsyncSession, usuario, anterior: str, p: Person
     await anotar_bitacora(sesion, usuario, "directorio", f"Actualizó en el directorio: {anterior} → «{p.nombre}» ({p.cargo or 'sin cargo'})")
 
 
-async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEntrada, usuario, anotar: bool = True) -> Persona:
+async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEntrada, usuario, anotar: bool = True,
+                         releva: list[int] | None = None, otro_puesto: bool = False) -> Persona:
     """Reemplaza la ficha con `datos` (las columnas de siempre se reemplazan todas; lo opcional que viene en None no se
     toca), como el PUT de la web. Para cambiar solo algunos campos, `entrada_parcial`. LookupError si no existe;
     ValueError si falta el nombre o un teléfono no lo es; CampoDeCuenta si toca lo que dicta su cuenta. Con `anotar`
@@ -916,6 +967,7 @@ async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEn
         raise ValueError("El nombre es obligatorio.")
     telefonos_validos(datos)
     choques_con_cuenta(p, datos, await cuenta_de(sesion, p.id))
+    salen = await _salen_por_edicion(sesion, antes, datos, releva, otro_puesto)
     # Quien cambia solo el nombre completo (el formulario de un documento) deja viejos los nombres y apellidos: se vacían
     # y el formulario del Directorio los vuelve a proponer.
     if datos.nombres is None and datos.apellidos is None and datos.nombre != p.nombre:
@@ -930,7 +982,26 @@ async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEn
     await anotar_cambios(sesion, usuario, p, antes)
     if anotar:
         await anotar_edicion(sesion, usuario, anterior, p)
+    for otra in salen:
+        await sale_del_puesto(sesion, otra, p, usuario)
     return p
+
+
+async def _salen_por_edicion(sesion: AsyncSession, antes: dict, datos: PersonaEntrada, releva: list[int] | None,
+                             otro_puesto: bool) -> list[Persona]:
+    """Lo de `revisar_cargo` para una ficha que ya existe, solo si la edición la lleva a OTRO puesto (o la reactiva):
+    corregir un celular no pregunta nada. Se mira antes de tocar la ficha."""
+    from types import SimpleNamespace
+
+    from app.servicios import cargo_unico, contactos
+
+    if not datos.activo:
+        return []
+    despues = {**antes, **{k: v for k, v in datos.model_dump().items() if v is not None}}
+    despues["cargo"] = contactos.cargo_sin_lugar(despues["cargo"], SimpleNamespace(**despues))
+    if antes["activo"] and cargo_unico.puesto(despues) == cargo_unico.puesto(antes):
+        return []
+    return await revisar_cargo(sesion, despues, antes["id"], releva, otro_puesto)
 
 
 def _motivo_de_forma(e: ValidationError) -> str:

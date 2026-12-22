@@ -1,12 +1,20 @@
 # backend/app/esquemas/pegado/proyecto-de-ley.yml — contrato de pegado: ficha de una iniciativa legislativa (Proyectos de ley)
-# Contrato de pegado: ficha de una iniciativa legislativa (Proyectos de ley). Lo produce prompts/06 legislativo/prompt_08_proyecto_de_ley (2.1+).
-# Las partes del texto (fórmula legal, exposición de motivos…) no viajan por aquí: entran por el importador de Word o por el editor.
+# Contrato de pegado: ficha de una iniciativa legislativa (Proyectos de ley). Lo produce prompts/06 legislativo/prompt_08_proyecto_de_ley (3.0+).
+# Desde el 2026-12-22 trae también el TEXTO, parte por parte (`partes`, en Markdown sencillo: rótulos, listas, notas al pie,
+# cuadros y gráficos), y el código del proyecto que actualiza (`proyecto`): `POST /api/proyectos/desde-bloque` de qillqasqa
+# crea el proyecto o deja cada parte que cambia como versión nueva (qillqasqa/servicios/proyectos_bloque.py). La ficha sola
+# (sin `partes`) sigue sirviendo como antes.
 tipo: proyecto-de-ley
 version: 1
 titulo: Ficha del proyecto de ley
 modulo: proyectos
 prompt: "prompts/06 legislativo/prompt_08_proyecto_de_ley.md"
 campos:
+  proyecto:
+    etiqueta: Proyecto que actualiza
+    tipo: texto
+    destino: null
+    ayuda: el código del proyecto en Qillqa («PL-2026-010») cuando el bloque es una versión nueva de uno que ya está; vacío si es nuevo
   titulo:
     etiqueta: Título de la ley
     tipo: texto
@@ -24,10 +32,27 @@ campos:
     etiqueta: Propuesta
     tipo: texto_largo
     destino: propuesta
+  proposicion:
+    etiqueta: Rótulo de la proposición
+    tipo: texto_largo
+    destino: proposicion
+    ayuda: lo que sigue a «PROPOSICIÓN LEGISLATIVA» en la primera hoja del borrador, si no es el título de la ley («que incorpora el artículo 3-A…»)
+  presentacion:
+    etiqueta: Quién presenta
+    tipo: opcion
+    valores: [autor, grupo]
+    sinonimos: {autor: [diputado, el diputado que suscribe], grupo: [grupo parlamentario, los diputados que suscriben]}
+    destino: presentacion
+    ayuda: «autor» si el párrafo de presentación dice «El Diputado de la República que suscribe…»; «grupo» si lo presenta el grupo a iniciativa del diputado
+  base_legal:
+    etiqueta: Base legal que se invoca
+    tipo: texto_largo
+    destino: base_legal_texto
+    ayuda: lo que completa «en ejercicio del derecho de iniciativa legislativa que le confiere ___» en el párrafo de presentación, tal como está en el borrador
   normas_modificadas:
     etiqueta: Normas que modifica o deroga
     tipo: lista
-    destino: base_legal_texto
+    destino: normas_modificadas
     ayuda: una por línea, con número y artículos
   comisiones:
     etiqueta: Comisiones competentes
@@ -50,7 +75,29 @@ campos:
     tipo: texto
     destino: null
     anexar_a: observaciones
+  partes:
+    etiqueta: Partes del texto
+    tipo: lista_bloques
+    esquema: parte
+    destino: null
+    ayuda: cada parte del proyecto con su clave de la plantilla (titulo, sustantiva, dcf, problema, fundamentos…) y su texto
   observaciones:
     etiqueta: Observaciones del modelo
     tipo: lista
     destino: null
+bloques:
+  parte:
+    clave:
+      etiqueta: Clave de la parte
+      tipo: texto
+      obligatorio: true
+      ayuda: la de la plantilla del proyecto de ley (titulo, preliminar, sustantiva, dcf, dct, dcm, dcd, preambulo, problema, evidencia, objetivos, fundamentos, antecedentes, sectores, efecto, costo-beneficio, ambiental, agenda, desc, financiamiento, necesidades, conclusion, comparativo, anexos)
+    titulo:
+      etiqueta: Título de la parte
+      tipo: texto
+      ayuda: solo si el borrador le da un nombre propio
+    texto:
+      etiqueta: Texto
+      tipo: texto_largo
+      obligatorio: true
+      ayuda: "Markdown sencillo: párrafos con línea en blanco, «### Artículo 1.- …» para los rótulos, listas con «-» o «a)», «>» para el texto citado de otra norma, notas «[^1]» con «[^1]: texto» al final, cuadros con «Tabla: título», la tabla y «Fuente: …», gráficos con «Figura: título», «Tipo: barras», la tabla de datos y «Fuente: …»"

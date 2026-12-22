@@ -124,6 +124,7 @@ casilla aparte, no un cargo.
 |---|---|
 | «No se pudieron cargar los documentos», chips en rojo | La API o la BD no están corriendo: `./iniciar.sh` de nuevo. |
 | El equipo no puede entrar | `./enlace.sh --ver`; la laptop debe estar encendida (no suspendida) y con internet. Si aún no se instaló el enlace fijo, `./instalar_enlace_fijo.sh`. |
+| En el teléfono, «Sin conexión» o la barra con la dirección de Qillqa arriba | Casi siempre es el enlace público (Tailscale) caído, no la app. Qillqa avisa solo en la laptop (y al celular si tiene los avisos encendidos) con «Qué hacer». Con el vigía instalado (`sudo sistema/instalar_vigia_tailscale.sh --aplicar`, una vez) se reinicia solo en unos tres minutos; sin él, `sudo systemctl restart tailscaled`. Si se cae una y otra vez, la red de la laptop le corta la conexión: conéctela a otro wifi. Al volver, cierre la app del teléfono y ábrala de nuevo para que la barra se vaya. |
 | «Failed to fetch» al pulsar Ingresar | Es un fallo de red (servidor caído), no de contraseña: la pantalla la sirvió el modo sin conexión. |
 | «Demasiados intentos desde esta conexión» al ingresar | Cinco claves erradas con el mismo usuario en 15 minutos (o treinta con cualquiera) desde esa conexión: esperar 15 minutos, o entrar desde otra. Un reinicio de la API también lo levanta. |
 | Tras cambiar la contraseña, el otro aparato pide ingresar | Es lo esperado: cambiar la clave cierra las demás sesiones. |
@@ -2048,10 +2049,17 @@ pantalla o quitando la cuenta «Directorio de Qillqa» en los ajustes del teléf
 bloqueado. Si no aparece alguien, falta su celular en el Directorio, o su fijo no tiene el código de la ciudad.
 **El Directorio en sus contactos** y **La Agenda en su calendario** (solo en la app de Android) ponen el Directorio entero en los
 contactos del teléfono, en la cuenta «Qillqa» (WhatsApp y las demás aplicaciones lo ven), y la Agenda en un calendario «Qillqa».
-Funcionan en los dos sentidos y solos. Un contacto agregado o corregido en esa cuenta llega a Qillqa **por revisar**: en Contactos
-aparece «N contactos del teléfono esperan revisión», y «Revisar» muestra lo que cambiaría para aceptarlo o rechazarlo. Una actividad
-creada en el calendario «Qillqa» llega a la Agenda como reservada; cambiada, se cambia; borrada, queda cancelada. Si alguien cambió lo
-mismo en Qillqa antes, gana Qillqa y el teléfono avisa. Apagarlos borra del teléfono la cuenta «Qillqa»; en Qillqa no se borra nada.
+Funcionan en los dos sentidos y solos, cada hora y al abrir la app. Cada contacto lleva todo lo que tiene casilla en el teléfono:
+tratamiento, cargo, institución, área y oficina, celulares, el fijo con su anexo (se marca solo), los dos correos, la dirección, las
+notas, las etiquetas (como grupos), la foto y la estrella, que es su favorito. El DNI no viaja. Lo que agregue o corrija en esa cuenta
+**entra al Directorio** con su bitácora. Lo que parezca repetido o no valga queda **por revisar**: en Contactos aparece «N contactos
+del teléfono esperan revisión», y «Revisar» dice por qué y qué cambiaría. **Borrar un contacto lo desactiva** en el Directorio (no lo
+borra; se reactiva en la web). Si quien borra no es administrador, o borra más de diez en una hora, el borrado queda por revisar; más
+de cincuenta a la vez solo salen de ese teléfono. Una actividad creada en el calendario «Qillqa» llega a la Agenda como reservada;
+cambiada, se cambia; borrada, queda cancelada (de una serie, solo esa fecha). El calendario muestra el color de cada tipo, lo por
+confirmar como provisional, los avisos, quiénes van y, al final de las notas, la modalidad y el enlace. Si alguien cambió el mismo dato
+en Qillqa antes, gana Qillqa en ese dato y el teléfono avisa; lo demás que cambió entra. Apagarlos borra del teléfono la cuenta
+«Qillqa»; en Qillqa no se borra nada.
 Con los contactos encendidos, «Saber quién llama» no hace falta y se apaga.
 
 Tocar la foto o el nombre de alguien en el Chat (cabecera de un directo, integrantes de un grupo,

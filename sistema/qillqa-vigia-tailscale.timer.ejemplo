@@ -1,0 +1,12 @@
+# sistema/qillqa-vigia-tailscale.timer.ejemplo — el vigía de Tailscale cada minuto, desde dos minutos después de encender.
+# La instala sistema/instalar_vigia_tailscale.sh.
+[Unit]
+Description=Timer: vigía de Tailscale de Qillqa cada minuto
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

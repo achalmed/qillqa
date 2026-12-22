@@ -163,6 +163,10 @@ def fecha_hora(v) -> tuple[str, str]:
 def opcion(v, definicion: dict) -> str | None:
     """El valor del vocabulario que corresponde (por igualdad normalizada o por sinónimo);
     None si no casa."""
+    # YAML lee un `no` suelto como falso y un `yes` como verdadero (2026-12-22: «admisible: no» de una alternativa del
+    # Taller llegaba vacío). Se devuelven a la palabra que el modelo escribió antes de buscarla en el vocabulario.
+    if isinstance(v, bool):
+        v = "si" if v else "no"
     n = normalizar(str(v or "")).strip()
     if not n:
         return None

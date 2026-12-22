@@ -1,0 +1,75 @@
+# backend/app/esquemas/pegado/revision-proyecto-de-ley.yml — contrato de pegado: la revisión con IA de un proyecto de ley
+# Contrato de pegado: la revisión con IA de un proyecto de ley ya redactado (Proyectos de ley → «Revisar con IA»,
+# 2026-12-21). Lo produce prompts/06 legislativo/prompt_36_revision_proyecto_de_ley con el texto que arma
+# `GET /api/proyectos/{pid}/revision-ia/texto` (cada parte con su clave y sus líneas numeradas). Lo lee
+# `POST /api/proyectos/{pid}/revision-ia/leer`: cada cita se busca, literal, en su parte; lo que la persona elige queda
+# como observación de la parte (un comentario abierto) o, si acepta la corrección, como una versión nueva de la parte.
+# Nada se aplica solo (qillqasqa/qillqasqa/servicios/proyectos_revision.py).
+tipo: revision-proyecto-de-ley
+version: 1
+titulo: Revisión del proyecto de ley con IA
+modulo: proyectos
+prompt: "prompts/06 legislativo/prompt_36_revision_proyecto_de_ley.md"
+campos:
+  proyecto:
+    etiqueta: Proyecto
+    tipo: texto
+    destino: proyecto
+    ayuda: el código del proyecto, como en el texto copiado («PL-2026-010»)
+  resumen:
+    etiqueta: Diagnóstico
+    tipo: texto_largo
+    destino: resumen
+    ayuda: tres a cinco líneas, lo más grave primero
+  hallazgos:
+    etiqueta: Hallazgos
+    tipo: lista_bloques
+    esquema: hallazgo
+    obligatorio: true
+  observaciones:
+    etiqueta: Observaciones
+    tipo: lista
+    destino: observaciones
+    ayuda: lo que no se puede verificar sin un dato o lo que abarca el proyecto entero
+bloques:
+  hallazgo:
+    parte:
+      etiqueta: Parte
+      tipo: texto
+      obligatorio: true
+      destino: parte
+      ayuda: la clave de la línea «=== clave · título ===» del texto copiado («articulado», «fundamentos»)
+    linea:
+      etiqueta: Línea
+      tipo: entero
+      destino: linea
+      ayuda: el número de la izquierda en el texto copiado
+    dimension:
+      etiqueta: Dimensión
+      tipo: opcion
+      valores: [requisitos, tecnica_legislativa, redaccion, coherencia, sustento, constitucional]
+      sinonimos: {requisitos: [requisito, art. 106, artículo 106, reglamento, partes], tecnica_legislativa: [técnica legislativa, tecnica legislativa, técnica, estructura, numeración, remisiones], redaccion: [redacción, ortografía, estilo, forma, gramática], coherencia: [coherencia interna, correspondencia, cuadro comparativo, fórmula y exposición], sustento: [fuentes, cifras, evidencia, datos, citas], constitucional: [constitución, constitucionalidad, iniciativa de gasto, competencia, art. 79]}
+      obligatorio: true
+      destino: dimension
+    prioridad:
+      etiqueta: Prioridad
+      tipo: opcion
+      valores: [fondo, forma]
+      sinonimos: {fondo: [alta, crítica, critica, grave], forma: [media, baja, menor, leve]}
+      destino: prioridad
+    cita:
+      etiqueta: Cita
+      tipo: texto_largo
+      destino: cita
+      ayuda: copiada literal de esa línea, sin el número; vacía solo si el hallazgo es una ausencia (falta una parte o un dato)
+    problema:
+      etiqueta: Problema
+      tipo: texto_largo
+      obligatorio: true
+      destino: problema
+      ayuda: qué está mal y la regla que incumple (Reglamento, Manual de técnica legislativa, Constitución)
+    correccion:
+      etiqueta: Corrección sugerida
+      tipo: texto_largo
+      destino: correccion
+      ayuda: el mismo fragmento de la cita como debe quedar; vacía si no cabe en un fragmento (entonces el problema dice qué hacer)

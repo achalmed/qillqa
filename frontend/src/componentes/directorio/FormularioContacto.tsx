@@ -49,6 +49,7 @@ import { TRATAMIENTOS, avisoCorreo, conDosPuntos, parecidas, siglasPropuestas, t
 import AvatarContacto from './AvatarContacto'
 import { capitalDe, cargarUbigeos } from '../../ubigeo'
 import CamposLugar from './CamposLugar'
+import { useCargoOcupado } from './CargoOcupado'
 import { PAPEL_LISTA, TITULO_GRUPO } from './estilos'
 import CampoSugerido from './CampoSugerido'
 import { celularPeruano, enUso, organizacionPorSiglas, partirNombre, plano, problemaDni, problemaTelefono, separarTratamiento, siglasDeOrganizacion } from './contactos'
@@ -120,6 +121,7 @@ export default function FormularioContacto({
   const [vista, setVista] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [guardando, setGuardando] = useState(false)
+  const { guardarPersona, dialogo } = useCargoOcupado()
   // «Otro…» en el tratamiento: un texto libre en vez de la lista.
   const [otroTratamiento, setOtroTratamiento] = useState(false)
   const [visita, setVisita] = useState<DatosVisita>(visitaVacia())
@@ -214,7 +216,9 @@ export default function FormularioContacto({
         // El lugar viaja por sus campos; el texto `lugar` lo deriva el servidor (y un texto viejo no lo pisaría).
         lugar: undefined, departamento: (p.departamento ?? '').trim(), provincia: (p.provincia ?? '').trim(), distrito: (p.distrito ?? '').trim(),
         centro_poblado: (p.centro_poblado ?? '').trim(), direccion: (p.direccion ?? '').trim() }
-      let r = await api<Persona>(`/api/directorio/personas${nuevo ? '' : `/${p.id}`}`, { method: nuevo ? 'POST' : 'PUT', body: JSON.stringify(cuerpo) })
+      const guardada = await guardarPersona<Persona>(`/api/directorio/personas${nuevo ? '' : `/${p.id}`}`, { method: nuevo ? 'POST' : 'PUT', body: JSON.stringify(cuerpo) }, cuerpo.nombre)
+      if (!guardada) return   // el cargo estaba ocupado y canceló: el formulario sigue como estaba
+      let r = guardada
       if (conVisita && visita.fecha) {
         await registrarVisita(r.id, visita)
         r = { ...r, visitas: 1, ultima_visita: visita.fecha }
@@ -441,6 +445,7 @@ export default function FormularioContacto({
           {guardando ? 'Guardando…' : 'Guardar'}
         </Button>
       </DialogActions>
+      {dialogo}
     </Dialog>
   )
 }

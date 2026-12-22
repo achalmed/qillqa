@@ -1,9 +1,10 @@
 /**
  * LO QUE PROPONE EL TELÉFONO (2026-12-21, Edison: contactos en los dos sentidos; docs/decisiones.md §Contactos y calendario en el
- * teléfono). Quien tiene la app Qillqa con «El Directorio en sus contactos» puede agregar o corregir un contacto en la cuenta
- * «Qillqa» de su teléfono; eso llega aquí POR REVISAR y no toca el Directorio hasta que alguien lo acepta. Aceptar lo escribe por el
- * mismo camino que el formulario (validación, duplicados y bitácora; backend/app/servicios/contactos_telefono.py); rechazar lo
- * deja fuera, y el teléfono vuelve a lo del Directorio.
+ * teléfono). Lo que se agrega, corrige o borra en la cuenta «Qillqa» de los contactos del teléfono entra solo al Directorio
+ * (2026-12-21, tarde: campo por campo, por el camino del formulario; backend/app/servicios/contactos_telefono.py). Llega aquí POR
+ * REVISAR solo lo que ese camino no admite (un duplicado, un dato que no vale: `motivo`) y los borrados que no pudieron desactivar
+ * solos (de quien no es administrador, o más de diez en una hora). Aceptar lo escribe; rechazar lo deja fuera, y el teléfono vuelve
+ * a lo del Directorio (un borrado, vuelve a aparecer).
  */
 import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
@@ -18,7 +19,9 @@ import { api } from '../../api'
 import type { Persona } from '../../directorio'
 import { telefonoLegible } from './contactos'
 
-type Contacto = Partial<Record<'nombres' | 'apellidos' | 'nombre' | 'cargo' | 'institucion', string>> & { telefonos?: string[]; correos?: string[] }
+type Texto = 'nombres' | 'apellidos' | 'nombre' | 'tratamiento' | 'cargo' | 'institucion' | 'area' | 'oficina' | 'anexo' | 'direccion'
+  | 'centro_poblado' | 'localidad' | 'notas'
+type Contacto = Partial<Record<Texto, string>> & { telefonos?: string[]; correos?: string[]; etiquetas?: string[] }
 
 export interface PropuestaTelefono {
   id: number
@@ -28,6 +31,10 @@ export interface PropuestaTelefono {
   persona: Persona | null
   cambios: Contacto
   antes: Contacto
+  /** Un borrado en el teléfono: aceptarlo desactiva la ficha (solo un administrador). */
+  baja?: boolean
+  /** Por qué no entró solo. */
+  motivo?: string
 }
 
 export async function cuantasPropuestas(): Promise<number> {
@@ -35,8 +42,10 @@ export async function cuantasPropuestas(): Promise<number> {
 }
 
 const ROTULOS: [keyof Contacto, string][] = [
-  ['nombres', 'Nombres'], ['apellidos', 'Apellidos'], ['nombre', 'Nombre'], ['cargo', 'Cargo'], ['institucion', 'Institución'],
-  ['telefonos', 'Teléfonos'], ['correos', 'Correos'],
+  ['nombres', 'Nombres'], ['apellidos', 'Apellidos'], ['nombre', 'Nombre'], ['tratamiento', 'Tratamiento'], ['cargo', 'Cargo'],
+  ['institucion', 'Institución'], ['area', 'Área'], ['oficina', 'Oficina'], ['telefonos', 'Teléfonos'], ['anexo', 'Anexo'],
+  ['correos', 'Correos'], ['direccion', 'Dirección'], ['centro_poblado', 'Centro poblado'], ['localidad', 'Lugar'], ['notas', 'Notas'],
+  ['etiquetas', 'Etiquetas'],
 ]
 
 /** Un valor del contacto en una línea (pura). */
@@ -55,7 +64,9 @@ function Propuesta({ p, alResuelta, alAvisar }: {
     setOcupado(true)
     try {
       await api(`/api/directorio/propuestas/${p.id}/${accion}`, { method: 'POST', body: JSON.stringify({}) })
-      alResuelta(accion === 'aceptar' ? 'Listo: ya está en el Directorio.' : 'Rechazada: el teléfono vuelve a lo del Directorio.')
+      alResuelta(accion === 'aceptar'
+        ? (p.baja ? 'Listo: la ficha quedó inactiva.' : 'Listo: ya está en el Directorio.')
+        : 'Rechazada: el teléfono vuelve a lo del Directorio.')
     } catch (e) {
       alAvisar('error', e instanceof Error ? e.message : 'No se pudo guardar.')
     } finally {
@@ -67,11 +78,15 @@ function Propuesta({ p, alResuelta, alAvisar }: {
   return (
     <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3, p: 1.5, bgcolor: 'background.paper' }}>
       <Typography sx={{ fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>
-        {nueva ? `Contacto nuevo: ${p.cambios.nombre || `${p.cambios.nombres ?? ''} ${p.cambios.apellidos ?? ''}`.trim()}` : `Corrige a ${p.persona?.nombre ?? `#${p.persona_id}`}`}
+        {p.baja ? `Borrado en el teléfono: ${p.persona?.nombre ?? `#${p.persona_id}`}`
+          : nueva ? `Contacto nuevo: ${p.cambios.nombre || `${p.cambios.nombres ?? ''} ${p.cambios.apellidos ?? ''}`.trim()}` : `Corrige a ${p.persona?.nombre ?? `#${p.persona_id}`}`}
       </Typography>
       <Typography variant="caption" color="text.secondary" component="div">
         Desde el teléfono de {p.de || 'alguien del equipo'}{p.cuando ? ` · ${new Date(p.cuando).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
       </Typography>
+      {p.motivo && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>No entró solo: {p.motivo}</Typography>
+      )}
       <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'minmax(84px, auto) minmax(0, 1fr)', columnGap: 1.5, rowGap: 0.5, my: 1 }}>
         {filas.map(([k, rotulo]) => {
           const tel = k === 'telefonos'
@@ -92,7 +107,7 @@ function Propuesta({ p, alResuelta, alAvisar }: {
       <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <Button size="small" color="inherit" onClick={() => void pedir('rechazar')} disabled={ocupado}>Rechazar</Button>
         <Button size="small" variant="contained" disableElevation onClick={() => void pedir('aceptar')} disabled={ocupado}>
-          {nueva ? 'Agregar al Directorio' : 'Aplicar la corrección'}
+          {p.baja ? 'Dejarla inactiva' : nueva ? 'Agregar al Directorio' : 'Aplicar la corrección'}
         </Button>
       </Box>
     </Box>
@@ -118,7 +133,8 @@ export default function PropuestasTelefono({ abierto, alCerrar, alCambio, alAvis
       <DialogTitle sx={{ pb: 0.5 }}>Del teléfono, por revisar</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Typography variant="body2" color="text.secondary">
-          El Directorio admite solo datos de fuentes oficiales y actuales: acepte lo que pudo confirmar. Lo rechazado no entra.
+          Lo del teléfono entra solo; aquí queda lo que no pudo entrar así. El Directorio admite solo datos de fuentes oficiales y
+          actuales: acepte lo que pudo confirmar. Lo rechazado no entra.
         </Typography>
         {lista === null && <Typography variant="body2" color="text.secondary">Buscando…</Typography>}
         {lista?.length === 0 && <Typography variant="body2" color="text.secondary">No hay nada por revisar.</Typography>}

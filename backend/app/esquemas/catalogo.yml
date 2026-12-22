@@ -137,6 +137,13 @@ formatos:
     objeto: proyecto
     necesita: [idea]
     ficha: proyecto_ley
+  revision-proyecto-de-ley:
+    categoria: legislativo
+    nombre: Revisión de un proyecto de ley
+    finalidad: Revisa un proyecto de ley ya redactado, parte por parte (requisitos del Reglamento, técnica legislativa, redacción, coherencia, sustento y constitucionalidad), y devuelve cada hallazgo con su cita literal y su corrección, para observarlo o corregirlo en el proyecto.
+    objeto: proyecto
+    necesita: [paquete]
+    ficha: ""
   aporte-externo:
     categoria: ciudadania
     nombre: Aporte de afuera (redes, WhatsApp, llamada o visita)
@@ -172,12 +179,26 @@ formatos:
     objeto: idea
     necesita: [contexto]
     ficha: ""
+  piezas-del-taller:
+    categoria: legislativo
+    nombre: Piezas del Taller
+    finalidad: Llena las piezas del Taller de un proyecto de ley (ruta de trabajo, diagnóstico, objetivos, alternativas, actores, costo-beneficio, matriz y quién responde) con lo que el chat saca del contexto del proyecto y de sus fuentes.
+    objeto: proyecto
+    necesita: [contexto]
+    ficha: ""
   laminas:
     categoria: escritura
     nombre: Láminas desde el documento
     finalidad: Saca de una parte de un escrito las láminas de una sección de su presentación (titular, puntos, cifras, tabla, cita o gráfico, con su fuente y su nota), para la presentación en Yachay.
     objeto: escrito
     necesita: [paquete]
+    ficha: ""
+  escrito:
+    categoria: escritura
+    nombre: Un escrito entero, con sus partes
+    finalidad: Redacta un escrito (monografía, ensayo, tesis, artículo, libro o informe) componente por componente de su esquema, con su portada, para crearlo de una vez en el Taller de Yachay («Nuevo trabajo» → con ayuda de la IA).
+    objeto: escrito
+    necesita: [contexto]
     ficha: ""
   # Sin esquema de pegado: lo pegado lo verifica Yachay (`POST /api/inteligencia/informes/{ref}/ayuda`); «Copiar» sirve la
   # variante que aporta (`GET /api/pegar/prompt/parte-de-escrito?variante=`, yachay/docs/prompts-por-parte.md).

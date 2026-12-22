@@ -235,16 +235,18 @@ def parsear(texto: str | None) -> Lugar | None:
         provs[i] = ["1501"]
 
     # Los distritos que nombra cada parte (por su nombre o por su capital). Gana el que más evidencia tiene en las demás
-    # partes (su provincia vale 2, su departamento 1); a igual evidencia, el del departamento por defecto; después, el
-    # nombre propio del distrito sobre el de una capital; y por último, la parte más a la derecha (el formato pone el
-    # distrito al final).
-    candidatos: list[tuple[tuple[int, bool, bool, int], Distrito, str, int]] = []
+    # partes (su provincia vale 2, su departamento 1); a igual evidencia, el del departamento por defecto; después, el de la
+    # provincia capital del departamento dicho; después, el que es capital de su provincia («Sancos» es la capital de
+    # Huanca Sancos, no el de Lucanas); después, el nombre propio del distrito sobre el de una capital; y por
+    # último, la parte más a la derecha (el formato pone el distrito al final). Si aun así empatan dos distritos de una
+    # misma parte, no se adivina (ver abajo).
+    candidatos: list[tuple[tuple[int, bool, bool, bool, bool, int], Distrito, str, int]] = []
     for i, p in enumerate(partes):
         if es_otro_lugar(i) or i in metropolitana:
             continue
         opciones = [(d, "") for d in cat.distritos_llamados(p)] + [(d, d.capital) for d in cat.capitales_llamadas(p)]
         for d, cp in opciones:
-            evidencia = 0
+            evidencia, en_su_capital = 0, False
             for j in range(len(partes)):
                 if j == i:
                     continue
@@ -252,10 +254,19 @@ def parsear(texto: str | None) -> Lugar | None:
                     evidencia += 2
                 if deps.get(j) == d.cod_dep:
                     evidencia += 1
-            candidatos.append(((evidencia, d.cod_dep == defecto, not cp, i), d, cp, i))
+                    # Un departamento dicho apunta a su provincia capital, como la regla de la entidad: «Miraflores, Lima»
+                    # es el de la provincia de Lima, no el de Yauyos.
+                    en_su_capital = d.cod_prov == d.cod_dep + "01"
+            candidatos.append(((evidencia, d.cod_dep == defecto, en_su_capital, d.ubigeo.endswith("01"), not cp, i), d, cp, i))
     r = Lugar()
     usados: set[int] = set()
     if candidatos:
+        # Un nombre que llevan varios distritos sin nada más que los distinga («Miraflores» está en Lima, Arequipa, Huánuco y
+        # Yauyos) no se adivina: el primero del catálogo ponía Arequipa al «Miraflores» de la ciudad de un teléfono
+        # (2026-12-22). Se queda como texto escrito, sin ubigeo; con su provincia o departamento dicho, sí se resuelve.
+        mejor = max(c[0] for c in candidatos)
+        if len({c[1].ubigeo for c in candidatos if c[0] == mejor}) > 1:
+            return None
         _, d, cp, i = max(candidatos, key=lambda c: c[0])
         usados.add(i)
         r.centro_poblado = cp if normal(cp) != normal(d.distrito) else ""

@@ -7,7 +7,10 @@
 #   · un fallo suelto no hace nada (un reinicio normal tarda); dos minutos seguidos sin servicio: cierra la API por su
 #     PID (y la fuerza si no termina, como una trabada), relanza ./iniciar.sh y espera hasta cinco minutos; si lo único
 #     que falta es la edición simultánea, relanza solo ese servidor y la API ni se toca;
-#   · avisa por push a los administradores al reiniciar, al volver o si no vuelve (scripts/vigilante_aviso.py);
+#   · avisa al reiniciar, al volver o si no vuelve, siempre con «Qué hacer»: notificación en la laptop y push a los
+#     administradores (scripts/vigilante_aviso.py). El push solo llega a quien encendió los avisos de Qillqa en su
+#     teléfono (2026-12-21: «enviado a 0 dispositivos»); la notificación de la laptop llega aunque falte internet;
+#   · mira también el enlace público (scripts/vigilante_enlace.sh): Tailscale caído, apagado o la laptop sin internet;
 #   · nunca interviene mientras corre iniciar.sh (su candado), ni con el archivo `.vigilante-pausa` en la raíz (para
 #     mantenimiento), ni más de una vez cada diez minutos (si no vuelve, avisa y espera a una persona).
 # Uso: scripts/vigilante.sh            una pasada (lo que hace el temporizador)
@@ -34,7 +37,10 @@ sano() {
   echo ""
 }
 
-avisar() {  # $1 título, $2 texto. El entorno, como lo arma iniciar.sh (entorno.sh y la URL de la base).
+avisar() {  # $1 título, $2 texto. En la laptop y por push; el entorno del push, como lo arma iniciar.sh.
+  anotar "aviso: $1"
+  # La notificación de la laptop no depende de la API ni de internet: crítica para que se quede hasta que la cierren.
+  notify-send -a Qillqa -i dialog-warning -u critical "$1" "$2" 2>/dev/null || true
   ( set +u
     # shellcheck disable=SC1091
     source ./entorno.sh && qillqa_cargar_env >/dev/null 2>&1
@@ -58,8 +64,14 @@ lanzar() {
 falta="$(sano)"
 if [[ "${1:-}" == "--estado" ]]; then
   echo "falta: ${falta:-nada} · fallos seguidos: $(cat "$FALLOS" 2>/dev/null || echo 0) · último reinicio: $(cat "$ULTIMO" 2>/dev/null || echo nunca)"
+  VIGILANTE_ESTADO_DIR="$ESTADO_DIR" timeout 30 scripts/vigilante_enlace.sh --estado || true
   exit 0
 fi
+
+# El enlace público, aparte: su caída no es de la API y no se arregla reiniciando Qillqa. Cada línea es un aviso.
+while IFS=$'\t' read -r titulo texto; do
+  [[ -n "$titulo" ]] && avisar "$titulo" "$texto"
+done < <(VIGILANTE_ESTADO_DIR="$ESTADO_DIR" timeout 30 scripts/vigilante_enlace.sh 2>> "$REGISTRO" || true)
 
 if [[ -z "$falta" ]]; then
   n="$(cat "$FALLOS" 2>/dev/null || echo 0)"
@@ -85,7 +97,7 @@ antes="$(cat "$ULTIMO" 2>/dev/null || echo 0)"
 if (( ahora - antes < 600 )); then
   # Ya se reinició hace menos de diez minutos y no volvió: no se insiste en bucle; se avisa una vez.
   if [[ "$n" -eq 2 || $(( n % 15 )) -eq 0 ]]; then
-    avisar "Qillqa sigue sin responder" "Falta: $falta. Se reinició hace poco y no volvió; hace falta revisarlo (logs/vigilante.log)."
+    avisar "Qillqa sigue sin responder" "Falta: $falta. Se reinició solo hace poco y no volvió. Qué hacer: reinicie la laptop (Qillqa arranca solo al encender). Si al volver sigue igual, pida ayuda con logs/vigilante.log."
   fi
   exit 0
 fi
@@ -102,11 +114,11 @@ if [[ "$falta" == "edición simultánea" ]]; then
     [[ -z "$(sano)" ]] && { anotar "la edición simultánea volvió"; echo 0 > "$FALLOS"; exit 0; }
   done
   anotar "la edición simultánea no volvió (logs/colab.log)"
-  avisar "Qillqa sin edición simultánea" "El sistema responde, pero el servidor de edición simultánea no sube (logs/colab.log); las partes se escriben por turnos."
+  avisar "Qillqa sin edición simultánea" "Qillqa responde, pero la edición simultánea no sube: las partes se escriben por turnos. Qué hacer: nada urgente; si sigue al terminar el día, reinicie la laptop (logs/colab.log)."
   exit 0
 fi
 anotar "reinicio automático (sin $falta durante $n minutos)"
-avisar "Qillqa se está reiniciando" "Sin $falta durante $n minutos; se reinicia solo. Avisa al volver."
+avisar "Qillqa se está reiniciando" "Sin $falta durante $n minutos; se reinicia solo. No hace falta hacer nada: avisa al volver."
 pid="$(pgrep -f "$PATRON_API" | head -1 || true)"
 if [[ -n "$pid" ]]; then
   kill "$pid" 2>/dev/null || true
@@ -119,5 +131,5 @@ for _ in $(seq 1 60); do
   [[ -z "$(sano)" ]] && { anotar "volvió tras el reinicio"; echo 0 > "$FALLOS"; avisar "Qillqa volvió" "Se reinició solo y ya responde."; exit 0; }
 done
 anotar "no volvió en cinco minutos tras el reinicio"
-avisar "Qillqa no volvió" "Se reinició solo pero no responde después de cinco minutos (logs/vigilante.log, logs/vigilante-iniciar.log)."
+avisar "Qillqa no volvió" "Se reinició solo pero no responde después de cinco minutos. Qué hacer: reinicie la laptop (Qillqa arranca solo al encender). Si al volver sigue igual, pida ayuda con logs/vigilante-iniciar.log."
 exit 0

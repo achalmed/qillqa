@@ -425,9 +425,12 @@ PREFIJO_STUDIO = "qst_"
 # en el formato de datafw (`/api/consolidados/datafw`: el puente con Data Studio, que abre allí lo que el equipo arma en Qillqa).
 # El de la Mediateca (2026-12-15) solo SUBE fotos: lo usa el Atajo del iPhone que manda solas las favoritas de la galería
 # (`/existen` para no reenviar lo que ya está); no lee, no lista ni borra nada.
+# Desde el 2026-12-22 también sube a «Solo para mí» (`/privadas`), lo que la app del teléfono elige para su dueño. Las dos rutas
+# enteras: `/api/fototeca/privadas` abriría la lista y los originales de lo privado a quien tuviera el token.
 ALCANCES_STUDIO = {
     "yachay": ("/api/inteligencia", "/api/consolidados/datafw"),
-    "mediateca": ("/api/fototeca/subir", "/api/fototeca/existen"),
+    "mediateca": ("/api/fototeca/subir", "/api/fototeca/existen", "/api/fototeca/privadas/subir",
+                  "/api/fototeca/privadas/existen"),
     # El del escáner (2026-12-21) solo DEJA un PDF «por revisar» en la Mesa de Partes, a la vista de su dueño: lo usa la app
     # Qillqa del teléfono (chaski). No lista, no abre, no registra ni borra. Va la ruta entera, no `/api/entradas/escaneos`:
     # el prefijo abriría también lo que se hace con ellos.
@@ -451,9 +454,12 @@ ALCANCES_STUDIO = {
     # El de saber quién llama (2026-12-21) lee nombre, cargo, institución y teléfonos del Directorio. No abre `/api/directorio`,
     # que trae además correos, notas y direcciones.
     "llamadas": ("GET /api/telefono/directorio",),
-    # El de los contactos (2026-12-21) lleva todo el Directorio a la cuenta «Qillqa» de los contactos del teléfono, con correos, y
-    # deja POR REVISAR lo que la persona guarda o corrige allí. No escribe en el Directorio ni abre `/api/directorio`.
-    "contactos": ("GET /api/telefono/contactos", "POST /api/telefono/contactos/propuestas"),
+    # El de los contactos (2026-12-21) lleva todo el Directorio a la cuenta «Qillqa» de los contactos del teléfono, con todo lo que
+    # tiene casilla allí, y lleva al Directorio lo que la persona guarda, corrige o borra allí (por el camino de siempre, campo por
+    # campo; borrar desactiva, y solo un administrador), su estrella (su favorito) y la foto. No abre `/api/directorio`.
+    "contactos": ("GET /api/telefono/contactos", "POST /api/telefono/contactos/propuestas", "POST /api/telefono/contactos/bajas",
+                  "PUT /api/telefono/contactos/{}/favorito", "GET /api/telefono/contactos/{}/foto",
+                  "PUT /api/telefono/contactos/{}/foto", "DELETE /api/telefono/contactos/{}/foto"),
     # El de la agenda (2026-12-21) lee la Agenda que ve su dueño, desplegada para el calendario del teléfono, crea actividades
     # (nacen reservadas), cambia las suyas sueltas y cancela; nunca borra. Solo esas rutas de Minka (`api_agenda_telefono.py`).
     "agenda": ("GET /api/agenda/telefono", "POST /api/agenda/telefono", "PUT /api/agenda/telefono/{}",
@@ -476,7 +482,7 @@ DONDE_VALE_STUDIO = {
     "grabadora": "solo para enviar las reuniones que graba el teléfono",
     "galeria": "solo para lo que se pidió hacer en la galería del teléfono",
     "llamadas": "solo para leer quién es cada teléfono del Directorio",
-    "contactos": "solo para llevar el Directorio a los contactos del teléfono y proponer lo que cambie allí",
+    "contactos": "solo para llevar el Directorio a los contactos del teléfono y lo que cambie allí al Directorio",
     "agenda": "solo para la Agenda en el calendario del teléfono",
 }
 DIAS_STUDIO = 365        # lo que dura si no se pide otra cosa: un año

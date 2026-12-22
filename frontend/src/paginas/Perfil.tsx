@@ -493,13 +493,13 @@ export default function Perfil() {
             </Tarjeta>
           )}
 
-          {/* En los dos sentidos (2026-12-21, docs/decisiones.md §Contactos y calendario en el teléfono): lo que se agregue o corrija
-              en los contactos sube por revisar al Directorio; lo que se cree en el calendario, reservado a la Agenda. */}
+          {/* En los dos sentidos (2026-12-21, docs/decisiones.md §Contactos y calendario: todos los datos, entrada directa y borrar
+              que desactiva): lo que se cambie en los contactos entra al Directorio; lo que se cree en el calendario, reservado a la Agenda. */}
           {(elTelefonoPuede('contactos') || elTelefonoPuede('agenda')) && perfil.rol !== 'invitado' && (
             <Tarjeta>
               {elTelefonoPuede('contactos') && (
                 <Fila icono={<ContactsOutlinedIcon />} etiqueta="Contactos" valor="El Directorio en sus contactos"
-                  ayuda="Lo que agregue o corrija allí llega al Directorio por revisar." alPulsar={() => void contactosEnElTelefono()} />
+                  ayuda="Lo que cambie allí entra al Directorio; borrar un contacto lo desactiva." alPulsar={() => void contactosEnElTelefono()} />
               )}
               {elTelefonoPuede('agenda') && (
                 <Fila icono={<EventOutlinedIcon />} etiqueta="Calendario" valor="La Agenda en su calendario"

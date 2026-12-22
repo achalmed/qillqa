@@ -1,0 +1,88 @@
+# backend/app/esquemas/pegado/escrito.yml — contrato de pegado: un escrito entero (monografía, ensayo, tesis, artículo, libro o informe) para Yachay
+# Contrato de pegado: el escrito que la persona trae de su chat al Taller de Yachay («Nuevo trabajo» → un escrito → «Con ayuda
+# de la IA», 2026-12-21). Lo produce prompts/03 escritura/prompt_08_escrito_completo con el contexto que arma la web (el tipo,
+# la variante y los componentes de su esquema, en orden). Lo lee `POST /api/inteligencia/escritos/pegar`: sin `aplicar`, la
+# vista previa (qué parte llena cada bloque, qué queda fuera); con `aplicar`, crea el escrito con la orden de escritura
+# (`proyecto/main.py nuevo` o `reporting/main.py nuevo`) y escribe cada parte por la misma puerta del editor
+# (`proyectos_escritura.guardar`; las que faltan nacen por `sumar_parte`). Nada llama a un modelo.
+tipo: escrito
+version: 1
+titulo: Escrito con sus partes
+modulo: inteligencia
+prompt: "prompts/03 escritura/prompt_08_escrito_completo.md"
+campos:
+  clase:
+    etiqueta: Tipo de escrito
+    tipo: opcion
+    obligatorio: true
+    destino: clase
+    valores: [monografia, ensayo, tesis, articulo, libro, informe]
+    sinonimos: {monografia: [monografía], articulo: [artículo]}
+  variante:
+    etiqueta: Variante o esquema
+    tipo: texto
+    destino: variante
+    ayuda: la clave que da el contexto («investigacion», «compilacion», «informe-tecnico»…)
+  titulo:
+    etiqueta: Título
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+  subtitulo:
+    etiqueta: Subtítulo
+    tipo: texto
+    destino: subtitulo
+  autores:
+    etiqueta: Autores
+    tipo: lista
+    destino: autores
+    ayuda: uno por línea, como irán en la portada
+  asesor:
+    etiqueta: Docente o asesor
+    tipo: texto
+    destino: asesor
+  curso:
+    etiqueta: Curso o asignatura
+    tipo: texto
+    destino: curso
+  institucion:
+    etiqueta: Institución
+    tipo: texto
+    destino: institucion
+  ciudad:
+    etiqueta: Ciudad
+    tipo: texto
+    destino: ciudad
+  periodo:
+    etiqueta: Periodo
+    tipo: texto
+    destino: periodo
+  partes:
+    etiqueta: Partes
+    tipo: lista_bloques
+    esquema: parte
+    obligatorio: true
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+    ayuda: lo que falta (fuentes, datos, la portada) para revisarlo en el escrito
+bloques:
+  parte:
+    componente:
+      etiqueta: Componente
+      tipo: texto
+      obligatorio: true
+      destino: componente
+      ayuda: la clave del esquema («introduccion», «capitulo», «conclusiones»…)
+    titulo:
+      etiqueta: Título de la parte
+      tipo: texto
+      destino: titulo
+      ayuda: solo en los componentes de título libre (un capítulo, un argumento)
+    texto:
+      etiqueta: Texto
+      tipo: texto_largo
+      obligatorio: true
+      destino: texto
+      ayuda: en párrafos LaTeX, sin \componente ni \section

@@ -91,14 +91,18 @@ def test_fuera_de_yachay_no_abre_nada(ruta):
     assert e.value.status_code == 403
 
 
-@pytest.mark.parametrize("ruta", ["/api/fototeca/subir", "/api/fototeca/existen"])
+@pytest.mark.parametrize("ruta", ["/api/fototeca/subir", "/api/fototeca/existen", "/api/fototeca/privadas/subir",
+                                  "/api/fototeca/privadas/existen"])
 def test_el_de_la_mediateca_sube_fotos(ruta):
     token, fila, usuario = _emitido(alcance="mediateca", nombre="iPhone")
     assert _usar(token, _Sesion(fila, usuario), metodo="POST", ruta=ruta) is usuario
 
 
 @pytest.mark.parametrize("ruta", ["/api/fototeca", "/api/fototeca/12/original", "/api/fototeca/lote",
-                                  "/api/fototeca/subirX", "/api/inteligencia/fichas"])
+                                  "/api/fototeca/subirX", "/api/inteligencia/fichas", "/api/fototeca/privadas",
+                                  "/api/fototeca/privadas/3/original", "/api/fototeca/privadas/3/miniatura",
+                                  "/api/fototeca/privadas/3/enlace-video", "/api/fototeca/privadas/al-equipo",
+                                  "/api/fototeca/privadas/eliminar", "/api/fototeca/privadas/borrar"])
 def test_el_de_la_mediateca_no_lee_ni_toca_otra_cosa(ruta):
     token, fila, usuario = _emitido(alcance="mediateca")
     with pytest.raises(HTTPException) as e:
@@ -130,7 +134,7 @@ def test_el_del_recorrido_lee_los_tramos_y_sube_las_fotos(metodo, ruta):
 
 @pytest.mark.parametrize("ruta", ["/api/semanas", "/api/semanas/3", "/api/semanas/3/fotos-subir", "/api/semanas/recorridoX",
                                   "/api/fototeca", "/api/fototeca/existen", "/api/fototeca/12/original", "/api/fototeca/lote",
-                                  "/api/fototeca/subirX", "/api/entradas/escaneos/subir", "/api/agenda/eventos",
+                                  "/api/fototeca/subirX", "/api/fototeca/privadas/subir", "/api/fototeca/privadas", "/api/entradas/escaneos/subir", "/api/agenda/eventos",
                                   "/api/inteligencia/fichas", "/api/documentos", "/api/cuenta/tokens-studios/codigo"])
 def test_el_del_recorrido_no_abre_nada_mas(ruta):
     for metodo in ("GET", "POST", "DELETE"):

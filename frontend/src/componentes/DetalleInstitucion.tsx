@@ -11,7 +11,7 @@
  *     a pantalla completa;
  *   - arriba, «Lo que usa el sistema»: cada dato con su uso y si está;
  *   - las autoridades con su contacto pulsable y editables desde aquí, y
- *     «Agregar autoridad» con la institución ya puesta;
+ *     «Agregar autoridad» con la institución ya puesta; por jerarquía desde el 2026-12-22 (directorio/ListaAutoridades.tsx);
  *   - sus DOCUMENTOS (2026-11-14): lo enviado a ella y lo recibido de ella (directorio/DocumentosDeFicha.tsx).
  * Crear o quitar enlaces sigue siendo solo del administrador (el backend
  * rechaza al resto con 403); verlos, de todos.
@@ -27,7 +27,6 @@ import Tooltip from '@mui/material/Tooltip'
 import TextField from '@mui/material/TextField'
 import MenuItem from '@mui/material/MenuItem'
 import Link from '@mui/material/Link'
-import Avatar from '@mui/material/Avatar'
 import Collapse from '@mui/material/Collapse'
 import LinearProgress from '@mui/material/LinearProgress'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
@@ -41,15 +40,13 @@ import CloseIcon from '@mui/icons-material/Close'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
-import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone'
-import MailOutlineIcon from '@mui/icons-material/MailOutline'
-import LocalPhoneOutlinedIcon from '@mui/icons-material/LocalPhoneOutlined'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import { api } from '../api'
-import { NIVELES, fechaLegible, iniciales, pendientesDe, requisitosInstitucion, rotuloCampo, tipoUno, tratamientoLegible, type Institucion, type Persona } from '../directorio'
+import { NIVELES, fechaLegible, pendientesDe, requisitosInstitucion, rotuloCampo, tipoUno, type Institucion, type Persona } from '../directorio'
 import { confirmar } from './Dialogos'
+import ListaAutoridades from './directorio/ListaAutoridades'
 import DocumentosDeFicha from './directorio/DocumentosDeFicha'
 import NotasAdhesivas from '@qillqa/tiqsi/adhesivas'
 import TextoApa from './TextoApa'
@@ -334,32 +331,7 @@ export function FichaInstitucion({
             Sin personas vinculadas. Agregue a su titular: el sistema lo sugiere como destinatario al redactar.
           </Typography>
         )}
-        {personas?.map((p) => (
-          <Box key={p.id} sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start', py: 1, borderTop: '1px solid', borderColor: 'divider', '&:first-of-type': { borderTop: 'none', pt: 0.25 }, opacity: p.activo ? 1 : 0.5 }}>
-            <Avatar sx={{ width: 34, height: 34, fontSize: 13, bgcolor: PALETA.primarioSuave, color: 'primary.main' }}>{iniciales(p.nombre)}</Avatar>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}>
-                {p.tratamiento && <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>{tratamientoLegible(p.tratamiento)} </Box>}
-                {alVerPersona ? (
-                  <Link component="button" color="inherit" underline="hover" onClick={() => alVerPersona(p)} sx={{ font: 'inherit', textAlign: 'left' }}>{p.nombre}</Link>
-                ) : p.nombre}
-              </Typography>
-              {p.cargo && <Typography sx={{ fontSize: 13, color: 'text.secondary', lineHeight: 1.35 }}>{p.cargo}{p.area ? ` · ${p.area}` : ''}</Typography>}
-              <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 0.25, fontSize: 13 }}>
-                {p.celular && <Link href={`tel:${p.celular.replace(/\s/g, '')}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}><PhoneIphoneIcon sx={{ fontSize: 14 }} />{p.celular}</Link>}
-                {p.telefono && p.telefono !== p.celular && <Link href={`tel:${p.telefono.replace(/\s/g, '')}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}><LocalPhoneOutlinedIcon sx={{ fontSize: 14 }} />{p.telefono}</Link>}
-                {p.anexo && <Box component="span" sx={{ color: 'text.secondary' }}>Anexo {p.anexo}</Box>}
-                {(p.email || p.email_alterno) && <Link href={`mailto:${p.email || p.email_alterno}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, overflowWrap: 'anywhere' }}><MailOutlineIcon sx={{ fontSize: 14 }} />{p.email || p.email_alterno}</Link>}
-              </Box>
-              {p.oficina && <Typography sx={{ fontSize: 12, color: 'text.disabled' }}>{p.oficina}</Typography>}
-            </Box>
-            {alEditarPersona && (
-              <Tooltip title="Editar persona">
-                <IconButton size="small" onClick={() => alEditarPersona(p)} aria-label={`Editar a ${p.nombre}`}><EditIcon fontSize="small" /></IconButton>
-              </Tooltip>
-            )}
-          </Box>
-        ))}
+        {personas && personas.length > 0 && <ListaAutoridades key={inst.id} personas={personas} alVer={alVerPersona} alEditar={alEditarPersona} />}
       </Seccion>
 
       {/* Lo enviado a la institución (su entidad, el cargo de un destinatario o una copia) y lo recibido de ella

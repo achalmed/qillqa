@@ -187,3 +187,147 @@ def test_la_cuenta_de_invitado_no_lee_ni_propone(montado):
     assert montado.cliente.get("/api/telefono/contactos").status_code == 403
     assert montado.cliente.post("/api/telefono/contactos/propuestas", json={"ref": "a:1", "ahora": {}}).status_code == 403
     assert montado.leido == "nada" and montado.propuesto is None
+
+
+# --- todos los datos, directo y campo por campo (2026-12-21, tarde) ---------------------------------------------
+
+
+def test_la_ficha_completa_trae_todo_lo_que_tiene_casilla_y_no_el_dni():
+    p = _persona(tratamiento="Sra.", area="Gerencia", oficina="Sede central", anexo="204", direccion="Jr. Prueba 123",
+                 centro_poblado="", departamento="Ayacucho", provincia="Huamanga", distrito="Ayacucho", lugar="x",
+                 notas="  Llamar por la tarde \n", etiquetas=["prensa", "Alcaldes", "prensa"], foto="directorio/fotos/p1-1a2b3c4d.jpg",
+                 dni="12345678", formacion="Economista")
+    f = quien_llama.ficha(p, "Municipalidad X", "MX", completa=True)
+    assert (f["tratamiento"], f["area"], f["oficina"], f["anexo"]) == ("Sra.", "Gerencia", "Sede central", "204")
+    assert (f["direccion"], f["localidad"], f["notas"]) == ("Jr. Prueba 123", "Ayacucho, Huamanga, Ayacucho", "Llamar por la tarde")
+    assert f["etiquetas"] == ["Alcaldes", "prensa"] and f["foto"] == "p1-1a2b3c4d"
+    assert "dni" not in f and "formacion" not in f
+    assert "notas" not in quien_llama.ficha(p)   # la de llamadas sigue siendo lo mínimo
+
+
+def test_sin_ubigeo_la_localidad_es_el_lugar_escrito():
+    assert quien_llama.localidad(_persona(lugar="Comunidad de prueba", departamento="", provincia="", distrito="")) == "Comunidad de prueba"
+
+
+def test_la_version_cambia_con_la_foto_y_las_notas():
+    a = quien_llama.ficha(_persona(), completa=True)["v"]
+    assert quien_llama.ficha(_persona(foto="directorio/fotos/p1-99999999.jpg"), completa=True)["v"] != a
+    assert quien_llama.ficha(_persona(notas="Otra cosa"), completa=True)["v"] != a
+
+
+def test_una_app_anterior_no_borra_lo_que_no_conoce():
+    # La 0.11 no manda notas ni etiquetas: ni en lo que tenía ni en lo que quedó, así que no cambian.
+    assert svc.cambios_propuestos(ANTES, {**ANTES, "cargo": "Gerenta general"}) == {"cargo": "Gerenta general"}
+
+
+def test_las_notas_conservan_sus_lineas_y_las_etiquetas_no_su_orden():
+    antes = {**ANTES, "notas": "Uno", "etiquetas": ["b", "a"]}
+    c = svc.cambios_propuestos(antes, {**antes, "notas": "Uno\r\nDos  ", "etiquetas": ["a", "b"]})
+    assert c == {"notas": "Uno\nDos"}
+
+
+def test_un_cambio_de_localidad_lleva_la_direccion_entera():
+    antes = {**ANTES, "direccion": "Jr. Prueba 123", "localidad": "Ayacucho, Huamanga, Ayacucho"}
+    c = svc.cambios_propuestos(antes, {**antes, "localidad": "Lima, Lima, Miraflores"})
+    assert c == {"localidad": "Lima, Lima, Miraflores", "direccion": "Jr. Prueba 123", "centro_poblado": ""}
+    assert svc.a_campos(c, INSTS) == {"lugar": "Lima, Lima, Miraflores", "direccion": "Jr. Prueba 123", "centro_poblado": ""}
+
+
+def test_a_campos_lleva_los_datos_nuevos():
+    c = {"tratamiento": "Dr.", "area": "A", "oficina": "O", "anexo": "12", "notas": "N", "etiquetas": ["prensa"]}
+    assert svc.a_campos(c, INSTS) == c
+
+
+ACTUAL = {**ANTES, "notas": "", "etiquetas": []}
+
+
+def test_entra_lo_que_solo_cambio_en_el_telefono():
+    entra, choques = svc.repartir(ACTUAL, ACTUAL, {"cargo": "Gerenta general"})
+    assert entra == {"cargo": "Gerenta general"} and choques == []
+
+
+def test_si_en_qillqa_cambio_otro_campo_se_juntan():
+    hoy = {**ACTUAL, "notas": "Lo puso otra persona"}
+    entra, choques = svc.repartir(hoy, ACTUAL, {"cargo": "Gerenta general"})
+    assert entra == {"cargo": "Gerenta general"} and choques == []
+
+
+def test_si_los_dos_cambiaron_lo_mismo_gana_qillqa():
+    hoy = {**ACTUAL, "cargo": "Subgerenta"}
+    entra, choques = svc.repartir(hoy, ACTUAL, {"cargo": "Gerenta general", "notas": "Nueva"})
+    assert entra == {"notas": "Nueva"} and choques == ["cargo"]
+
+
+def test_lo_que_ya_esta_asi_en_qillqa_no_choca():
+    hoy = {**ACTUAL, "cargo": "Gerenta general"}
+    assert svc.repartir(hoy, ACTUAL, {"cargo": "Gerenta general"}) == ({}, [])
+
+
+def test_el_nombre_choca_entero():
+    hoy = {**ACTUAL, "apellidos": "Prueba Tres", "nombre": "Rosa Prueba Tres"}
+    entra, choques = svc.repartir(hoy, ACTUAL, {"nombres": "Rosa María", "apellidos": "Prueba Uno"})
+    assert entra == {} and choques == ["nombres", "apellidos"]
+
+
+@pytest.mark.parametrize("admin, cuantas, recientes, directo", [
+    (True, 1, 0, True), (True, 10, 0, True), (True, 11, 0, False), (True, 3, 8, False), (False, 1, 0, False)])
+def test_borrar_desactiva_solo_un_administrador_y_sin_pasar_del_tope(admin, cuantas, recientes, directo):
+    assert svc.bajas_directas(admin, cuantas, recientes) is directo
+
+
+def test_el_alcance_contactos_abre_las_rutas_nuevas_y_nada_mas():
+    for metodo, ruta in (("POST", "/api/telefono/contactos/bajas"), ("PUT", "/api/telefono/contactos/12/favorito"),
+                         ("GET", "/api/telefono/contactos/12/foto"), ("PUT", "/api/telefono/contactos/12/foto"),
+                         ("DELETE", "/api/telefono/contactos/12/foto")):
+        assert seg.ruta_del_alcance("contactos", ruta, metodo), ruta
+    assert not seg.ruta_del_alcance("contactos", "/api/directorio/personas/12/foto", "PUT")
+    assert not seg.ruta_del_alcance("contactos", "/api/directorio/personas/12", "DELETE")
+    assert not seg.ruta_del_alcance("contactos", "/api/telefono/contactos/12", "DELETE")
+
+
+@pytest.fixture
+def montado2(monkeypatch):
+    m = SimpleNamespace(rol="administrador", bajas=None, favorito=None)
+
+    async def _bajas(_sesion, usuario, lista):
+        m.bajas = (usuario.id, lista)
+        return {"estados": {r: "aplicada" for r, _ in lista}, "directo": True}
+
+    async def _favorito(_sesion, usuario, pid, si):
+        m.favorito = (usuario.id, pid, si)
+        return {"persona_id": pid, "favorito": si}
+
+    monkeypatch.setattr(api.svc_contactos, "bajas", _bajas)
+    monkeypatch.setattr(api.svc_contactos, "favorito", _favorito)
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[obtener_sesion] = lambda: None
+    app.dependency_overrides[usuario_o_studio] = lambda: SimpleNamespace(id=5, rol=m.rol)
+    m.cliente = TestClient(app, raise_server_exceptions=False)
+    return m
+
+
+def test_la_ruta_de_bajas(montado2):
+    r = montado2.cliente.post("/api/telefono/contactos/bajas", json={"bajas": [{"ref": "abc:7", "persona_id": 12}]})
+    assert r.status_code == 200 and r.json()["estados"] == {"abc:7": "aplicada"}
+    assert montado2.bajas == (5, [("abc:7", 12)])
+
+
+def test_la_ruta_de_la_estrella(montado2):
+    r = montado2.cliente.put("/api/telefono/contactos/12/favorito", json={"favorito": True})
+    assert r.status_code == 200 and montado2.favorito == (5, 12, True)
+
+
+def test_el_invitado_no_borra_ni_marca(montado2):
+    montado2.rol = "invitado"
+    assert montado2.cliente.post("/api/telefono/contactos/bajas", json={"bajas": []}).status_code == 403
+    assert montado2.cliente.put("/api/telefono/contactos/12/favorito", json={"favorito": True}).status_code == 403
+    assert montado2.bajas is None and montado2.favorito is None
+
+
+def test_la_foto_cambiada_en_qillqa_gana():
+    with pytest.raises(api.HTTPException) as e:
+        api._choque_de_foto(SimpleNamespace(foto="directorio/fotos/p1-22222222.jpg"), "p1-11111111")
+    assert e.value.status_code == 409 and e.value.detail["foto"] == "p1-22222222"
+    api._choque_de_foto(SimpleNamespace(foto="directorio/fotos/p1-11111111.jpg"), "p1-11111111")
+    api._choque_de_foto(SimpleNamespace(foto=""), "")

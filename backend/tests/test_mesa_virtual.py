@@ -168,6 +168,9 @@ PUBLICAS_CONOCIDAS = {
     # El enlace temporal de una respuesta compartida (Mesa de Partes, 2026-11-14, punku/api_hilo.py): solo el PDF de un token
     # vigente (se guarda su SHA-256); vencido, retirado o desconocido, el mismo 404.
     "/api/publico/compartido/{token}",
+    # El video de «Solo para mí» (Mediateca, 2026-12-22, rikchay/api_privadas.py): como el del equipo, un <video> no manda la
+    # sesión y va con el enlace firmado que solo recibe su dueño, de otra audiencia que el del equipo; sin él, 401.
+    "/api/fototeca/privadas/{foto_id}/video",
     # La puerta de firma (Qillqasqa, 2026-12-11, qillqasqa/api/puerta_firma.py): la laptop que firma no puede tener
     # Qillqa ni una sesión abierta, así que estas cuatro piden, en vez de sesión, el CÓDIGO temporal de una puerta que
     # alguien del equipo abrió (cabecera X-Puerta-Firma; en la base, solo su SHA-256). Dan el PDF vigente de los

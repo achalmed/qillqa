@@ -110,7 +110,7 @@ export default function TokensStudios({ Fila, alAviso }: {
             {para === 'iphone'
               ? 'Un Atajo del iPhone lo usa para subir solas a la Mediateca las fotos que marque como favoritas. Solo sube fotos: no ve ni borra nada. Dura un año; cambiar la contraseña lo revoca.'
               : para === 'android'
-              ? 'La app Chaski lo usa para subir solas a la Mediateca las fotos y videos que marque con el corazón en la galería. Solo sube fotos: no ve ni borra nada. Dura un año; cambiar la contraseña lo revoca.'
+              ? 'La app Qillqa lo usa para subir las fotos y videos que elija en el teléfono, solo para usted o para el equipo. Solo sube fotos: no ve ni borra nada. Dura un año; cambiar la contraseña lo revoca.'
               : 'Biblioteca Studio, LaTeX Studio y Datafw Studio lo usan para leer y guardar en Yachay a su nombre; Data Studio, además, para traer los consolidados. Dura un año; cambiar la contraseña lo revoca.'}
           </Typography>
           <TextField select size="small" label="Para" value={para} onChange={(e) => setPara(e.target.value as Para)}>

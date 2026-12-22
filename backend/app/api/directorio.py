@@ -15,10 +15,10 @@ import time
 import hashlib
 import re
 from contextlib import contextmanager
-from typing import Literal
+from typing import Annotated, Literal
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -30,6 +30,7 @@ from app.db import obtener_sesion
 from app.modelos import Ajuste, ContactoDestacado, ContactoFavorito, Credencial, Enlace, Institucion, Persona, Usuario, VisitaContacto
 from app.seguridad import administrador_o_carga, usuario_o_carga
 from app.servicios.eventos_bandeja import anotar_bitacora
+from app.servicios import cargo_unico
 from app.servicios import contactos as svc_contactos
 from app.servicios import lista_contactos as svc_lista
 from app.servicios import directorio as svc
@@ -125,10 +126,12 @@ PersonaEntrada = svc.PersonaEntrada
 
 @contextmanager
 def _como_http():
-    """Los rechazos del servicio, como respuestas: CampoDeCuenta → 409, PermissionError → 403, LookupError → 404,
+    """Los rechazos del servicio, como respuestas: CargoOcupado → 409 con quiénes lo ocupan, CampoDeCuenta → 409, PermissionError → 403, LookupError → 404,
     ValueError → 422 (con el mismo texto)."""
     try:
         yield
+    except svc.CargoOcupado as e:
+        raise HTTPException(409, {"codigo": "cargo_ocupado", "mensaje": str(e), "cargo": e.cargo, "ocupantes": e.ocupantes})
     except svc.CampoDeCuenta as e:
         raise HTTPException(409, str(e))
     except PermissionError as e:
@@ -636,9 +639,13 @@ async def crear_persona(
     datos: PersonaEntrada,
     usuario: Usuario = Depends(usuario_o_carga),
     sesion: AsyncSession = Depends(obtener_sesion),
+    releva: Annotated[list[int] | None, Query()] = None,
+    otro_puesto: bool = False,
 ) -> dict:
+    """Agrega una persona. Si su cargo ya lo ocupa otra, 409 `cargo_ocupado`: se repite con `releva=<n.º>` (quien estaba
+    pasa al historial) o con `otro_puesto=true` (son dos puestos distintos)."""
     with _como_http():
-        p = await svc.crear_persona(sesion, datos, usuario)
+        p = await svc.crear_persona(sesion, datos, usuario, releva=releva, otro_puesto=otro_puesto)
     await sesion.commit()
     await sesion.refresh(p)
     return svc.resumen_persona(p)
@@ -650,11 +657,13 @@ async def editar_persona(
     datos: PersonaEntrada,
     usuario: Usuario = Depends(usuario_o_carga),
     sesion: AsyncSession = Depends(obtener_sesion),
+    releva: Annotated[list[int] | None, Query()] = None,
+    otro_puesto: bool = False,
 ) -> dict:
     """Reemplaza la ficha entera (lo que no viaja queda vacío; lo opcional en None no se toca). El chat edita en parcial
-    por «directorio.v1».editar_persona."""
+    por «directorio.v1».editar_persona. Si pasa a un cargo ocupado, 409 `cargo_ocupado`, como al crear."""
     with _como_http():
-        p = await svc.editar_persona(sesion, persona_id, datos, usuario)
+        p = await svc.editar_persona(sesion, persona_id, datos, usuario, releva=releva, otro_puesto=otro_puesto)
     await sesion.commit()
     await sesion.refresh(p)   # la fecha de actualización la pone la base
     return svc.resumen_persona(p)
@@ -1331,6 +1340,10 @@ async def previa_importar(
     for f in filas:
         inst = svc_contactos.institucion_por_nombre(f["institucion"], instituciones)
         f["institucion_id"] = inst["id"] if inst else None
+        ocupan = await svc.ocupantes_del_cargo(sesion, f) if f["accion"] == "crear" else []
+        f["ocupantes"] = [{"id": x["id"], "nombre": x["nombre"]} for x in ocupan]
+        if ocupan:
+            f["accion"] = "omitir"
     return {
         "contactos": filas,
         "total": len(filas),
@@ -1354,6 +1367,8 @@ class ContactoImportar(BaseModel):
     favorito: bool = False
     accion: str = "crear"  # crear | fusionar | omitir
     persona_id: int | None = None
+    releva: list[int] = Field(default_factory=list)
+    otro_puesto: bool = False
 
 
 class ImportarEntrada(BaseModel):
@@ -1373,7 +1388,7 @@ async def importar_contactos(
     from app.servicios import cuentas
 
     _sin_invitado(usuario)
-    res = {"creados": 0, "fusionados": 0, "omitidos": 0}
+    res: dict = {"creados": 0, "fusionados": 0, "omitidos": 0, "errores": []}
     extra = svc_contactos.limpiar_etiquetas([datos.etiqueta])
     instituciones = {i["id"] for i in await _instituciones_para_cruzar(sesion)}
     for c in datos.contactos:
@@ -1409,8 +1424,15 @@ async def importar_contactos(
             p = Persona(origen="importado", nombre=c.nombre.strip(), celular=celular, telefono=telefono,
                         email=c.email.strip().lower(), email_alterno=c.email_alterno.strip().lower(), cargo=c.cargo.strip(),
                         area=c.area.strip(), notas=notas, institucion_id=inst_id, etiquetas=etiquetas)
+            try:
+                salen = await svc.revisar_cargo(sesion, svc.resumen_persona(p), None, c.releva, c.otro_puesto)
+            except ValueError as e:   # el cargo ya lo ocupa alguien: no entra a ciegas
+                res["errores"].append({"nombre": p.nombre, "motivo": str(e)})
+                continue
             sesion.add(p)
             await sesion.flush()
+            for anterior in salen:
+                await svc.sale_del_puesto(sesion, anterior, p, usuario)
             res["creados"] += 1
         if c.favorito and await sesion.get(ContactoFavorito, {"usuario_id": usuario.id, "persona_id": p.id}) is None:
             sesion.add(ContactoFavorito(usuario_id=usuario.id, persona_id=p.id))
@@ -1431,6 +1453,9 @@ class FilaLista(BaseModel):
     accion: Literal["crear", "actualizar", "omitir"] = "crear"
     persona_id: int | None = None
     modo: Literal["completar", "reemplazar"] = "completar"
+    # Si el cargo ya lo ocupa alguien: a quiénes releva, o si es otro puesto. Sin ninguno, la fila vuelve en `errores`.
+    releva: list[int] = Field(default_factory=list)
+    otro_puesto: bool = False
 
 
 class ListaAplicar(BaseModel):
@@ -1491,7 +1516,7 @@ async def analizar_lista(
     filas = []
     for i, f in enumerate(leidos):
         item: dict = {"fila": i, "datos": f, "ficha": None, "institucion": None, "institucion_fuera": "", "avisos": [], "problema": "",
-                      "duplicado": None, "diferencias": [], "repetido_de": None, "accion": "crear"}
+                      "duplicado": None, "ocupantes": [], "diferencias": [], "repetido_de": None, "accion": "crear"}
         try:
             _, inst, ficha = await _armar_de_lista(sesion, usuario, f, instituciones)
         except (ValueError, PermissionError) as e:
@@ -1523,6 +1548,10 @@ async def analizar_lista(
             item["accion"] = "actualizar" if difs else "omitir"
         elif (rep := enlista.buscar(ficha)):
             item["repetido_de"], item["accion"] = rep[0], "omitir"
+        if not hallado and item["accion"] == "crear" and (ocupan := cargo_unico.ocupantes(ficha, activas)):
+            # El cargo ya lo ocupa alguien: la persona elige si es un relevo; de entrada no se guarda.
+            item["ocupantes"] = [{"id": x["id"], "nombre": x["nombre"]} for x in ocupan]
+            item["accion"] = "omitir"
         enlista.agregar(ficha, i)
         filas.append(item)
     return {"contactos": filas, "total": len(filas),
@@ -1565,10 +1594,10 @@ async def aplicar_lista(
                 if not camb:
                     res["omitidos"] += 1
                     continue
-                await svc.editar_persona(sesion, p.id, svc.entrada_parcial(p, camb), usuario)
+                await svc.editar_persona(sesion, p.id, svc.entrada_parcial(p, camb), usuario, releva=c.releva, otro_puesto=c.otro_puesto)
                 res["actualizados"] += 1
             else:
-                p = await svc.crear_persona(sesion, svc.entrada_nueva(dict(d)), usuario)
+                p = await svc.crear_persona(sesion, svc.entrada_nueva(dict(d)), usuario, releva=c.releva, otro_puesto=c.otro_puesto)
                 p.origen = "importado"
                 res["creados"] += 1
         except (ValueError, PermissionError, LookupError) as e:

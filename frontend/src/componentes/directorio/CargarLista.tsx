@@ -31,6 +31,7 @@ import { PALETA } from '../../paleta'
 import { copiarTexto } from '../../pegar'
 import AvatarContacto from './AvatarContacto'
 import { telefonoLegible } from './contactos'
+import { nombresDe } from './puesto'
 import { accionesDe, eleccionInicial, enviadoDe, resumenDeFila, type Eleccion, type FilaLista } from './lista'
 
 interface Analisis { contactos: FilaLista[]; total: number; nuevos: number; con_cambios: number; iguales: number; con_problema: number }
@@ -125,7 +126,7 @@ export default function CargarLista({ abierto, alCerrar, alTerminar }: {
         method: 'POST',
         body: JSON.stringify({
           etiqueta: etiqueta.trim(),
-          contactos: analisis.contactos.map((c) => ({ datos: c.datos, persona_id: c.duplicado?.persona_id ?? null, ...enviadoDe(elecciones[c.fila] ?? 'omitir') })),
+          contactos: analisis.contactos.map((c) => ({ datos: c.datos, persona_id: c.duplicado?.persona_id ?? null, ...enviadoDe(elecciones[c.fila] ?? 'omitir', c.ocupantes) })),
         }),
       })
       const partes = [`${r.creados} nuevo${r.creados === 1 ? '' : 's'}`, `${r.actualizados} actualizado${r.actualizados === 1 ? '' : 's'}`, `${r.omitidos} omitido${r.omitidos === 1 ? '' : 's'}`]
@@ -221,6 +222,11 @@ export default function CargarLista({ abierto, alCerrar, alTerminar }: {
                       {c.repetido_de !== null && (
                         <Typography sx={{ fontSize: ESCALA.nota, color: PALETA.dorado }}>
                           Repetido en la lista con «{analisis.contactos[c.repetido_de]?.ficha.nombre}»
+                        </Typography>
+                      )}
+                      {(c.ocupantes?.length ?? 0) > 0 && (
+                        <Typography sx={{ fontSize: ESCALA.nota, color: PALETA.dorado }}>
+                          El cargo ya lo ocupa {nombresDe(c.ocupantes ?? [])}. Elija si entra en su lugar o es otro puesto.
                         </Typography>
                       )}
                       {c.diferencias.map((d) => (

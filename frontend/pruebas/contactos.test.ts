@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { TRATAMIENTOS } from '../src/directorio.ts'
 import {
   agrupar, celularPeruano, colorDe, COLORES_AVATAR, enlaceLlamada, enlaceWhatsapp, etiquetasEnUso, filtrar, inicial, letraDe,
-  lineaSecundaria, numeroDeLista, claveCierre, cerradosDeFabrica, UMBRAL_ABIERTO, lugaresEnUso, mesDe, organizacionesEnUso, problemaTelefono, recortar, telefonoLegible, enUso, siglasDeOrganizacion, organizacionPorSiglas, separarTratamiento, esEtiquetaDeLugar, colorEtiqueta, ETIQUETAS_PROPUESTAS, partirNombre, type ContactoLista,
+  lineaSecundaria, numeroDeLista, claveCierre, cerradosDeFabrica, UMBRAL_ABIERTO, lugaresEnUso, mesDe, organizacionesEnUso, problemaTelefono, recortar, telefonoLegible, enUso, siglasDeOrganizacion, organizacionPorSiglas, separarTratamiento, esEtiquetaDeLugar, colorEtiqueta, ETIQUETAS_PROPUESTAS, partirNombre, nivelesSinLugar, type ContactoLista,
 } from '../src/componentes/directorio/contactos.ts'
 
 const c = (id: number, nombre: string, extra: Partial<ContactoLista> = {}): ContactoLista => ({
@@ -361,4 +361,21 @@ test('con un lugar elegido no se ofrece su nivel ni uno más grueso, y los nivel
   assert.deepEqual(corregirNiveles(['institucion', 'institucion', 'organizacion'], -1), ['institucion', 'organizacion', ''])
   assert.deepEqual(corregirNiveles(['institucion', 'letra', 'organizacion'], -1), ['institucion', 'organizacion', ''])
   assert.deepEqual(corregirNiveles(['departamento', 'provincia', ''], -1), ['departamento', 'provincia', ''])
+})
+
+test('en los cargos vale el otro género; en los nombres, no (2026-12-22)', () => {
+  const lista = [
+    c(1, 'Mario Prueba', { cargo: 'Coordinador Parlamentario', institucion_id: 10 }),
+    c(2, 'Elena Prueba', { cargo: 'Coordinador(a) parlamentario(a)', institucion_id: 10 }),
+    c(3, 'Mariano Coordino', { cargo: 'Ministro de Prueba' }),
+    c(4, 'Rosa Prueba', { cargo: 'Coordinadora', institucion_id: 11 }),
+  ]
+  const inst = (id: number | null) => (id === 10 ? 'Ministerio de Economía y Finanzas MEF' : id === 11 ? 'Otra' : '')
+  assert.deepEqual(filtrar(lista, { q: 'coordinadora mef' }, inst).map((x) => x.id), [1, 2])
+  assert.deepEqual(filtrar(lista, { q: 'coordinadora' }, inst).map((x) => x.id), [1, 2, 4])
+  assert.deepEqual(filtrar(lista, { q: 'ministra' }, inst).map((x) => x.id), [3])
+  assert.deepEqual(filtrar(lista, { q: 'mariana' }, inst).map((x) => x.id), [])
+  assert.deepEqual(nivelesSinLugar(['provincia', 'institucion', 'organizacion']), ['institucion', '', ''])
+  assert.deepEqual(nivelesSinLugar(['organizacion', 'provincia', '']), ['organizacion', '', ''])
+  assert.deepEqual(nivelesSinLugar(['distrito', '', '']), ['institucion', '', ''])
 })

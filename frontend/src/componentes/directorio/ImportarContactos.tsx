@@ -24,9 +24,10 @@ import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import { api, subirArchivo } from '../../api'
 import { PALETA } from '../../paleta'
 import AvatarContacto from './AvatarContacto'
+import { nombresDe, type Ocupante } from './puesto'
 import { telefonoLegible } from './contactos'
 
-type Accion = 'crear' | 'fusionar' | 'omitir'
+type Accion = 'crear' | 'relevar' | 'otro_puesto' | 'fusionar' | 'omitir'
 
 interface Fila {
   fila: number
@@ -44,6 +45,8 @@ interface Fila {
   favorito: boolean
   accion: Accion
   duplicado: { persona_id: number; nombre: string; cargo: string; motivo: string } | null
+  /** Quienes ya ocupan ese cargo, si es de una sola persona (2026-12-22). */
+  ocupantes?: Ocupante[]
   repetido_de: number | null
   motivo?: string
 }
@@ -55,7 +58,7 @@ interface Previa {
   repetidos: number
 }
 
-const ETIQUETA_ACCION: Record<Accion, string> = { crear: 'Crear', fusionar: 'Fusionar', omitir: 'Omitir' }
+const ETIQUETA_ACCION: Record<Accion, string> = { crear: 'Crear', relevar: 'Entran en lugar de otro', otro_puesto: 'Otro puesto', fusionar: 'Fusionar', omitir: 'Omitir' }
 
 export default function ImportarContactos({ abierto, alCerrar, alTerminar }: {
   abierto: boolean
@@ -106,25 +109,30 @@ export default function ImportarContactos({ abierto, alCerrar, alTerminar }: {
     setPrevia((p) => (p ? { ...p, contactos: p.contactos.map((c) => (c.fila === fila ? { ...c, accion } : c)) } : p))
 
   const cuenta = useMemo(() => {
-    const n = { crear: 0, fusionar: 0, omitir: 0 }
+    const n: Record<Accion, number> = { crear: 0, relevar: 0, otro_puesto: 0, fusionar: 0, omitir: 0 }
     for (const c of previa?.contactos ?? []) n[c.accion] += 1
     return n
   }, [previa])
+
+  const porGuardar = (previa?.contactos.length ?? 0) - cuenta.omitir
 
   const guardar = async () => {
     if (!previa) return
     setOcupado(true)
     setError('')
     try {
-      const r = await api<{ creados: number; fusionados: number; omitidos: number }>('/api/directorio/contactos/importar', {
+      const r = await api<{ creados: number; fusionados: number; omitidos: number; errores?: { nombre: string }[] }>('/api/directorio/contactos/importar', {
         method: 'POST',
         body: JSON.stringify({
           etiqueta: etiqueta.trim(),
-          contactos: previa.contactos.map((c) => ({ ...c, persona_id: c.duplicado?.persona_id ?? null })),
+          contactos: previa.contactos.map((c) => ({
+            ...c, persona_id: c.duplicado?.persona_id ?? null, accion: c.accion === 'relevar' || c.accion === 'otro_puesto' ? 'crear' : c.accion,
+            releva: c.accion === 'relevar' ? (c.ocupantes ?? []).map((x) => x.id) : [], otro_puesto: c.accion === 'otro_puesto',
+          })),
         }),
       })
       reiniciar()
-      alTerminar(`Contactos importados: ${r.creados} nuevos, ${r.fusionados} fusionados, ${r.omitidos} omitidos.`)
+      alTerminar(`Contactos importados: ${r.creados} nuevos, ${r.fusionados} fusionados, ${r.omitidos} omitidos.${r.errores?.length ? ` No entraron: ${r.errores.map((x) => x.nombre).join(', ')} (su cargo ya está ocupado).` : ''}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo importar.')
     } finally {
@@ -186,15 +194,22 @@ export default function ImportarContactos({ abierto, alCerrar, alTerminar }: {
                         Ya está: {c.duplicado.nombre} ({c.duplicado.motivo})
                       </Typography>
                     )}
+                    {(c.ocupantes?.length ?? 0) > 0 && (
+                      <Typography variant="caption" component="div" sx={{ color: PALETA.avisoOscuro }}>
+                        El cargo ya lo ocupa {nombresDe(c.ocupantes ?? [])}. Elija si entra en su lugar o es otro puesto.
+                      </Typography>
+                    )}
                     {c.repetido_de !== null && (
                       <Typography variant="caption" component="div" sx={{ color: PALETA.avisoOscuro }}>
                         Repetido en el archivo ({c.motivo}) con «{previa.contactos[c.repetido_de]?.nombre}»
                       </Typography>
                     )}
                   </Box>
-                  <TextField select size="small" value={c.accion} onChange={(e) => poner(c.fila, e.target.value as Accion)} sx={{ width: 122, flexShrink: 0 }}
+                  <TextField select size="small" value={c.accion} onChange={(e) => poner(c.fila, e.target.value as Accion)} sx={{ width: c.ocupantes?.length ? 176 : 122, flexShrink: 0 }}
                     inputProps={{ 'aria-label': `Qué hacer con ${c.nombre}` }}>
-                    <MenuItem value="crear">Crear</MenuItem>
+                    {c.ocupantes?.length
+                      ? [<MenuItem key="r" value="relevar">Entra en su lugar</MenuItem>, <MenuItem key="o" value="otro_puesto">Es otro puesto</MenuItem>]
+                      : <MenuItem value="crear">Crear</MenuItem>}
                     {c.duplicado && <MenuItem value="fusionar">Fusionar</MenuItem>}
                     <MenuItem value="omitir">Omitir</MenuItem>
                   </TextField>
@@ -209,14 +224,14 @@ export default function ImportarContactos({ abierto, alCerrar, alTerminar }: {
       <DialogActions sx={{ px: 2, py: 1.25, flexWrap: 'wrap', gap: 1 }}>
         {previa && (
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1, minWidth: 180 }}>
-            {(['crear', 'fusionar', 'omitir'] as Accion[]).filter((a) => cuenta[a]).map((a) => `${ETIQUETA_ACCION[a]}: ${cuenta[a]}`).join(' · ')}
+            {(['crear', 'relevar', 'otro_puesto', 'fusionar', 'omitir'] as Accion[]).filter((a) => cuenta[a]).map((a) => `${ETIQUETA_ACCION[a]}: ${cuenta[a]}`).join(' · ')}
           </Typography>
         )}
         {previa && <Button onClick={reiniciar} disabled={ocupado}>Otro archivo</Button>}
         <Button onClick={cerrar} disabled={ocupado}>Cancelar</Button>
         {previa && (
-          <Button variant="contained" disableElevation onClick={() => void guardar()} disabled={ocupado || cuenta.crear + cuenta.fusionar === 0}>
-            Guardar {cuenta.crear + cuenta.fusionar}
+          <Button variant="contained" disableElevation onClick={() => void guardar()} disabled={ocupado || porGuardar === 0}>
+            Guardar {porGuardar}
           </Button>
         )}
       </DialogActions>

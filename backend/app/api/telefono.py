@@ -17,9 +17,10 @@ reservado no viaja ni se cuenta, tampoco para su dueño.
 diferencias y con las bajas (`servicios/quien_llama.py`). La cuenta de invitado no lo lee: consulta el Directorio en pantalla, pero
 no se lleva una copia.
 
-`GET /api/telefono/contactos?desde=<marca>` y `POST /api/telefono/contactos/propuestas` (2026-12-21, §Contactos y calendario en el
-teléfono): todo el Directorio para la cuenta «Qillqa» de los contactos del teléfono, con nombres, apellidos y correos, y lo que la
-persona guarda o corrige allí, que sube POR REVISAR (`servicios/contactos_telefono.py`). Tampoco para la cuenta de invitado.
+`GET /api/telefono/contactos?desde=<marca>`, `POST /api/telefono/contactos/propuestas` y `/bajas`, `PUT …/{id}/favorito` y
+`GET|PUT|DELETE …/{id}/foto` (2026-12-21, §Contactos y calendario en el teléfono): todo el Directorio para la cuenta «Qillqa» de los
+contactos del teléfono, con todo lo que tiene casilla allí, y lo que la persona guarda, corrige, borra, marca con la estrella o
+fotografía allí, que entra al Directorio (`servicios/contactos_telefono.py`). Tampoco para la cuenta de invitado.
 
 Cada una vale con una sesión o con el token de su alcance («hoy», «llamadas», «contactos»), que no abre ninguna otra ruta
 (`ALCANCES_STUDIO`).
@@ -165,7 +166,8 @@ class PropuestaEntrada(BaseModel):
 @router.post("/contactos/propuestas")
 async def proponer(datos: PropuestaEntrada, usuario: Usuario = Depends(usuario_o_studio),
                    sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """Lo que la persona guardó o corrigió en la cuenta «Qillqa» de sus contactos: queda por revisar en el Directorio."""
+    """Lo que la persona guardó o corrigió en la cuenta «Qillqa» de sus contactos: entra al Directorio campo por campo (lo que
+    también cambió en Qillqa, no: `choques`) o, si el camino de siempre no lo admite, queda por revisar."""
     _sin_invitado(usuario)
     try:
         return await svc_contactos.proponer(sesion, usuario, datos.ref, datos.persona_id, datos.antes, datos.ahora)
@@ -173,6 +175,122 @@ async def proponer(datos: PropuestaEntrada, usuario: Usuario = Depends(usuario_o
         raise HTTPException(404, str(e)) from None
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
+
+
+class BajaEntrada(BaseModel):
+    ref: str = Field(max_length=60)          # el contacto en el teléfono: «<teléfono>:<id>»
+    persona_id: int
+
+
+class BajasEntrada(BaseModel):
+    bajas: list[BajaEntrada] = Field(max_length=2000)
+
+
+@router.post("/contactos/bajas")
+async def bajas(datos: BajasEntrada, usuario: Usuario = Depends(usuario_o_studio),
+                sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Lo que la persona borró de la cuenta «Qillqa» de sus contactos: se desactiva en el Directorio (nunca se borra) o, si no
+    es administrador o borró más de la cuenta en una hora, queda por revisar (`servicios/contactos_telefono.py`)."""
+    _sin_invitado(usuario)
+    return await svc_contactos.bajas(sesion, usuario, [(b.ref, b.persona_id) for b in datos.bajas])
+
+
+class FavoritoEntrada(BaseModel):
+    favorito: bool
+
+
+@router.put("/contactos/{persona_id}/favorito")
+async def favorito(persona_id: int, datos: FavoritoEntrada, usuario: Usuario = Depends(usuario_o_studio),
+                   sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """La estrella del contacto en el teléfono: el favorito de esta cuenta en el Directorio."""
+    _sin_invitado(usuario)
+    try:
+        return await svc_contactos.favorito(sesion, usuario, persona_id, datos.favorito)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+
+
+async def _persona_vigente(sesion: AsyncSession, persona_id: int):
+    from app.modelos import Persona
+
+    p = await sesion.get(Persona, persona_id)
+    if p is None or not p.activo or p.unido_a is not None:
+        raise HTTPException(404, "Esa ficha ya no está en el Directorio.")
+    return p
+
+
+@router.get("/contactos/{persona_id}/foto")
+async def foto(persona_id: int, peticion: Request, usuario: Usuario = Depends(usuario_o_studio),
+               sesion: AsyncSession = Depends(obtener_sesion)) -> Response:
+    """La foto de una ficha (512 px, JPEG), para el contacto del teléfono."""
+    from app.api.directorio import _ruta_foto
+
+    _sin_invitado(usuario)
+    ruta = _ruta_foto((await _persona_vigente(sesion, persona_id)).foto or "")
+    if ruta is None:
+        raise HTTPException(404, "Sin foto.")
+    return enviar_archivo(ruta, f"contacto-{persona_id}.jpg", "image/jpeg", peticion)
+
+
+def _choque_de_foto(p, antes: str) -> None:
+    """Gana Qillqa: si la foto cambió en Qillqa desde que el teléfono la bajó, no se toca."""
+    actual = svc_quien_llama.foto_de(p.foto)
+    if actual != (antes or ""):
+        raise HTTPException(409, {"codigo": "cambio_en_qillqa", "mensaje": "La foto cambió en Qillqa: queda la de Qillqa.", "foto": actual})
+
+
+@router.put("/contactos/{persona_id}/foto")
+async def poner_foto(persona_id: int, peticion: Request, antes: str = Query(default="", max_length=80),
+                     usuario: Usuario = Depends(usuario_o_studio), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """La foto que la persona puso al contacto en su teléfono (el cuerpo, la imagen), con la receta de la web: cuadrada, 512 px,
+    JPEG. `antes`: el nombre de la foto que el teléfono tenía (vacío, ninguna)."""
+    import hashlib
+
+    from app.api.directorio import CARPETA_FOTOS_DIRECTORIO, _ruta_foto
+    from app.config import raiz_documentos
+    from app.servicios import perfil as svc_perfil
+    from app.servicios.eventos_bandeja import anotar_bitacora
+
+    _sin_invitado(usuario)
+    p = await _persona_vigente(sesion, persona_id)
+    _choque_de_foto(p, antes)
+    contenido = await peticion.body()
+    if len(contenido) > svc_perfil.MAX_FOTO_BYTES:
+        raise HTTPException(413, "La foto pesa más de 15 MB.")
+    try:
+        jpeg = svc_perfil.recortar_foto(contenido)
+    except svc_perfil.DatoInvalido as e:
+        raise HTTPException(422, str(e)) from None
+    relativa = CARPETA_FOTOS_DIRECTORIO / f"p{p.id}-{hashlib.sha256(jpeg).hexdigest()[:8]}.jpg"
+    destino = raiz_documentos() / relativa
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(jpeg)
+    anterior = _ruta_foto(p.foto or "")
+    p.foto = str(relativa)
+    await anotar_bitacora(sesion, usuario, "directorio", f"Puso la foto de «{p.nombre}» en el directorio desde su teléfono")
+    await sesion.commit()
+    if anterior is not None and anterior != destino.resolve():
+        anterior.unlink(missing_ok=True)
+    return {"persona_id": p.id, "foto": svc_quien_llama.foto_de(p.foto)}
+
+
+@router.delete("/contactos/{persona_id}/foto")
+async def quitar_foto(persona_id: int, antes: str = Query(default="", max_length=80), usuario: Usuario = Depends(usuario_o_studio),
+                      sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """La foto que la persona quitó del contacto en su teléfono, si en Qillqa sigue siendo la que el teléfono tenía."""
+    from app.api.directorio import _ruta_foto
+    from app.servicios.eventos_bandeja import anotar_bitacora
+
+    _sin_invitado(usuario)
+    p = await _persona_vigente(sesion, persona_id)
+    _choque_de_foto(p, antes)
+    anterior = _ruta_foto(p.foto or "")
+    p.foto = ""
+    await anotar_bitacora(sesion, usuario, "directorio", f"Quitó la foto de «{p.nombre}» del directorio desde su teléfono")
+    await sesion.commit()
+    if anterior is not None:
+        anterior.unlink(missing_ok=True)
+    return {"persona_id": p.id, "foto": ""}
 
 
 @router.get("/app")

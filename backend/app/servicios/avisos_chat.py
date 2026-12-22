@@ -458,6 +458,19 @@ async def recibidos_de_la_actividad(agenda, evento_id: int | None) -> list[dict]
     return await _archivos_de_recibidos([i for i in ids if i])
 
 
+async def hojas_de_la_actividad(entidad: str) -> list[dict]:
+    """[{nombre, ruta}] de los PDF de celular de las hojas vinculadas que van con la tarjeta, por «hojas.v1»; [] sin ese
+    contrato o si falla: el aviso sale con lo demás."""
+    hojas = opcional("hojas.v1")
+    if hojas is None:
+        return []
+    try:
+        return list(await hojas.archivos_de(entidad))
+    except Exception:  # noqa: BLE001
+        log.warning("No se pudieron reunir las hojas de %s.", entidad, exc_info=True)
+        return []
+
+
 async def _archivos_previos(nombre: str, entidad: str, datos: dict | None) -> list[dict]:
     try:
         if nombre == "entrada.respondida" and _id_de(entidad, "entrada"):
@@ -536,7 +549,9 @@ async def _archivos_previos(nombre: str, entidad: str, datos: dict | None) -> li
             ruta = await ficha_de(agenda, _id_de(entidad, "evento"), ocurrencia)
             # Y debajo, el documento recibido que la originó (2026-11-23, el diputado: «y compartir el doc recibido por aquí
             # también»): los recibidos vinculados a la actividad, como en la solicitud de reunión.
-            return [*([{"nombre": "Ficha.png", "ruta": ruta}] if ruta else []),
+            # Entre los dos, las hojas que su dueño pidió enviar con la tarjeta (2026-12-22, Edison: «mandar esas ayudas
+            # memoria para celular junto con la tarjeta de agenda»): van antes, porque alguien las eligió una por una.
+            return [*([{"nombre": "Ficha.png", "ruta": ruta}] if ruta else []), *(await hojas_de_la_actividad(entidad)),
                     *(await recibidos_de_la_actividad(agenda, _id_de(entidad, "evento")))][:MAX_ARCHIVOS_DEL_ENVIO]
     except Exception:  # noqa: BLE001 — sin archivos, el aviso sale igual
         log.warning("No se pudieron reunir los archivos del aviso de %s (%s).", entidad, nombre, exc_info=True)

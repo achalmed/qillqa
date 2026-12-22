@@ -1,0 +1,350 @@
+# backend/app/esquemas/pegado/piezas-del-taller.yml — contrato de pegado: las piezas del Taller de un proyecto de ley
+# Contrato de pegado: lo que una persona trae de su chat a las piezas del Taller (Yachay, 2026-12-22): la ruta de trabajo,
+# el diagnóstico, la búsqueda de duplicados, los objetivos, las alternativas, los actores, el costo-beneficio, la matriz
+# de trazabilidad y quién responde. Lo produce prompts/06 legislativo/prompt_37_piezas_del_taller con el contexto que arma
+# `POST /api/inteligencia/taller/piezas/contexto`. Lo lee `POST /api/inteligencia/taller/piezas/pegar`: cada lista llena
+# una pieza, y las claves de cada fila son las columnas de `yachay/piezas.py::FORMA` (lo comprueba
+# `yachay/tests/test_pegado_piezas.py`). Un bloque puede traer una pieza o varias; ninguna es obligatoria.
+tipo: piezas-del-taller
+version: 1
+titulo: Piezas del Taller
+modulo: inteligencia
+prompt: "prompts/06 legislativo/prompt_37_piezas_del_taller.md"
+incompletos: omitir
+campos:
+  ruta:
+    etiqueta: Ruta de trabajo
+    tipo: lista_bloques
+    esquema: paso_de_ruta
+    destino: ruta
+  diagnostico:
+    etiqueta: Diagnóstico
+    tipo: lista_bloques
+    esquema: hallazgo
+    destino: diagnostico
+  duplicados:
+    etiqueta: Búsqueda de duplicados
+    tipo: lista_bloques
+    esquema: busqueda_de_duplicados
+    destino: duplicados
+  objetivos:
+    etiqueta: Objetivos e indicadores
+    tipo: lista_bloques
+    esquema: objetivo
+    destino: objetivos
+  alternativas:
+    etiqueta: Alternativas
+    tipo: lista_bloques
+    esquema: alternativa
+    destino: alternativas
+  actores:
+    etiqueta: Mapa de actores
+    tipo: lista_bloques
+    esquema: actor
+    destino: actores
+  costo_beneficio:
+    etiqueta: Costo-beneficio social
+    tipo: lista_bloques
+    esquema: efecto
+    destino: costo_beneficio
+  matriz:
+    etiqueta: Matriz de trazabilidad
+    tipo: lista_bloques
+    esquema: traza
+    destino: matriz
+  responsabilidades:
+    etiqueta: Quién responde
+    tipo: lista_bloques
+    esquema: obligacion
+    destino: responsabilidades
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  paso_de_ruta:
+    paso:
+      etiqueta: Paso
+      tipo: texto
+      obligatorio: true
+      destino: paso
+      ayuda: "el nombre del paso, corto («Diagnóstico», «Fuentes»)"
+    que_se_hace:
+      etiqueta: Que se hace
+      tipo: texto_largo
+      destino: que_se_hace
+    con_que:
+      etiqueta: Con que
+      tipo: texto
+      destino: con_que
+      ayuda: "la herramienta de Qillqa y el prompt con que se hace"
+    producto:
+      etiqueta: Producto
+      tipo: texto
+      destino: producto
+      ayuda: "lo que el paso deja escrito y dónde"
+    estado:
+      etiqueta: Estado
+      tipo: opcion
+      valores: ["pendiente", "en_curso", "hecho"]
+      destino: estado
+    responsable:
+      etiqueta: Responsable
+      tipo: texto
+      destino: responsable
+    plazo:
+      etiqueta: Plazo
+      tipo: texto
+      destino: plazo
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+  hallazgo:
+    frente:
+      etiqueta: Frente
+      tipo: texto
+      destino: frente
+      ayuda: "datos, normas, informes, libros, jurisprudencia, comparado"
+    hallazgo:
+      etiqueta: Hallazgo
+      tipo: texto_largo
+      obligatorio: true
+      destino: hallazgo
+      ayuda: "lo que la fuente muestra, en una oración"
+    cifra:
+      etiqueta: Cifra
+      tipo: texto
+      destino: cifra
+      ayuda: "la cifra con su unidad y su año, si la hay"
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    que_implica:
+      etiqueta: Que implica
+      tipo: texto_largo
+      destino: que_implica
+      ayuda: "qué significa para el problema público"
+  busqueda_de_duplicados:
+    fecha:
+      etiqueta: Fecha
+      tipo: texto
+      destino: fecha
+      ayuda: "AAAA-MM-DD"
+    sitio:
+      etiqueta: Sitio
+      tipo: opcion
+      valores: ["taller", "ideas", "congreso", "recibidos", "normas", "biblioteca"]
+      destino: sitio
+    terminos:
+      etiqueta: Terminos
+      tipo: texto
+      obligatorio: true
+      destino: terminos
+      ayuda: "las palabras buscadas, tal como se escribieron"
+    halladas:
+      etiqueta: Halladas
+      tipo: entero
+      destino: halladas
+    revisadas:
+      etiqueta: Revisadas
+      tipo: entero
+      destino: revisadas
+    resultado:
+      etiqueta: Resultado
+      tipo: opcion
+      valores: ["sin_antecedente", "antecedente_se_cita", "duplicado"]
+      destino: resultado
+    referencia:
+      etiqueta: Referencia
+      tipo: texto
+      destino: referencia
+      ayuda: "el antecedente que hay que citar"
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+  objetivo:
+    objetivo:
+      etiqueta: Objetivo
+      tipo: texto_largo
+      obligatorio: true
+      destino: objetivo
+    indicador:
+      etiqueta: Indicador
+      tipo: texto
+      destino: indicador
+    linea_base:
+      etiqueta: Linea base
+      tipo: texto
+      destino: linea_base
+    meta:
+      etiqueta: Meta
+      tipo: texto
+      destino: meta
+    plazo:
+      etiqueta: Plazo
+      tipo: texto
+      destino: plazo
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+  alternativa:
+    opcion:
+      etiqueta: Opcion
+      tipo: texto
+      obligatorio: true
+      destino: opcion
+    en_que_consiste:
+      etiqueta: En que consiste
+      tipo: texto_largo
+      destino: en_que_consiste
+    admisible:
+      etiqueta: Admisible
+      tipo: opcion
+      valores: ["si", "con_reparos", "no"]
+      destino: admisible
+    reparo:
+      etiqueta: Reparo
+      tipo: texto_largo
+      destino: reparo
+    a_favor:
+      etiqueta: A favor
+      tipo: texto_largo
+      destino: a_favor
+    en_contra:
+      etiqueta: En contra
+      tipo: texto_largo
+      destino: en_contra
+    elegida:
+      etiqueta: Elegida
+      tipo: booleano
+      destino: elegida
+      ayuda: "solo una puede ir en true"
+    por_que:
+      etiqueta: Por que
+      tipo: texto_largo
+      destino: por_que
+  actor:
+    actor:
+      etiqueta: Actor
+      tipo: texto
+      obligatorio: true
+      destino: actor
+    posicion:
+      etiqueta: Posicion
+      tipo: opcion
+      valores: ["a_favor", "neutral", "en_contra"]
+      destino: posicion
+    poder:
+      etiqueta: Poder
+      tipo: opcion
+      valores: ["alto", "medio", "bajo"]
+      destino: poder
+    interes:
+      etiqueta: Interes
+      tipo: texto_largo
+      destino: interes
+    que_pide:
+      etiqueta: Que pide
+      tipo: texto_largo
+      destino: que_pide
+    como_abordarlo:
+      etiqueta: Como abordarlo
+      tipo: texto_largo
+      destino: como_abordarlo
+  efecto:
+    alternativa:
+      etiqueta: Alternativa
+      tipo: texto
+      destino: alternativa
+    concepto:
+      etiqueta: Concepto
+      tipo: texto
+      obligatorio: true
+      destino: concepto
+    naturaleza:
+      etiqueta: Naturaleza
+      tipo: opcion
+      valores: ["monetario", "no_monetario"]
+      destino: naturaleza
+    tipo:
+      etiqueta: Tipo
+      tipo: opcion
+      valores: ["costo", "beneficio"]
+      destino: tipo
+    quien:
+      etiqueta: Quien
+      tipo: texto
+      destino: quien
+      ayuda: "quién gana o quién paga"
+    monto_anual:
+      etiqueta: Monto anual
+      tipo: importe
+      destino: monto_anual
+      ayuda: "en soles por año; null si no es monetario o no se estimó"
+    desde_anio:
+      etiqueta: Desde anio
+      tipo: entero
+      destino: desde_anio
+    anios:
+      etiqueta: Anios
+      tipo: entero
+      destino: anios
+    sustento:
+      etiqueta: Sustento
+      tipo: texto_largo
+      destino: sustento
+      ayuda: "la fuente y el supuesto de la cifra"
+  traza:
+    problema:
+      etiqueta: Problema
+      tipo: texto_largo
+      obligatorio: true
+      destino: problema
+    causa:
+      etiqueta: Causa
+      tipo: texto_largo
+      destino: causa
+    objetivo:
+      etiqueta: Objetivo
+      tipo: texto_largo
+      destino: objetivo
+    articulo:
+      etiqueta: Articulo
+      tipo: texto
+      destino: articulo
+    indicador:
+      etiqueta: Indicador
+      tipo: texto
+      destino: indicador
+  obligacion:
+    obligacion:
+      etiqueta: Obligacion
+      tipo: texto_largo
+      obligatorio: true
+      destino: obligacion
+    articulo:
+      etiqueta: Articulo
+      tipo: texto
+      destino: articulo
+    responsable:
+      etiqueta: Responsable
+      tipo: texto
+      destino: responsable
+    plazo:
+      etiqueta: Plazo
+      tipo: texto
+      destino: plazo
+    recursos:
+      etiqueta: Recursos
+      tipo: opcion
+      valores: ["no_requiere", "presupuesto_propio", "requiere_presupuesto"]
+      destino: recursos
+    como_se_verifica:
+      etiqueta: Como se verifica
+      tipo: texto_largo
+      destino: como_se_verifica

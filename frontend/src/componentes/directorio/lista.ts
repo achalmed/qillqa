@@ -3,6 +3,8 @@
  * servidor, qué se propone de entrada y cómo viaja la elección al guardar.
  */
 
+import type { Ocupante } from './puesto'
+
 export interface Diferencia { campo: string; rotulo: string; antes: string; despues: string; tipo: 'nuevo' | 'cambia' }
 
 export interface FilaLista {
@@ -17,13 +19,15 @@ export interface FilaLista {
   avisos: string[]
   problema: string
   duplicado: { persona_id: number; nombre: string; cargo: string; motivo: string } | null
+  /** Quienes ya ocupan ese cargo, si es de una sola persona (2026-12-22). */
+  ocupantes?: Ocupante[]
   diferencias: Diferencia[]
   repetido_de: number | null
   accion: 'crear' | 'actualizar' | 'omitir'
 }
 
 /** Lo que la persona elige por fila: crear, completar la ficha que ya está, reemplazar lo distinto u omitir. */
-export type Eleccion = 'crear' | 'completar' | 'reemplazar' | 'omitir'
+export type Eleccion = 'relevar' | 'otro_puesto' | 'crear' | 'completar' | 'reemplazar' | 'omitir'
 
 /** De entrada: lo nuevo se crea; lo que ya está y trae novedades se COMPLETA (nunca se pisa un dato sin que la persona
  *  lo pida); lo igual, lo repetido y lo que no pasa se omite. */
@@ -35,6 +39,8 @@ export function eleccionInicial(c: FilaLista): Eleccion {
 /** Las acciones que tiene sentido ofrecer para esa fila, en el orden de la lista desplegable. */
 export function accionesDe(c: FilaLista): { valor: Eleccion; rotulo: string }[] {
   if (c.problema) return [{ valor: 'omitir', rotulo: 'Omitir' }]
+  // El cargo ya lo ocupa alguien: o entra en su lugar, o es otro puesto; «Crear» a secas dejaría dos.
+  if (c.ocupantes?.length) return [{ valor: 'relevar', rotulo: 'Entra en su lugar' }, { valor: 'otro_puesto', rotulo: 'Es otro puesto' }, { valor: 'omitir', rotulo: 'Omitir' }]
   const salida: { valor: Eleccion; rotulo: string }[] = []
   if (c.duplicado && c.diferencias.length) {
     salida.push({ valor: 'completar', rotulo: 'Completar lo vacío' })
@@ -45,7 +51,9 @@ export function accionesDe(c: FilaLista): { valor: Eleccion; rotulo: string }[] 
 }
 
 /** Cómo viaja la elección al servidor. */
-export function enviadoDe(e: Eleccion): { accion: 'crear' | 'actualizar' | 'omitir'; modo: 'completar' | 'reemplazar' } {
+export function enviadoDe(e: Eleccion, ocupantes: Ocupante[] = []): { accion: 'crear' | 'actualizar' | 'omitir'; modo: 'completar' | 'reemplazar'; releva?: number[]; otro_puesto?: boolean } {
+  if (e === 'relevar') return { accion: 'crear', modo: 'completar', releva: ocupantes.map((x) => x.id) }
+  if (e === 'otro_puesto') return { accion: 'crear', modo: 'completar', otro_puesto: true }
   if (e === 'completar' || e === 'reemplazar') return { accion: 'actualizar', modo: e }
   return { accion: e, modo: 'completar' }
 }

@@ -514,6 +514,18 @@ export const dentroDeLugar = (c: ConLugar, clave: string): boolean => {
   return k === clave || k.startsWith(clave + ', ')
 }
 
+/** La raíz sin género ni número de una palabra de cargo («coordinadora» → «coordinador», «ministra» → «ministr»); «» si es
+ *  corta o no los lleva. Pura. */
+function raizDeCargo(palabra: string): string {
+  if (palabra.length < 4 || !/^[a-zñ]+$/.test(palabra)) return ''
+  const raiz = palabra.replace(/(as|os|es|a|o|e)$/, '')
+  return raiz.length >= 3 ? raiz : ''
+}
+
+/** Un cargo para compararlo con otro sin mirar género ni número: «Viceministra de Economía» = «Viceministro de Economía». Pura. */
+export const formaDeCargo = (cargo: string): string =>
+  plano(cargo).replace(/\((a|o|e|as|os)\)/g, '').split(/[^a-z0-9ñ]+/).filter(Boolean).map((p) => raizDeCargo(p) || p).join(' ')
+
 /** Búsqueda por palabras sin tildes en nombre, cargo, institución, contacto y etiquetas; todas las
  *  palabras deben aparecer (como la búsqueda del servidor). `institucion` da el nombre y las
  *  siglas de la institución de cada persona.
@@ -522,13 +534,17 @@ export const dentroDeLugar = (c: ConLugar, clave: string): boolean => {
  *  buscadores del sistema: «pongo una palabra y muestra documentos que nada tienen que ver»). Antes era
  *  `texto.includes`, así que «ana» traía a Juana, a Mariana y a Anaya, y con 1012 contactos eso es una lista
  *  inservible. Sigue siendo prefijo —«manri» encuentra a Manrique, «gob reg» al Gobierno Regional—, y un número de
- *  tres cifras o más se sigue buscando dentro del teléfono pegado, que es como se tipea. */
+ *  tres cifras o más se sigue buscando dentro del teléfono pegado, que es como se tipea.
+ *
+ *  En los CARGOS (y el área) vale el otro género y el plural (2026-12-22, Edison: «coordinadora mef» no hallaba a nadie,
+ *  porque su cargo dice «Coordinador Parlamentario»): la palabra entera, nunca en los nombres —«mariana» no es Mariano—. */
 export function filtrar<T extends ContactoLista>(lista: T[], f: Filtro, institucion: (id: number | null) => string = () => ''): T[] {
   // Los patrones se compilan UNA vez por búsqueda, no una por contacto: la lista pasa de mil.
   const patrones = plano(f.q ?? '').split(' ').filter(Boolean).map((p) => ({
     palabra: p,
     empieza: new RegExp(`(^|[^a-z0-9ñ])${p.replace(/[^a-z0-9ñ]/g, '\\$&')}`),
     esNumero: /^\d{3,}$/.test(p),
+    cargo: raizDeCargo(p) ? new RegExp(`(^|[^a-z0-9ñ])${raizDeCargo(p)}(as|os|es|a|o|e)?(?![a-z0-9ñ])`) : null,
   }))
   const etiqueta = plano(f.etiqueta ?? '')
   const lugar = plano(f.lugar ?? '')
@@ -542,7 +558,8 @@ export function filtrar<T extends ContactoLista>(lista: T[], f: Filtro, instituc
     const texto = plano([c.nombre, c.cargo, c.area, c.oficina, c.email, c.email_alterno, c.celular, c.celular2, c.telefono, c.anexo,
       institucion(c.institucion_id), c.organizacion, c.organizacion_siglas, c.organizacion_cargo, c.lugar, c.formacion, c.dni, ...(c.etiquetas ?? [])].filter(Boolean).join(' '))
     const soloDigitos = texto.replace(/\s/g, '')
-    return patrones.every((x) => x.empieza.test(texto) || (x.esNumero && soloDigitos.includes(x.palabra)))
+    const cargos = plano([c.cargo, c.area, c.organizacion_cargo].filter(Boolean).join(' | '))
+    return patrones.every((x) => x.empieza.test(texto) || x.cargo?.test(cargos) || (x.esNumero && soloDigitos.includes(x.palabra)))
   })
 }
 
@@ -644,6 +661,15 @@ export function corregirNiveles(niveles: Niveles, nivelLugar: -1 | 0 | 1 | 2): N
     if (m && !salida.includes(m) && !(m === 'letra' && salida.length)) salida.push(m)
   })
   return [salida[0] ?? 'letra', salida[1] ?? '', salida[2] ?? '']
+}
+
+/** Los niveles sin los de lugar, para lo hallado fuera del lugar puesto (2026-12-22): sin él, muchos no tienen ninguno
+ *  escrito y todo caería en «Sin provincia»; manda la institución. Pura. */
+export function nivelesSinLugar(niveles: Niveles): Niveles {
+  const n = niveles.filter((x) => x && x !== 'lugar' && !MODOS_LUGAR.includes(x as Agrupacion)) as Agrupacion[]
+  // Bajo la institución, la organización de casi todos es la misma: el subgrupo repetiría el título; ya la dice la fila.
+  const u = n.includes('institucion') || !n.length ? n.filter((x) => x !== 'organizacion') : n
+  return [u[0] ?? 'institucion', u[1] ?? '', u[2] ?? '']
 }
 
 /** Los valores ya escritos de un dato (cargo, carrera, área, oficina, centro poblado, dirección…), sin repetir ni

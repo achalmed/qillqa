@@ -116,6 +116,24 @@ def test_parsear_nombre_repetido_gana_el_departamento_por_defecto():
     assert u.parsear("Maynas, San Juan Bautista").departamento == "Loreto"
 
 
+def test_parsear_nombre_de_varios_distritos_sin_mas_no_se_adivina():
+    # «Miraflores» está en Lima, Arequipa, Huánuco y Yauyos: solo no dice cuál (el primero del catálogo era Arequipa).
+    assert u.parsear("Miraflores") is None
+    assert u.parsear("Av. Ficticia 123, Miraflores") is None
+    # Si uno de los que empatan es capital de su provincia, ese: «Sancos» es la de Huanca Sancos, no el de Lucanas.
+    assert u.parsear("Sancos").ubigeo == "050301"
+    assert u.parsear("Lucanas, Sancos").ubigeo == "050619"
+    # Con su provincia o su departamento, sí.
+    assert u.parsear("Miraflores, Lima").ubigeo == "150122"
+    assert u.parsear("Lima, Lima, Miraflores").ubigeo == "150122"
+    assert u.parsear("Arequipa, Miraflores").ubigeo == "040110"
+    # Y como texto se conserva tal cual.
+    class P: lugar = departamento = provincia = distrito = ubigeo = centro_poblado = direccion = ""
+    class D: lugar = "Miraflores"
+    p = P(); u.aplicar(p, D())
+    assert (p.lugar, p.distrito, p.ubigeo) == ("Miraflores", "", "")
+
+
 def test_parsear_lo_que_no_se_reconoce():
     assert u.parsear("") is None and u.parsear(None) is None
     assert u.parsear("Barrio Santa Ana, Av. Los Incas 500") is None

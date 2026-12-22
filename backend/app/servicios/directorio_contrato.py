@@ -248,6 +248,8 @@ async def _llevar(remitente: dict, expediente: str, persona: str, persona_id: in
             p = Persona(origen="mesa_virtual", nombre=pp["nombre"], cargo=pp["cargo"], celular=pp["celular"], email=pp["email"],
                         etiquetas=pp["etiquetas"], institucion_id=inst.id if inst is not None else None,
                         notas=_origen_del_contacto(expediente))
+            # Un cargo, una persona: si ya lo ocupa alguien, ValueError que dice quién y dónde se hace el relevo.
+            await svc_directorio.revisar_cargo(sesion, svc_directorio.resumen_persona(p))
             sesion.add(p)
             await sesion.flush()
             hecho.append(f"contacto «{p.nombre}» creado")
@@ -268,10 +270,10 @@ async def _actualizar_persona(persona_id: int, cambios: dict, usuario_id: int, m
     remitente deben sincronizar con el Directorio»). Solo `cargo` (en la institución), `organizacion_cargo` (en la
     organización: junta, sindicato, frente), `celular`, `email` y `area`; lo que dicta una cuenta de
     Qillqa no se toca y vuelve en `protegidos`. Bitácora en la misma transacción. → {persona: ficha, cambiados, protegidos}.
-    LookupError si la persona no existe."""
+    LookupError si la persona no existe; `directorio.CargoOcupado` (ValueError) si el cargo nuevo ya lo ocupa otra."""
     from app.db import SesionAsincrona
     from app.modelos import Persona, Usuario
-    from app.servicios import cuentas
+    from app.servicios import cargo_unico, cuentas
     from app.servicios import directorio as svc_directorio
     from app.servicios.eventos_bandeja import anotar_bitacora
 
@@ -282,6 +284,7 @@ async def _actualizar_persona(persona_id: int, cambios: dict, usuario_id: int, m
         cuenta = (await sesion.execute(select(Usuario).where(Usuario.persona_id == p.id, Usuario.rol != "invitado"))).scalars().first()
         protegidos = set(cuentas.dictado_por_cuenta(cuenta)) if cuenta is not None else set()
         cambiados, rechazados = [], []
+        antes = svc_directorio.resumen_persona(p)
         for campo in CAMPOS_SINCRONIA:
             if campo not in cambios:
                 continue
@@ -292,6 +295,9 @@ async def _actualizar_persona(persona_id: int, cambios: dict, usuario_id: int, m
                 setattr(p, campo, valor)
                 cambiados.append(campo)
         if cambiados:
+            despues = svc_directorio.resumen_persona(p)
+            if cargo_unico.puesto(despues) != cargo_unico.puesto(antes):
+                await svc_directorio.revisar_cargo(sesion, despues, sin=p.id)
             usuario = await sesion.get(Usuario, usuario_id)
             await anotar_bitacora(sesion, usuario, "directorio", f"{motivo}: {', '.join(cambiados)} de «{p.nombre}» puestos al día")
             await sesion.commit()
@@ -340,6 +346,7 @@ async def _crear_persona(datos: dict, usuario_id: int, simular: bool = False) ->
             raise ValueError(f"Ya está en el directorio: «{otra['nombre']}» (n.º {otra['id']}, {otra['motivo']}). "
                              "Para ponerla al día, edite esa ficha; si es otra persona, agréguela desde Contactos en la web.")
         if simular:
+            await svc_directorio.revisar_cargo(sesion, svc_directorio.resumen_persona(p))
             return {"persona": svc_directorio.resumen_persona(p), "simulado": True}
         await svc_directorio.guardar_persona_nueva(sesion, p, usuario)
         await sesion.commit()

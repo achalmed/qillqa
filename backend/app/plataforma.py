@@ -176,7 +176,9 @@ MODULOS: list[Manifiesto] = [
        aprovecha=("documentos.v1", "proyectos.v1", "semanas.v1", "recibidos.v1", "tareas.v1", "agenda.v1", "conversaciones.v1",
                   "medios.v2", "piezas.v1", "normas.v1", "cuadernos.v1",
                   # El interruptor de la coyuntura diaria del Observatorio, en el centro de control del bot (2026-11-14).
-                  "observatorio.v1"),
+                  "observatorio.v1",
+                  # Los PDF de las hojas que van con la tarjeta de una actividad (2026-12-22).
+                  "hojas.v1"),
        ofrece={"pegado.v1": contratos.PEGADO_V1, "calendario.v1": contratos.CALENDARIO_V1, "avisos.v1": contratos.AVISOS_V1,
                # Lo que el sistema dice en el chat lo compone Qillqa (servicios/avisos_chat.py, Rimay R1).
                "redaccion.v1": avisos_chat.REDACCION_V1,

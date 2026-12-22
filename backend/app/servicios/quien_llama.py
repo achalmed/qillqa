@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modelos import Institucion, Persona
-from app.servicios.contactos import digitos, partir_anexo, partir_numeros
+from app.servicios.contactos import digitos, limpiar_etiquetas, partir_anexo, partir_numeros
 
 # Lo que se retrocede la marca: un cambio lleva la hora en que EMPEZÓ su transacción, y puede confirmarse después de leer.
 MARGEN = timedelta(minutes=10)
@@ -110,8 +110,34 @@ def ficha(p, institucion: str | None = "", siglas: str | None = "", completa: bo
     datos = {"nombre": _texto(p.nombre), "cargo": _texto(p.cargo) or _texto(p.organizacion_cargo), "institucion": donde, "telefonos": numeros}
     if completa:
         datos.update(nombres=_texto(p.nombres), apellidos=_texto(p.apellidos), correos=mails)
+        # Todo lo que tiene casilla en los contactos del teléfono (2026-12-21, tarde: «todos los datos posibles»): el
+        # tratamiento, el área y la oficina, el anexo, la dirección por partes, las notas, las etiquetas y la foto (su
+        # nombre, que cambia con ella). Ni la formación ni el DNI: no tienen casilla, y el DNI es un dato personal.
+        datos.update({c: _texto(getattr(p, c, "")) for c in EXTRAS_TEXTO})
+        datos["localidad"] = localidad(p)
+        datos["notas"] = (getattr(p, "notas", "") or "").strip()
+        datos["etiquetas"] = sorted(limpiar_etiquetas(getattr(p, "etiquetas", None) or []), key=str.lower)
+        datos["foto"] = foto_de(getattr(p, "foto", ""))
     v = hashlib.sha256(json.dumps(datos, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12]
     return {"id": p.id, "v": v, **datos}
+
+
+# Lo de la ficha completa que va como texto de una línea (ver `ficha`).
+EXTRAS_TEXTO = ("tratamiento", "area", "oficina", "anexo", "direccion", "centro_poblado")
+
+
+def localidad(p) -> str:
+    """El lugar de una ficha sin la dirección ni el centro poblado, que van aparte: «Departamento, Provincia, Distrito», o el
+    lugar escrito si no tiene ubigeo. Es la ciudad de la dirección del teléfono; lo que vuelve se lee como `lugar`. Pura."""
+    from app.servicios.ubigeo import lugar_de
+
+    partes = [_texto(getattr(p, c, "")) for c in ("departamento", "provincia", "distrito")]
+    return lugar_de(*partes) if any(partes) else _texto(getattr(p, "lugar", ""))
+
+
+def foto_de(ruta: str | None) -> str:
+    """El nombre de la foto de una ficha («p12-1a2b3c4d»), o vacío: cambia cuando cambia la foto. Pura."""
+    return (ruta or "").rsplit("/", 1)[-1].removesuffix(".jpg") if ruta else ""
 
 
 def huella(fichas: list[dict]) -> str:
@@ -145,6 +171,10 @@ async def leer(sesion: AsyncSession, desde: datetime | None = None, completa: bo
     columnas = (Persona.id, Persona.nombre, Persona.cargo, Persona.celular, Persona.celular2, Persona.telefono, Persona.activo,
                 Persona.unido_a, Persona.organizacion, Persona.organizacion_siglas, Persona.organizacion_cargo, Persona.actualizado_en,
                 Persona.nombres, Persona.apellidos, Persona.email, Persona.email_alterno)
+    if completa:
+        columnas += (Persona.tratamiento, Persona.area, Persona.oficina, Persona.anexo, Persona.direccion, Persona.centro_poblado,
+                     Persona.distrito, Persona.provincia, Persona.departamento, Persona.lugar, Persona.notas, Persona.etiquetas,
+                     Persona.foto)
     consulta = (select(*columnas, Institucion.nombre.label("inst_nombre"), Institucion.siglas.label("inst_siglas"),
                        Institucion.actualizado_en.label("inst_cambio"))
                 .outerjoin(Institucion, Persona.institucion_id == Institucion.id).order_by(Persona.id))

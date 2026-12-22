@@ -82,7 +82,7 @@ import CargarLista from './CargarLista'
 import DescargarContactos from './DescargarContactos'
 import EditarEnMasa from './EditarEnMasa'
 import { PAPEL_LISTA } from './estilos'
-import { ETIQUETAS_PROPUESTAS, agrupar, entidadDe, esUnidad, infoEntidad, cerradosDeFabrica, claveCierre, conJerarquia, corregirNiveles, enlaceWhatsapp, esEtiquetaDeLugar, etiquetasEnUso, filtrar, contarDatos, cumpleDato, lineaSecundaria, lugaresEnUso, modoPermitido, nivelDeLugar, numeroDeLista, organizacionesEnUso, plano, recortar, type Agrupacion, type Dato, type Grupo, type LugarEnUso, type Niveles } from './contactos'
+import { ETIQUETAS_PROPUESTAS, agrupar, entidadDe, esUnidad, infoEntidad, cerradosDeFabrica, claveCierre, conJerarquia, corregirNiveles, enlaceWhatsapp, esEtiquetaDeLugar, etiquetasEnUso, filtrar, contarDatos, cumpleDato, dentroDeLugar, nivelesSinLugar, lineaSecundaria, lugaresEnUso, modoPermitido, nivelDeLugar, numeroDeLista, organizacionesEnUso, plano, recortar, type Agrupacion, type Dato, type Grupo, type LugarEnUso, type Niveles } from './contactos'
 import { copiarTexto } from '../../copiar'
 import { DialogoVisita } from './Visitas'
 import Repetidos, { leerRepetidos } from './Repetidos'
@@ -604,22 +604,35 @@ export default function VistaContactos({
   const nDestacados = activos.filter((p) => p.destacado).length
   const nVisitas = activos.filter((p) => p.visitas).length
   const nInactivos = (personas?.length ?? 0) - activos.length
-  const base = useMemo(
-    () => filtrar((personas ?? []).filter((p) => (inactivos ? !p.activo : p.activo)), { q: qDiferida, etiqueta, soloFavoritos, soloVisitas, soloDestacados, lugar }, nombreInst),
+  // EL LUGAR Y LA BÚSQUEDA (2026-12-22, Edison: «coordinadora mef… no lo encuentra»): de fábrica la lista es la del
+  // departamento de la entidad, y buscar solo dentro de él escondía a los ministerios. Si en el lugar no hay nadie, se ve lo
+  // hallado en todo el directorio; si hay, la lista sigue en el lugar y una línea dice cuántos más hay fuera.
+  const [verFuera, setVerFuera] = useState(false)
+  useEffect(() => { if (!q.trim()) setVerFuera(false) }, [q])
+  const enTodas = useMemo(
+    () => filtrar((personas ?? []).filter((p) => (inactivos ? !p.activo : p.activo)), { q: qDiferida, etiqueta, soloFavoritos, soloVisitas, soloDestacados }, nombreInst),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [personas, qDiferida, etiqueta, soloFavoritos, soloVisitas, soloDestacados, lugar, inactivos, porId],
+    [personas, qDiferida, etiqueta, soloFavoritos, soloVisitas, soloDestacados, inactivos, porId],
   )
+  const enLugar = useMemo(() => (lugar ? enTodas.filter((p) => dentroDeLugar(p, lugar)) : enTodas), [enTodas, lugar])
+  const nFuera = qDiferida.trim() ? enTodas.length - enLugar.length : 0
+  const fueraDeLugar = nFuera > 0 && (verFuera || !enLugar.length)
+  const base = fueraDeLugar ? enTodas : enLugar
+  const nombreLugar = lugares.find((l) => l.clave === lugar)?.nombre ?? ''
+  // El lugar y los niveles con que se pinta lo que se ve.
+  const lugarVisto = fueraDeLugar ? '' : lugar
+  const [nivel1, nivel2, nivel3] = fueraDeLugar ? nivelesSinLugar([agrupacion, luego, ypor]) : [agrupacion, luego, ypor]
   // Las cifras se cuentan sobre lo que la lista pintaría sin ellas, y filtran con la misma regla: cifra y filas cuadran.
   const cifras = useMemo(() => contarDatos(base), [base])
   const lista = useMemo(() => (dato ? base.filter((p) => cumpleDato(p, dato)) : base), [base, dato])
   // «Visitas» se ve por la última visita salvo que se pida otro orden; sin filtro, el elegido.
-  const modo: Agrupacion = soloVisitas && agrupacion === 'letra' ? 'visita' : agrupacion
+  const modo: Agrupacion = soloVisitas && nivel1 === 'letra' ? 'visita' : nivel1
   // Para agrupar, la ENTIDAD de cada institución (2026-11-14, contactos.ts::entidadDe): la gente de una subgerencia va con
   // su gobierno regional o su municipalidad, no en un grupo suelto con el nombre de la subgerencia.
   const infoInst = (id: number | null) => infoEntidad(id, porId)
   // Los niveles de abajo valen si no repiten uno de arriba (con «Visitas», el primero puede volverse «Por última visita»).
-  const segundo: Agrupacion | '' = luego && luego !== modo ? luego : ''
-  const tercero: Agrupacion | '' = segundo && ypor && ypor !== modo && ypor !== segundo ? ypor : ''
+  const segundo: Agrupacion | '' = nivel2 && nivel2 !== modo ? nivel2 : ''
+  const tercero: Agrupacion | '' = segundo && nivel3 && nivel3 !== modo && nivel3 !== segundo ? nivel3 : ''
   // Favoritos siempre arriba, con cualquier filtro o agrupación (2026-10-27, Edison); salvo que la lista ya sea solo de favoritos.
   const gruposBase = useMemo(
     () => agrupar(lista, !soloFavoritos && !inactivos, modo, infoInst, segundo, tercero),
@@ -662,7 +675,7 @@ export default function VistaContactos({
   // Abiertos y cerrados (2026-10-27; de fábrica según el tamaño desde el 2026-10-28, Edison: «cuando son muchos, como
   // Huamanga, todo cerrado; cuando son pocos, abierto»). Cada grupo empieza como dice `cerradosDeFabrica`; lo que se abre
   // o cierra a mano se recuerda por cada vista (forma de agrupar y filtros), así Huamanga y un distrito guardan lo suyo.
-  const contexto = [modo, segundo, tercero, lugar, etiqueta, soloFavoritos, soloDestacados, soloVisitas, inactivos, ...(dato ? [dato] : [])].map(String).join('|')
+  const contexto = [modo, segundo, tercero, lugarVisto, etiqueta, soloFavoritos, soloDestacados, soloVisitas, inactivos, ...(dato ? [dato] : [])].map(String).join('|')
   const claveGrupos = `qillqa_contactos_grupos:${contexto}`
   const [elecciones, setEleccionesEstado] = useState<Map<string, boolean>>(() => leerElecciones(claveGrupos))
   useEffect(() => setEleccionesEstado(leerElecciones(claveGrupos)), [claveGrupos])
@@ -921,7 +934,7 @@ export default function VistaContactos({
         <FilaTeselas etiqueta="Cifras de los contactos" minimo={140} sx={{ mb: { xs: 1.5, md: 1.5 } }}>
           {/* La que manda, en tinta: cuántos hay con lo de arriba puesto; con una cifra elegida, un toque los devuelve todos. */}
           <Tesela tinta etiqueta={base.length === 1 ? 'contacto' : 'contactos'} n={base.length} orden={1}
-            nota={lugares.find((l) => l.clave === lugar)?.nombre}
+            nota={(!fueraDeLugar && nombreLugar) || undefined}
             alPulsar={dato ? () => setDato('') : undefined} titulo={dato ? 'Verlos todos' : undefined} />
           {(['celular', 'correo', 'sin_contacto', 'sin_institucion'] as const).map((d, i) => (
             <Tesela key={d} etiqueta={ROTULO_DATO[d]} n={cifras[d]} orden={i + 2} activa={dato === d} alerta={d === 'sin_contacto' && cifras[d] > 0}
@@ -952,7 +965,7 @@ export default function VistaContactos({
       )}
       {descargar && (
         <DescargarContactos personas={activos} instituciones={[...porId.values()]} nombreInst={nombreInst} infoInst={infoInst}
-          inicial={{ lugar, etiqueta, soloFavoritos, soloDestacados, modo: modo === 'visita' ? 'letra' : modo, segundo }}
+          inicial={{ lugar: lugarVisto, etiqueta, soloFavoritos, soloDestacados, modo: modo === 'visita' ? 'letra' : modo, segundo }}
           alCerrar={() => setDescargar(false)} alAvisar={alAvisar} />
       )}
       {descargarSeleccion && (
@@ -1028,10 +1041,10 @@ export default function VistaContactos({
                   cada valor a todo el ancho de la otra, así todo queda alineado. Solo se ofrece lo que aún distingue algo
                   dentro del lugar elegido y lo que no repite un nivel de arriba. */}
               <ButtonBase onClick={(e) => setAnclaVista(e.currentTarget)} aria-label="Lugar y grupos"
-                sx={{ fontSize: 13, gap: 0.5, px: 1, py: 0.25, minHeight: 24, maxWidth: '100%', borderRadius: 999, border: '1px solid', borderColor: lugar ? 'text.primary' : 'divider', color: lugar ? 'text.primary' : 'text.secondary', flexShrink: 0 }}>
+                sx={{ fontSize: 13, gap: 0.5, px: 1, py: 0.25, minHeight: 24, maxWidth: '100%', borderRadius: 999, border: '1px solid', borderColor: lugarVisto ? 'text.primary' : 'divider', color: lugarVisto ? 'text.primary' : 'text.secondary', flexShrink: 0 }}>
                 <TuneIcon sx={{ fontSize: 16 }} />
                 <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {[lugares.find((l) => l.clave === lugar)?.nombre, AGRUPACIONES.find((a) => a.v === modo)?.t ?? 'Agrupar'].filter(Boolean).join(' · ')}
+                  {[fueraDeLugar ? '' : nombreLugar, AGRUPACIONES.find((a) => a.v === modo)?.t ?? 'Agrupar'].filter(Boolean).join(' · ')}
                 </Box>
               </ButtonBase>
               <Popover open={Boolean(anclaVista)} anchorEl={anclaVista} onClose={() => setAnclaVista(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
@@ -1083,6 +1096,20 @@ export default function VistaContactos({
                 </ButtonBase>
               )}
             </Box>
+            {nFuera > 0 && (
+              <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', px: { xs: 1.5, sm: 2, md: 1.25 }, py: 0.5, fontSize: 13, color: 'text.secondary' }}>
+                <Box component="span" sx={{ flex: '1 1 160px', minWidth: 0 }}>
+                  {!enLugar.length ? `Nadie en ${nombreLugar}: se muestra lo hallado en todo el directorio.`
+                    : fueraDeLugar ? 'Se busca en todo el directorio.'
+                      : `${nFuera.toLocaleString('es-PE')} más fuera de ${nombreLugar}.`}
+                </Box>
+                {enLugar.length > 0 && (
+                  <Button size="small" onClick={() => setVerFuera(!verFuera)} sx={{ textTransform: 'none', minHeight: 24, py: 0 }}>
+                    {fueraDeLugar ? `Solo ${nombreLugar}` : 'Ver todos'}
+                  </Button>
+                )}
+              </Box>
+            )}
             <Desplazable sx={{ maxHeight: { md: 'calc(100dvh - 260px)' }, minHeight: { xs: 'auto', md: 0 } }} sxContenido={{ pr: { md: 0.5 } }}>
               {gruposVisibles.map((g) => {
                 // Un solo grupo (A–Z sin filtro de letra, o un lugar elegido) no se cierra: no habría nada que ver.

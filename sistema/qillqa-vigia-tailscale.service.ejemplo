@@ -1,0 +1,14 @@
+# sistema/qillqa-vigia-tailscale.service.ejemplo — una pasada del vigía de Tailscale (sistema/vigia-tailscale.sh): si el
+# enlace público pierde su coordinación tres minutos con internet, reinicia tailscaled. Unidad del SISTEMA (reiniciar un
+# servicio pide root); corre la copia de root en /usr/local/sbin. La instala sistema/instalar_vigia_tailscale.sh.
+[Unit]
+Description=Vigía de Tailscale de Qillqa (reinicia tailscaled si pierde la coordinación)
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+StateDirectory=qillqa-vigia-tailscale
+StateDirectoryMode=0755
+ExecStart=/usr/local/sbin/qillqa-vigia-tailscale
+TimeoutStartSec=120

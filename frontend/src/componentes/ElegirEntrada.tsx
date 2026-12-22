@@ -49,6 +49,9 @@ export interface PropsElegirEntrada {
   alPrompt: () => void
   /** Gestión documental (2026-10-19): la segunda modalidad, «Formato Word»; sin esto no se ofrece. */
   alWord?: () => void
+  /** Proyectos de ley (2026-12-21): la tercera opción es «Desde un Word ya avanzado»; sin esto, «Formato Word». */
+  etiquetaWord?: string
+  ayudaWord?: string
   etiquetaManual?: string
   etiquetaPrompt?: string
   /** Una línea bajo cada opción (opcional; hay una por omisión). */
@@ -58,6 +61,8 @@ export interface PropsElegirEntrada {
 
 export default function ElegirEntrada({
   ancla, alCerrar, tipo, alManual, alPrompt, alWord,
+  etiquetaWord = 'Formato Word',
+  ayudaWord = 'Redacte varios oficios en un mismo espacio, como en Word.',
   etiquetaManual = 'Llenar el formulario',
   etiquetaPrompt = 'Con ayuda de la IA',
   ayudaManual = 'Usted escribe cada dato en el formulario.',
@@ -129,8 +134,8 @@ export default function ElegirEntrada({
         <Typography variant="body2" color="text.secondary">Elija una; después puede corregir todo.</Typography>
       </Box>
       {tarjeta(etiquetaPrompt, ayudaPrompt, <AutoAwesomeOutlinedIcon />, () => setPaso('ia'), true)}
-      {tarjeta(alWord ? 'Formato formulario' : etiquetaManual, ayudaManual, <EditOutlinedIcon />, elegir(alManual), false)}
-      {alWord && tarjeta('Formato Word', 'Redacte varios oficios en un mismo espacio, como en Word.', <DescriptionOutlinedIcon />, elegir(alWord), false)}
+      {tarjeta(alWord && etiquetaWord === 'Formato Word' ? 'Formato formulario' : etiquetaManual, ayudaManual, <EditOutlinedIcon />, elegir(alManual), false)}
+      {alWord && tarjeta(etiquetaWord, ayudaWord, <DescriptionOutlinedIcon />, elegir(alWord), false)}
     </>
   )
 

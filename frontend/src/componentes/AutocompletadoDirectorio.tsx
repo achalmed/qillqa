@@ -22,6 +22,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import PersonIcon from '@mui/icons-material/Person'
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance'
 import { api } from '../api'
+import { useCargoOcupado } from './directorio/CargoOcupado'
 
 export interface PersonaDir {
   id: number
@@ -327,6 +328,7 @@ export function DialogoAgregarDirectorio({
   const [siglas, setSiglas] = useState('')
   const [tipoInst, setTipoInst] = useState('otro')
   const [guardando, setGuardando] = useState(false)
+  const { guardarPersona, dialogo } = useCargoOcupado()
   const temporizador = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Re-sembrar los campos cuando el diálogo se abre con otra fila (o con un
   // registro a editar: se parte de lo que el directorio tiene hoy, más lo que
@@ -390,7 +392,7 @@ export function DialogoAgregarDirectorio({
       if (editar?.tipo === 'persona') {
         // El PUT reemplaza el modelo completo: se parte del registro que ya
         // había para no borrar teléfono, correo ni notas.
-        const datos = await api<PersonaDir>(`/api/directorio/personas/${editar.datos.id}`, {
+        const datos = await guardarPersona<PersonaDir>(`/api/directorio/personas/${editar.datos.id}`, {
           method: 'PUT',
           body: JSON.stringify({
             ...editar.datos,
@@ -399,7 +401,8 @@ export function DialogoAgregarDirectorio({
             tratamiento,
             institucion_id: inst?.id ?? null,
           }),
-        })
+        }, nombre.trim())
+        if (!datos) return
         alCreado({
           tipo: 'persona',
           datos: {
@@ -418,7 +421,7 @@ export function DialogoAgregarDirectorio({
         alCreado({ tipo: 'institucion', datos })
         alAvisar?.('success', `«${datos.nombre}» actualizada en el directorio.`)
       } else if (clase === 'persona') {
-        const datos = await api<PersonaDir>('/api/directorio/personas', {
+        const datos = await guardarPersona<PersonaDir>('/api/directorio/personas', {
           method: 'POST',
           body: JSON.stringify({
             nombre: nombre.trim(),
@@ -426,7 +429,8 @@ export function DialogoAgregarDirectorio({
             tratamiento,
             institucion_id: inst?.id ?? null,
           }),
-        })
+        }, nombre.trim())
+        if (!datos) return
         alCreado({
           tipo: 'persona',
           datos: {
@@ -567,6 +571,7 @@ export function DialogoAgregarDirectorio({
           {editar ? 'Guardar cambios' : 'Guardar en el directorio'}
         </Button>
       </DialogActions>
+      {dialogo}
     </Dialog>
   )
 }

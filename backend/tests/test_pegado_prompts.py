@@ -37,6 +37,8 @@ CASOS = [
     (LEGISLATIVO / "prompt_31_idea_de_ley.md", "idea-de-ley"),
     # El texto de una norma corregido del OCR (2026-11-15): la ficha de la norma lo pega artículo por artículo.
     (LEGISLATIVO / "prompt_32_texto_de_norma.md", "texto-de-norma"),
+    # La revisión con IA de un proyecto de ley (2026-12-21): «Revisar con IA» del proyecto, hallazgo por hallazgo.
+    (LEGISLATIVO / "prompt_36_revision_proyecto_de_ley.md", "revision-proyecto-de-ley"),
     # Las láminas de una presentación desde el documento (2026-11-16): Yachay las verifica y las escribe en escritura.
     (PROMPTS / "04 presentaciones" / "prompt_08_laminas_desde_el_documento.md", "laminas"),
     # La revisión académica de un escrito (2026-11-15, fase F de la escritura en Yachay): «Revisar y entregar».
