@@ -48,6 +48,13 @@ Y para el motor de órdenes del chat (Rimay, 2026-11-10), la búsqueda de la pan
   nombre y por páginas (hasta `LIMITE_PERSONAS_DE` por vez), cada una con su ficha de contacto: {total, personas}; None
   si la institución no existe. Para lo que el resumen de 30 no alcanza (los cargos directivos de una municipalidad).
 
+Y lo que un documento recibido enseña del Directorio (2026-12-31, la Mesa de Partes):
+
+- `revisar_lista(contactos, institucion_id, usuario_id)`: las personas de un documento, cada una como quedaría (ya está, qué
+  cambia, a quién relevaría, nueva), y los órganos de su membrete con lo que habría que revisar en el organigrama. No escribe;
+- `aplicar_lista(contactos, institucion_id, organos, fuente, usuario_id)`: guarda lo que la persona marcó, con el documento
+  como fuente. Los órganos NO cambian el organigrama: quedan por revisar en las novedades del Directorio. Hace commit.
+
 Y el reconocedor único del destinatario (auditoría de integraciones, pendiente 2; 2026-11-12):
 
 - `reconocer(nombre, institucion, persona_id=None, institucion_id=None)`: la persona y la institución del Directorio a
@@ -702,7 +709,82 @@ async def _personas_de(institucion_id: int, limite: int = 200, desde: int = 0) -
         return {"total": int(total), "personas": [ficha_de_contacto(svc.resumen_persona(p), datos) for p in personas]}
 
 
+# --- Lo que trae un documento recibido (2026-12-31): servicios/lista_aplicar.py -----------------------------------------------
+
+def _del_documento(contactos: list[dict]) -> list[dict]:
+    """Las personas de un documento como fichas de la lista, con su `area_superior` (de quién depende su órgano) aparte."""
+    from app.servicios import lista_contactos as lista
+
+    # «documento» es aquí el oficio donde consta; en una lista escrita a mano, el DNI: no debe leerse como tal.
+    return [{**lista.leer_ficha({k: v for k, v in c.items() if k != "documento"}), "area_superior": str(c.get("area_superior") or "").strip()[:200]} for c in contactos[: lista.MAX_FILAS]]
+
+
+def _en_su_organo(f: dict, dentro: dict[int, dict], entidad_id: int | None) -> dict:
+    """La ficha puesta en su órgano, si el organigrama lo tiene: entonces el área no se repite. Pura."""
+    from app.servicios import lista_aplicar
+
+    if entidad_id is None or not f.get("area"):
+        return f
+    organo = lista_aplicar.organo_por_nombre(f["area"], dentro, entidad_id)
+    return {**f, "organo": str(organo["id"]), "area": ""} if organo else f
+
+
+async def _revisar_lista(contactos: list[dict], institucion_id: int | None, usuario_id: int) -> dict:
+    from app.db import SesionAsincrona
+    from app.modelos import Usuario
+    from app.servicios import cargo_unico, lista_aplicar
+    from app.servicios import directorio as svc
+    from app.servicios.conocimiento import propuestas_organos
+
+    async with SesionAsincrona() as sesion:
+        usuario = await sesion.get(Usuario, usuario_id)
+        svc.sin_invitado(usuario)
+        entidad, dentro = await lista_aplicar.dentro_de(sesion, institucion_id)
+        leidos = _del_documento(contactos)
+        organos = await propuestas_organos.con_estado(sesion, entidad, lista_aplicar.organos_nombrados(leidos, dentro, entidad.id)) if entidad is not None else []
+        filas = await lista_aplicar.analizar(sesion, usuario, [_en_su_organo(f, dentro, institucion_id) for f in leidos], dentro, institucion_id)
+        for fila, f in zip(filas, leidos):
+            fila["datos"] = f   # lo que vuelve al guardar lleva el área por su nombre, que pudo nacer entretanto
+            # «Director/a Ejecutivo» y «Director Ejecutivo» son el mismo cargo: no es un cambio.
+            fila["diferencias"] = [d for d in fila["diferencias"] if d["campo"] != "cargo"
+                                   or cargo_unico._palabras(d["antes"]) != cargo_unico._palabras(d["despues"])]
+            if fila["accion"] == "actualizar" and not fila["diferencias"]:
+                fila["accion"] = "omitir"
+        suya = {"id": entidad.id, "nombre": entidad.nombre, "siglas": entidad.siglas or ""} if entidad is not None else None
+        await sesion.rollback()   # después de leer la entidad: deshacer vacía sus datos
+        return {"entidad": suya, "organos": organos, "contactos": filas}
+
+
+async def _aplicar_lista(contactos: list[dict], institucion_id: int | None, organos: list[dict], fuente: str, usuario_id: int) -> dict:
+    from types import SimpleNamespace
+
+    from app.db import SesionAsincrona
+    from app.modelos import Usuario
+    from app.servicios import directorio as svc
+    from app.servicios import lista_aplicar
+    from app.servicios.conocimiento import propuestas_organos
+    from app.servicios.eventos_bandeja import anotar_bitacora
+
+    async with SesionAsincrona() as sesion:
+        usuario = await sesion.get(Usuario, usuario_id)
+        svc.sin_invitado(usuario)
+        entidad, dentro = await lista_aplicar.dentro_de(sesion, institucion_id)
+        # El organigrama no se toca desde un documento: sus oficinas quedan por revisar en el Directorio.
+        propuestos = await propuestas_organos.proponer(sesion, entidad, dentro, organos, fuente) if entidad is not None and organos else []
+        filas = [SimpleNamespace(datos=_en_su_organo(f, dentro, institucion_id), accion=c.get("accion") if c.get("accion") in ("crear", "actualizar") else "omitir",
+                                 persona_id=c.get("persona_id"), modo="completar" if c.get("modo") == "completar" else "reemplazar",
+                                 releva=[int(x) for x in (c.get("releva") or [])], otro_puesto=bool(c.get("otro_puesto")))
+                 for c, f in zip(contactos, _del_documento([c.get("datos") or {} for c in contactos]))]
+        res = await lista_aplicar.aplicar(sesion, usuario, filas, dentro, institucion_id, origen="documento")
+        if propuestos:
+            await anotar_bitacora(sesion, usuario, "directorio", f"Propuso revisar en el organigrama de «{entidad.nombre}»: " + ", ".join(propuestos) + f" ({fuente})")
+        res["organos"] = [{"nombre": x} for x in propuestos]
+        await sesion.commit()
+        return res
+
+
 DIRECTORIO_V1 = Superficie("directorio.v1", {
+    "revisar_lista": lambda: _revisar_lista, "aplicar_lista": lambda: _aplicar_lista,
     "ubigeo": lambda: _ubigeo,
     "para_cruzar": lambda: _para_cruzar, "fichas": lambda: _fichas, "institucion_por_ruc": lambda: _institucion_por_ruc,
     "coincidencias": lambda: _coincidencias, "llevar": lambda: _llevar, "actualizar_persona": lambda: _actualizar_persona,

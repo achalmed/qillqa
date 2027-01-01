@@ -7,8 +7,8 @@ done
 # =====================================================================
 #  respaldar.sh  --  Copia de seguridad de Qillqa.
 #  Guarda: (1) la base de datos (usuarios, numeración, historial,
-#  versiones), (2) la base de la Mediateca y (3) la de cada módulo con base propia (sus
-#  *_DATABASE_URL), con sus sumas SHA-256. Los PDFs y .tex viven en el
+#  versiones), (2) la base de la Mediateca y (3) la de cada módulo con base propia (su
+#  *_DATABASE_URL o, en Yachay y Raphi, el nombre que se deduce), con sus sumas SHA-256. Los PDFs y .tex viven en el
 #  archivo documental del despacho (documentos/, enlazado como
 #  $MDD_RUTA/documentos): respáldelo aparte.
 #
@@ -33,20 +33,62 @@ if [ ! -t 0 ] && [ "${1:-}" != "--simular" ]; then
 fi
 qillqa_respaldo_externo || exit 1
 
+# Los módulos con base propia, en un solo lugar: la simulación, el volcado, los pasos y el aviso leen esta lista. Yachay va
+# al final por ser la mayor: si algo la corta, las demás ya están copiadas.
+MODULOS_CON_BASE="RENDICION:rendicion MINKA:minka RIMAY:rimay PUNKU:punku AWANA:awana QILLQASQA:qillqasqa RAPHI:raphi YACHAY:yachay"
+
+bases_que_hay() {
+  docker compose exec -T db psql -U "${POSTGRES_USER:-qillqa}" -d "${POSTGRES_DB:-qillqa}" -Atc "SELECT datname FROM pg_database ORDER BY 1"
+}
+
+# La base de un módulo (MINKA:minka): la de su *_DATABASE_URL. Raphi y Yachay no la llevan en el .env: su nombre se deduce
+# como en backend/app/config.py (url_raphi, url_yachay), y cuentan solo si la base existe. Vacío = vive en la documental.
+base_de_modulo() {
+  local var="${1%%:*}_DATABASE_URL" base
+  if [ -n "${!var:-}" ]; then base="${!var##*/}"; echo "${base%%\?*}"; return 0; fi
+  case "${1%%:*}" in RAPHI|YACHAY) ;; *) return 0 ;; esac
+  base="${POSTGRES_DB:-qillqa}_${1##*:}"
+  if grep -qx "$base" <<< "$BASES"; then echo "$base"; fi
+}
+
+# Una base <documental>_algo que nadie copia se dice en voz alta (Yachay estuvo fuera desde su nacimiento hasta el
+# 2026-12-25 sin que nada lo avisara). Las de prueba no cuentan.
+avisar_sin_copia() {
+  local base par copiadas=" $MEDIATECA_DB "
+  for par in $MODULOS_CON_BASE; do copiadas+="$(base_de_modulo "$par") "; done
+  while read -r base; do
+    case "$base" in "${POSTGRES_DB:-qillqa}"_prueba*) continue ;; "${POSTGRES_DB:-qillqa}"_*) ;; *) continue ;; esac
+    [[ "$copiadas" == *" $base "* ]] || echo "[aviso] la base $base existe y no se respalda: agréguela a MODULOS_CON_BASE" >&2
+  done <<< "$BASES"
+}
+
+# La Mediateca tiene su propia base en el mismo servidor (2026-10-19): personas, lugares, versiones y usos de cada foto.
+# El nombre se resuelve como backend/app/config.py::url_mediateca.
+if [ -n "${MEDIATECA_DATABASE_URL:-}" ]; then
+  MEDIATECA_DB="${MEDIATECA_DATABASE_URL##*/}"; MEDIATECA_DB="${MEDIATECA_DB%%\?*}"
+elif [ "${POSTGRES_DB:-qillqa}" = "qillqa" ]; then
+  MEDIATECA_DB="mediateca"
+else
+  MEDIATECA_DB="${POSTGRES_DB}_mediateca"
+fi
+
 FECHA="$(date +%Y-%m-%d_%H%M)"
 DEST="$QILLQA_RESPALDOS/$FECHA"
 if [ "${1:-}" = "--simular" ]; then
   echo "Simulación: escribiría en $DEST/ (QILLQA_RESPALDOS)"
-  echo "  base documental: ${POSTGRES_DB:-qillqa}; Mediateca: ${MEDIATECA_DATABASE_URL:+su URL}${MEDIATECA_DATABASE_URL:-la derivada de POSTGRES_DB}"
-  for par in RENDICION:rendicion MINKA:minka RIMAY:rimay PUNKU:punku AWANA:awana QILLQASQA:qillqasqa; do
-    var="${par%%:*}_DATABASE_URL"; [ -n "${!var:-}" ] && echo "  base de ${par##*:}"
-  done
   docker compose exec -T db pg_isready -U "${POSTGRES_USER:-qillqa}" -d "${POSTGRES_DB:-qillqa}" >/dev/null \
     && echo "  la base responde" || { echo "  [error] la base no responde" >&2; exit 1; }
+  BASES="$(bases_que_hay)"
+  echo "  base documental: ${POSTGRES_DB:-qillqa}; Mediateca: $MEDIATECA_DB"
+  for par in $MODULOS_CON_BASE; do
+    base="$(base_de_modulo "$par")"; [ -z "$base" ] || echo "  base de ${par##*:}: $base"
+  done
+  avisar_sin_copia
   [ -d "$QILLQA_RESPALDOS" ] && [ -w "$QILLQA_RESPALDOS" ] && echo "  la carpeta existe y se puede escribir" \
     || { echo "  [error] $QILLQA_RESPALDOS no existe o no se puede escribir" >&2; exit 1; }
   echo "Nada se escribió."; exit 0
 fi
+BASES="$(bases_que_hay)"   # si la base no responde, se detiene aquí, antes de crear la carpeta
 mkdir -p "$DEST"
 
 echo "Respaldando la base de datos..."
@@ -55,18 +97,8 @@ docker compose exec -T db pg_dump -U "${POSTGRES_USER:-qillqa}" "${POSTGRES_DB:-
 
 echo "Copia creada en: $DEST/base_de_datos.sql"
 
-# La Mediateca tiene su propia base en el mismo servidor (2026-10-19): personas, lugares, versiones y
-# usos de cada foto. Los archivos van en el espejo de la carpeta de imágenes; sin esta base se pierde
-# su organización. El nombre se resuelve como backend/app/config.py::url_mediateca.
-if [ -n "${MEDIATECA_DATABASE_URL:-}" ]; then
-  MEDIATECA_DB="${MEDIATECA_DATABASE_URL##*/}"; MEDIATECA_DB="${MEDIATECA_DB%%\?*}"
-elif [ "${POSTGRES_DB:-qillqa}" = "qillqa" ]; then
-  MEDIATECA_DB="mediateca"
-else
-  MEDIATECA_DB="${POSTGRES_DB}_mediateca"
-fi
-if docker compose exec -T db psql -U "${POSTGRES_USER:-qillqa}" -d "${POSTGRES_DB:-qillqa}" -Atc \
-     "SELECT 1 FROM pg_database WHERE datname = '$MEDIATECA_DB'" | grep -q 1; then
+# Sus archivos van en el espejo de la carpeta de imágenes; sin esta base se pierde su organización.
+if grep -qx "$MEDIATECA_DB" <<< "$BASES"; then
   echo "Respaldando la base de la Mediateca ($MEDIATECA_DB)..."
   docker compose exec -T db pg_dump -U "${POSTGRES_USER:-qillqa}" "$MEDIATECA_DB" \
     > "$DEST/base_de_datos_mediateca.sql"
@@ -75,17 +107,14 @@ else
   echo "Sin base de la Mediateca ($MEDIATECA_DB): nada que respaldar de ella."
 fi
 
-# Los módulos con base propia (fase 10.2b de la plataforma: Rendición de cuentas, Tareas y Agenda, el chat, la Mesa de
-# Partes, el editor de piezas y Qillqasqa), cada uno en su archivo. Sin su variable, el módulo vive en la base documental,
-# que ya se respaldó arriba. Sin este bucle, una base separada quedaba fuera del respaldo diario.
-MODULOS_CON_BASE="RENDICION:rendicion MINKA:minka RIMAY:rimay PUNKU:punku AWANA:awana QILLQASQA:qillqasqa"
+# Cada módulo con base propia, en su archivo. Sin base propia vive en la documental, que ya se respaldó arriba.
 for par in $MODULOS_CON_BASE; do
-  var="${par%%:*}_DATABASE_URL"; url="${!var:-}"
-  [ -n "$url" ] || continue
-  base="${url##*/}"; base="${base%%\?*}"
+  base="$(base_de_modulo "$par")"
+  [ -n "$base" ] || continue
   echo "Respaldando la base de ${par##*:} ($base)..."
   docker compose exec -T db pg_dump -U "${POSTGRES_USER:-qillqa}" "$base" > "$DEST/base_de_datos_${par##*:}.sql"
 done
+avisar_sin_copia
 ( cd "$DEST" && sha256sum ./*.sql > SHA256SUMS )
 echo "Sumas de comprobación: $DEST/SHA256SUMS"
 echo ""
@@ -101,8 +130,7 @@ if [ -f "$DEST/base_de_datos_mediateca.sql" ]; then
   echo "  docker compose exec -T db psql -U ${POSTGRES_USER:-qillqa} $MEDIATECA_DB < $DEST/base_de_datos_mediateca.sql"
 fi
 for par in $MODULOS_CON_BASE; do
-  var="${par%%:*}_DATABASE_URL"; url="${!var:-}"
   [ -f "$DEST/base_de_datos_${par##*:}.sql" ] || continue
-  base="${url##*/}"; base="${base%%\?*}"
+  base="$(base_de_modulo "$par")"
   echo "y la de ${par##*:}: createdb $base y psql $base < $DEST/base_de_datos_${par##*:}.sql (como la de la Mediateca)"
 done

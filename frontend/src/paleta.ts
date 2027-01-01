@@ -36,7 +36,8 @@
  * (lo comprueba pruebas/apariencia.test.ts).
  */
 // Con extensión: node --test (pruebas puras) resuelve así; Vite y tsc lo admiten (allowImportingTsExtensions).
-import { modoActual, type Modo } from './apariencia.ts'
+import { leerTema, modoActual, type Modo, type Tema } from './apariencia.ts'
+import { paletaDeModulo } from './color.ts'
 
 export const PALETA_CLARA = {
   // Primario: la tinta. Botones de acción principal, botón flotante, selección.
@@ -171,4 +172,31 @@ export const PALETA_OSCURA: Paleta = {
 
 /** El modo con que arrancó esta página; `PALETA` es su paleta. */
 export const MODO: Modo = modoActual()
-export const PALETA: Paleta = MODO === 'oscuro' ? PALETA_OSCURA : PALETA_CLARA
+const BASE: Paleta = MODO === 'oscuro' ? PALETA_OSCURA : PALETA_CLARA
+
+/** El tema con que arrancó esta página: monocromático o de color (apariencia.ts, color.ts). */
+export const TEMA: Tema = leerTema()
+
+// En el tema de color cada módulo tiene su paleta: la del modo con su matiz (color.ts). Se calculan una vez.
+const porModulo = new Map<string, Paleta>()
+/** La paleta de un módulo: en el monocromático, la de siempre; `oscura`, la de lo que se pinta siempre oscuro. */
+export function paletaDe(modulo: string, oscura = false): Paleta {
+  const base = oscura ? PALETA_OSCURA : BASE
+  if (TEMA !== 'color') return base
+  const modo: Modo = oscura ? 'oscuro' : MODO
+  const clave = `${modulo}:${modo}`
+  let p = porModulo.get(clave)
+  if (!p) porModulo.set(clave, (p = paletaDeModulo(base, modo, modulo)))
+  return p
+}
+
+let moduloActual = 'inicio'
+/** El marco dice qué módulo se está pintando (componentes/Marco.tsx): `PALETA` responde con sus colores. */
+export function ponerModulo(modulo: string): void { moduloActual = modulo }
+export const moduloEnPantalla = (): string => moduloActual
+
+/** La paleta de la página. En el monocromático es el objeto de siempre; en el de color, una vista que se lee al pintar
+ *  y responde con la paleta del módulo en pantalla (todo el frontend la usa como literal: `PALETA.primario`). */
+export const PALETA: Paleta = TEMA !== 'color' ? BASE : new Proxy(BASE, {
+  get: (_base, rol) => (paletaDe(moduloActual) as Record<string | symbol, string>)[rol],
+})

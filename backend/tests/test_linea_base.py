@@ -62,3 +62,12 @@ def test_lo_nuevo_no_cuenta_como_perdida():
     primera = next(r for r in ahora["api"] if r["metodo"] == "POST" and r["cuerpo"])
     primera["cuerpo"] = {**primera["cuerpo"], "campo_nuevo_opcional": False}
     assert lb.perdidas(antes, ahora) == []
+
+
+def test_una_opcion_con_llaves_dentro_no_desaparece_de_la_foto():
+    """2026-12-27: `${a.vista}` en el `tambien` del Observatorio borraba de la foto la opción entera, sin avisar."""
+    texto = "opciones: [{ ruta: '/a', tambien: ['/b', ...LISTA.map((x) => `/a?v=${x.vista}`)] }, { ruta: '/c' }]"
+    assert [lb._cadena("ruta", o) for o in lb._objetos(texto)] == ["/a", "/c"]
+    if (lb.FRONTEND / "node_modules").is_dir():
+        observatorio = next(m for m in lb.foto_menu() if m["id"] == "observatorio")
+        assert {"/observatorio", "/observatorio?vista=macro", "/observatorio?vista=empleo"} <= {o["ruta"] for o in observatorio["opciones"]}

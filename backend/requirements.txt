@@ -18,3 +18,11 @@ pikepdf==10.17.0                # Raphi: organizar, cifrar, reparar y validar PD
 pymupdf==1.28.2                 # Raphi: miniaturas, texto, foliar, sellar, tachar y comparar (AGPL-3.0, como Raphi)
 pyhanko==0.29.0                 # Raphi: verificar firmas digitales (PAdES) con su cadena
 PyYAML==6.0.3                   # Raphi: sus recetas de serie (raphi/recetas/*.yml)
+numpy==2.5.4                    # Raphi: fondo liso, vectorizar y medidas de imagen (raphi/motor/imagen_editar.py)
+vtracer==1.0.0                  # Raphi: vectorizar una imagen a SVG
+python-pptx==1.0.2              # Raphi: PDF a PowerPoint (trae XlsxWriter)
+XlsxWriter==3.2.9               # python-pptx: sus gráficos
+yt-dlp==2026.12.6               # Raphi: bajar videos; sin él usa el del sistema, viejo y con avisos de seguridad
+pysrt==1.1.2                    # Raphi: ajustar subtítulos (GPL-3.0; trae chardet)
+chardet==7.7.0                  # pysrt: codificación del archivo de subtítulos
+networkx==3.7                   # Yachay: la red de normas (yachay/red.py)

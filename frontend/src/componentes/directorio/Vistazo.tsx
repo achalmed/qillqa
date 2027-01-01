@@ -243,7 +243,7 @@ export function Vistazo({ abierto, vista: vistaInicial, institucion: instInicial
           />
         )}
         {vista === 'organigrama' && raiz && (
-          <PanelOrganigrama raiz={raiz} todas={todas} alAbrir={verInstitucion} />
+          <PanelOrganigrama raiz={raiz} version={version} alAbrir={(id) => { if (id > 0) verInstitucion(id) }} />
         )}
         {vista === 'persona' && persona && (
           <FichaContacto

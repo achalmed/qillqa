@@ -258,6 +258,7 @@ export default function FichaContacto({
         )}
         {inst?.siglas && <Typography variant="caption" color="text.secondary" component="p">Siglas: {inst.siglas}</Typography>}
         {!p.activo && <Chip size="small" label="Inactivo: no se sugiere al redactar" sx={{ mt: 0.75 }} />}
+        {p.usuario_id && <Typography variant="caption" color="text.secondary" component="p" title="Su nombre, cargo, correo y celular se cambian en Mi perfil o en Administración.">Con cuenta en Qillqa</Typography>}
         {!invitado && <HistorialDeCambios personaId={p.id} creado={p.creado_en} actualizado={p.actualizado_en} />}
       </Box>
 
@@ -290,7 +291,13 @@ export default function FichaContacto({
       {/* Las notas adhesivas de la ficha (2026-12-13): apuntes de cada quien o compartidos, sin tocar los datos del contacto. */}
       <NotasAdhesivas entidad={`persona:${p.id}`} rotulo={p.nombre} sx={{ mt: 2 }} />
 
-      <HistorialDeTrato personaId={p.id} version={versionVisitas} conDocumentos={!invitado} alAvisar={alAvisar} />
+      <HistorialDeTrato personaId={p.id} version={versionVisitas} conDocumentos={!invitado} alAvisar={alAvisar}
+        acciones={p.activo && !invitado ? (
+          <>
+            {alVisita && <Button size="small" startIcon={<HowToRegOutlinedIcon />} onClick={alVisita} sx={{ textTransform: 'none' }}>Registrar visita</Button>}
+            <BotonCrearTarea vinculo={`persona:${p.id}`} texto={p.nombre} />
+          </>
+        ) : undefined} />
 
       {p.notas && (
         <Box sx={{ mt: 2 }}>
@@ -299,18 +306,6 @@ export default function FichaContacto({
         </Box>
       )}
 
-      {p.usuario_id && (
-        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>
-          Tiene cuenta en Qillqa: su nombre, cargo, correo y celular se cambian en Mi perfil o en Administración.
-        </Typography>
-      )}
-
-      {p.activo && !invitado && (
-        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'center' }}>
-          {alVisita && <Button variant="outlined" startIcon={<HowToRegOutlinedIcon />} onClick={alVisita} sx={{ mr: 1, textTransform: 'none' }}>Registrar visita</Button>}
-          <BotonCrearTarea vinculo={`persona:${p.id}`} texto={p.nombre} />
-        </Box>
-      )}
     </Box>
   )
 }

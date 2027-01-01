@@ -123,7 +123,7 @@ export default function Respaldos({ alAvisar }: { alAvisar: Avisar }) {
           <Typography sx={{ fontSize: ESCALA.nota, color: PALETA.textoSecundario, mb: 1.5 }}>
             {d.programador.activo ? `Próximo: ${d.programador.proxima || 'sin fecha'}.` : 'El programador está apagado.'}
             {d.programador.ultima ? ` Último: ${d.programador.ultima}, ${d.programador.ultimo_codigo === '0' ? 'terminó bien' : `falló (código ${d.programador.ultimo_codigo})`}.` : ''}
-            {d.programador.politica_aplicada ? ' Rige la política de aquí.' : ' Rige la de antes: borra lo de más de 14 días.'}
+            {d.programador.politica_aplicada ? ' Rige la política de aquí.' : ' La hora y los días que se guardan rigen desde Waqaychay.'}
           </Typography>
         )}
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1.25 }}>

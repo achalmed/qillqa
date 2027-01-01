@@ -27,6 +27,8 @@ import MoveToInboxOutlinedIcon from '@mui/icons-material/MoveToInboxOutlined'
 import NightsStayOutlinedIcon from '@mui/icons-material/NightsStayOutlined'
 import SportsEsportsOutlinedIcon from '@mui/icons-material/SportsEsportsOutlined'
 import TuneIcon from '@mui/icons-material/Tune'
+import ExploreOutlinedIcon from '@mui/icons-material/ExploreOutlined'
+import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined'
 import { Segmentado } from '@qillqa/tiqsi/estilo'
 import { DESDE_MENU, type Modulo } from '../../navegacion'
 import { PALETA } from '../../paleta'
@@ -78,7 +80,7 @@ function Pie({ icono, texto, titulo, puesto, alTocar }: { icono: React.ReactNode
   )
 }
 
-export default function PanelQinti({ preferencias: p, personalidad, nada, ayudas, contexto, modulo, celular, cargando, alCerrar, alDescartar, alMedir, alTravesura, alJugar }: {
+export default function PanelQinti({ preferencias: p, personalidad, nada, ayudas, contexto, modulo, celular, cargando, alCerrar, alDescartar, alMedir, alTravesura, alJugar, alRecorrer }: {
   preferencias: Preferencias
   /** Quién es ahora y lo que dice si no hay nada. */
   personalidad: Personalidad
@@ -94,6 +96,8 @@ export default function PanelQinti({ preferencias: p, personalidad, nada, ayudas
   alTravesura?: () => void
   /** Se esconde tras el borde y se asoma. */
   alJugar: () => void
+  /** Empieza el recorrido de todo Qillqa o el de este módulo (src/recorrido.ts). */
+  alRecorrer?: (cual: 'general' | 'modulo') => void
   /** Su alto pudo cambiar. */
   alMedir: () => void
 }) {
@@ -137,6 +141,25 @@ export default function PanelQinti({ preferencias: p, personalidad, nada, ayudas
               </Box>
             </ButtonBase>
           ))}
+        </>
+      )}
+      {alRecorrer && (
+        <>
+          <Divider sx={{ my: 0.75 }} />
+          <Rotulo>Le enseño</Rotulo>
+          {modulo && modulo.id !== 'inicio' && (
+            <ButtonBase onClick={() => { alCerrar(); alRecorrer('modulo') }} sx={FILA}>
+              <Box component="span" sx={{ display: 'flex', color: 'text.secondary' }}><SchoolOutlinedIcon fontSize="small" /></Box>
+              <Box component="span" sx={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600 }}>Cómo se usa {modulo.nombre}</Box>
+            </ButtonBase>
+          )}
+          <ButtonBase onClick={() => { alCerrar(); alRecorrer('general') }} sx={FILA}>
+            <Box component="span" sx={{ display: 'flex', color: 'text.secondary' }}><ExploreOutlinedIcon fontSize="small" /></Box>
+            <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
+              <Box component="span" sx={{ display: 'block', fontSize: 13, fontWeight: 600, lineHeight: 1.35 }}>Recorrido por Qillqa</Box>
+              <Box component="span" sx={{ display: 'block', fontSize: 12, lineHeight: 1.35, color: 'text.secondary' }}>Lo principal, en dos minutos</Box>
+            </Box>
+          </ButtonBase>
         </>
       )}
       <Box sx={{ display: 'flex', gap: 0.5, mt: 1, px: 1, pt: 0.75, borderTop: 1, borderColor: 'divider' }}>

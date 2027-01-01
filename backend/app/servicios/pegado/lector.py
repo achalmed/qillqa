@@ -113,20 +113,67 @@ _ABRE = tuple("\"'[{|>&*!")
 _TIPOGRAFICAS = {"“": "”", "«": "»", "‘": "’"}
 
 
+# Lo mismo en un elemento de lista sin clave (`- "texto"`), y una línea que abre un texto en bloque (`|`, `>`).
+_RE_ELEMENTO = re.compile(r"^(\s*-[ \t]+)(.+?)\s*$")
+_RE_ABRE_BLOQUE = re.compile(r"(?::|-)[ \t]+[|>][+-]?\d?[+-]?[ \t]*$")
+_RE_COMILLA = re.compile(r'(?<!\\)"')
+
+
+def _comillas_dentro(valor: str) -> str | None:
+    """El valor entre comillas dobles que lleva OTRAS comillas rectas dentro («"la Directiva "Atención""»), con las de
+    dentro escapadas; None si no es el caso (pura). Un texto que quedó cortado no se da por bueno: sigue siendo un error."""
+    if not valor.startswith('"'):
+        return None
+    try:
+        yaml.safe_load(valor)
+        return None                                     # la línea se lee bien sola: no se toca
+    except yaml.YAMLError:
+        pass
+    marcas = [m.start() for m in _RE_COMILLA.finditer(valor)]
+    if len(marcas) >= 3 and marcas[-1] == len(valor) - 1:
+        dentro = valor[1:-1]
+    elif len(marcas) >= 2 and len(marcas) % 2 == 0 and not valor[marcas[1] - 1].isspace():
+        dentro = valor                                  # `"Directiva" aprobada en 2025`: las comillas son del texto
+    else:
+        return None
+    return '"' + _RE_COMILLA.sub(r'\\"', dentro) + '"'
+
+
 def reparar_yaml(bloque: str) -> tuple[str, int]:
     """(bloque, cuántas líneas se tocaron): entre comillas el valor de una línea «clave: valor» que lleva «: » o « #»
-    dentro, o que viene entre comillas tipográficas (pura). No toca bloques de texto (`|`, `>`), listas ni mapas."""
+    dentro, o que viene entre comillas tipográficas; y escapadas las comillas rectas que un valor entre comillas lleva
+    dentro, también en una lista (2026-12-28: la cita literal de una norma con el nombre de una directiva entrecomillado
+    tumbaba el bloque entero) (pura). No toca bloques de texto (`|`, `>`), listas en línea ni mapas."""
     salida, n = [], 0
+    sangria_bloque = -1                                 # la de la línea que abrió un texto en bloque; -1, fuera de uno
     for ln in bloque.split("\n"):
+        if sangria_bloque >= 0:
+            if not ln.strip() or len(ln) - len(ln.lstrip()) > sangria_bloque:
+                salida.append(ln)
+                continue
+            sangria_bloque = -1
+        if _RE_ABRE_BLOQUE.search(ln):
+            sangria_bloque = len(ln) - len(ln.lstrip())
+            salida.append(ln)
+            continue
         m = _RE_LINEA.match(ln)
         if m:
             sangria, clave, sep, valor = m.groups()
+            antes = f"{sangria}{clave}{sep}"
             tipograficas = valor[:1] in _TIPOGRAFICAS and valor.endswith(_TIPOGRAFICAS[valor[:1]])
             if tipograficas:
                 valor = valor[1:-1]
             if tipograficas or (not valor.startswith(_ABRE) and (": " in valor or " #" in valor)):
                 valor = '"' + valor.replace("\\", "\\\\").replace('"', '\\"') + '"'
-                ln, n = f"{sangria}{clave}{sep}{valor}", n + 1
+                ln, n = antes + valor, n + 1
+                salida.append(ln)
+                continue
+        else:
+            m = _RE_ELEMENTO.match(ln)
+            antes, valor = m.groups() if m else ("", "")
+        arreglado = _comillas_dentro(valor) if m else None
+        if arreglado is not None:
+            ln, n = antes + arreglado, n + 1
         salida.append(ln)
     return "\n".join(salida), n
 
@@ -151,9 +198,13 @@ def _yaml(bloque: str) -> tuple[object, str]:
         return yaml.safe_load(bloque), ""
     except yaml.YAMLError as e:
         marca = getattr(e, "problem_mark", None)
-        donde = f" (línea {marca.line + 1})" if marca is not None else ""
+        donde = ""
+        if marca is not None:
+            lineas = bloque.split("\n")
+            linea = " ".join(lineas[marca.line].split()) if marca.line < len(lineas) else ""
+            donde = f" (línea {marca.line + 1}" + (f", «{linea[:90]}{'…' if len(linea) > 90 else ''}»" if linea else "") + ")"
         return None, (f"El bloque no es YAML válido{donde}: una clave por línea, «clave: valor»; un valor con dos puntos, "
-                      "entre comillas.")
+                      "entre comillas, y dentro de él « » en vez de comillas rectas.")
 
 
 def _leer_yaml(bloque: str) -> tuple[dict | None, str]:
@@ -261,7 +312,7 @@ def interpretar(texto: str, tipos_admitidos: tuple[str, ...] | None = None) -> L
     version = datos.get("version")
     avisos = list(r.avisos)
     if reparadas:
-        avisos.insert(0, f"Se pusieron entre comillas {reparadas} valor(es) que traían dos puntos: revise que se lean bien.")
+        avisos.insert(0, f"Se pusieron entre comillas {reparadas} valor(es) que traían dos puntos o comillas dentro: revise que se lean bien.")
     if sumados:
         avisos.insert(0, f"Llegaron {otros + 1} bloques: cada uno se lee como un documento del envío, con su ficha.")
     elif otros > 0:

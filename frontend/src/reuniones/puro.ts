@@ -29,6 +29,8 @@ export interface Grabacion {
   cortes: Corte[]
   /** La última vez que se guardó algo: si la pestaña muere, desde ahí falta. */
   visto_en?: string
+  /** Los momentos que se marcaron mientras se grababa. */
+  marcas?: Marca[]
 }
 
 /** Un rato que no se grabó: su hora de reloj y en qué punto de lo grabado cae. */
@@ -145,3 +147,93 @@ export function motivoMicrofono(nombre: string, segura: boolean): string {
   if (nombre === 'NotReadableError') return 'Otra aplicación está usando el micrófono (una llamada, por ejemplo).'
   return 'No se pudo abrir el micrófono.'
 }
+
+// --- subir un audio ya grabado, descargar el texto y corregirlo (2026-12-24) ---------------------------------------
+
+/** Lo que el servidor recibe (`DE_ARCHIVO` de backend/app/servicios/reuniones_union.py; una prueba los compara). */
+export const EXTENSIONES_AUDIO = ['3gp', 'aac', 'amr', 'flac', 'm4a', 'mkv', 'mov', 'mp3', 'mp4', 'oga', 'ogg', 'opus', 'wav', 'webm', 'wma']
+export const TOPE_ARCHIVO = 1024 ** 3
+
+export const extensionDe = (nombre: string): string => (nombre.includes('.') ? nombre.split('.').pop()!.toLowerCase() : '')
+
+/** Por qué ese archivo no se puede subir, en palabras; vacío si se puede. */
+export function reparoDeArchivo(nombre: string, bytes: number): string {
+  if (!EXTENSIONES_AUDIO.includes(extensionDe(nombre))) return 'Ese archivo no es un audio ni un video que Qillqa sepa leer.'
+  if (bytes > TOPE_ARCHIVO) return 'El archivo pasa de 1 GB.'
+  if (!bytes) return 'El archivo está vacío.'
+  return ''
+}
+
+/** El título que se propone para un archivo: su nombre, sin la extensión ni los guiones de relleno. */
+export const tituloDeArchivo = (nombre: string): string => nombre.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
+
+/** La fecha de un archivo, para el campo de fecha y hora del navegador («2026-12-24T10:30», hora local). */
+export function paraCampoFecha(d: Date): string {
+  const dos = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}T${dos(d.getHours())}:${dos(d.getMinutes())}`
+}
+
+/** El texto para guardar en un archivo: cada párrafo con su minuto. */
+export const comoTexto = (titulo: string, datos: string, ps: Segmento[], marcas: { en_ms: number; nota: string }[] = []): string =>
+  `${titulo}\n${datos}\n\n${marcas.length ? `Momentos marcados\n${marcas.map((m) => `[${reloj(m.en_ms)}] ${m.nota || 'Momento marcado'}`).join('\n')}\n\n` : ''}${ps.map((p) => `[${reloj(p.d * 1000)}] ${p.t}`).join('\n\n')}\n`
+
+const marcaSrt = (s: number): string => {
+  const ms = Math.max(0, Math.round(s * 1000))
+  const dos = (x: number) => String(x).padStart(2, '0')
+  return `${dos(Math.floor(ms / 3_600_000))}:${dos(Math.floor(ms / 60_000) % 60)}:${dos(Math.floor(ms / 1000) % 60)},${String(ms % 1000).padStart(3, '0')}`
+}
+
+/** Los segmentos como subtítulos SRT, para ponerlos sobre un video de la reunión. */
+export const comoSrt = (segmentos: Segmento[]): string =>
+  segmentos.map((s, i) => `${i + 1}\n${marcaSrt(s.d)} --> ${marcaSrt(Math.max(s.h, s.d + 0.5))}\n${s.t}\n`).join('\n')
+
+/** Lo que se guarda al corregir: cada párrafo queda como un solo segmento con su minuto; uno que se vació se va. */
+export const corregidos = (ps: Segmento[], textos: string[]): Segmento[] =>
+  ps.map((p, i) => ({ d: p.d, h: p.h, t: (textos[i] ?? p.t).replace(/\s+/g, ' ').trim() })).filter((p) => p.t)
+
+/** Un nombre de archivo sin lo que un disco no acepta. */
+export const nombreDeArchivo = (titulo: string): string => titulo.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'reunion'
+
+// --- el micrófono que se elige, los momentos marcados y la grabación vista desde otro equipo (2026-12-24) ------------
+
+export interface Marca { en_ms: number; nota: string }
+
+/** Un momento más, en orden; dos toques en el mismo segundo son uno. */
+export function conMarca(marcas: Marca[], en_ms: number, nota = ''): Marca[] {
+  const en = Math.max(0, Math.round(en_ms))
+  if (marcas.some((m) => Math.abs(m.en_ms - en) < 1000)) return marcas
+  return [...marcas, { en_ms: en, nota: nota.replace(/\s+/g, ' ').trim().slice(0, 200) }].sort((a, b) => a.en_ms - b.en_ms)
+}
+
+/** Con qué se graba: `microfono` vacío es el predeterminado del equipo; `sala`, un micrófono externo o de mesa. */
+export interface AjustesMicrofono { microfono: string; sala: boolean }
+
+export function leerAjustes(guardado: string | null): AjustesMicrofono {
+  try {
+    const a = JSON.parse(guardado ?? '') as Partial<AjustesMicrofono>
+    return { microfono: typeof a.microfono === 'string' ? a.microfono : '', sala: a.sala === true }
+  } catch { return { microfono: '', sala: false } }
+}
+
+/** Lo que se le pide al navegador. Con el micrófono del equipo, sus filtros de voz (eco, ruido, ganancia automática) ayudan;
+ *  con uno externo de buena ganancia estorban: recortan a quien habla lejos y bombean el ruido de la sala. `ideal` y no
+ *  `exact`: si ese micrófono ya no está conectado, se graba con el que haya en vez de no grabar. */
+export function restriccionesDe(a: AjustesMicrofono): MediaTrackConstraints {
+  const voz = !a.sala
+  return { echoCancellation: voz, noiseSuppression: voz, autoGainControl: voz, channelCount: 1, ...(a.microfono ? { deviceId: { ideal: a.microfono } } : {}) }
+}
+
+export const equipoDe = (agente: string): string => (/Android|iPhone|iPad|iPod|Mobile/i.test(agente) ? 'Celular' : 'Computadora')
+
+export type Orden = 'pausar' | 'seguir' | 'marcar' | 'terminar'
+/** Cómo va la grabación en el equipo que graba, según su último latido (`hace_ms`: de cuándo es el dato). */
+export interface Vivo {
+  fase: 'abriendo' | 'grabando' | 'pausa' | 'cerrando'; ms: number; nivel: number; saturado: boolean; callado: boolean
+  pendientes: number; marcas: number; problema: string; equipo: string; microfono: string; hace_ms: number; ordenes_pendientes: number
+}
+
+/** Cuánto lleva ahora: lo que dijo el latido más lo que pasó desde entonces, si sigue grabando. */
+export const msEnVivo = (v: Vivo, desdeQueLlego: number): number => v.ms + (v.fase === 'grabando' ? v.hace_ms + Math.max(0, desdeQueLlego) : 0)
+
+/** Las órdenes que todavía no se cumplieron, en su orden. */
+export const porCumplir = <T extends { id: number }>(ordenes: T[], hecha: number): T[] => ordenes.filter((o) => o.id > hecha).sort((a, b) => a.id - b.id)

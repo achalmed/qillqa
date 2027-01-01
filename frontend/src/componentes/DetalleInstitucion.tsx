@@ -12,11 +12,19 @@
  *   - arriba, «Lo que usa el sistema»: cada dato con su uso y si está;
  *   - las autoridades con su contacto pulsable y editables desde aquí, y
  *     «Agregar autoridad» con la institución ya puesta; por jerarquía desde el 2026-12-22 (directorio/ListaAutoridades.tsx);
+ *   - QUÉ ES Y QUÉ HACE (2026-12-24): sus funciones, su base legal y sus relaciones, cada dato con su fuente
+ *     (directorio/conocimiento/SaberDeInstitucion.tsx); la sección solo aparece si hay algo cargado;
  *   - sus DOCUMENTOS (2026-11-14): lo enviado a ella y lo recibido de ella (directorio/DocumentosDeFicha.tsx).
  * Crear o quitar enlaces sigue siendo solo del administrador (el backend
  * rechaza al resto con 403); verlos, de todos.
  */
 import { useCallback, useEffect, useState } from 'react'
+import SaberDeInstitucion from './directorio/conocimiento/SaberDeInstitucion'
+import AvanceDeFicha from './directorio/avance/AvanceDeFicha'
+import type { Avance } from './directorio/avance/avance'
+import SeguimientoDeFicha from './directorio/vigencia/SeguimientoDeFicha'
+import type { AccionesDeVigencia } from './directorio/vigencia/AccionesDeDato'
+import type { Vigencias } from './directorio/vigencia/vigencia'
 import Dialog from '@mui/material/Dialog'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -37,14 +45,13 @@ import AddLinkIcon from '@mui/icons-material/AddLink'
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined'
 import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight'
 import CloseIcon from '@mui/icons-material/Close'
-import CheckCircleIcon from '@mui/icons-material/CheckCircle'
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import { api } from '../api'
-import { NIVELES, fechaLegible, pendientesDe, requisitosInstitucion, rotuloCampo, tipoUno, type Institucion, type Persona } from '../directorio'
+import DosVias from './directorio/DosVias'
+import { NIVELES, fechaLegible, pendientesDe, requisitosInstitucion, rotuloCampo, queEs, type Institucion, type Persona } from '../directorio'
 import { confirmar } from './Dialogos'
 import ListaAutoridades from './directorio/ListaAutoridades'
 import DocumentosDeFicha from './directorio/DocumentosDeFicha'
@@ -83,6 +90,9 @@ export const ETIQUETA_CATEGORIA: Record<string, string> = {
   organo_apoyo: 'Órgano de apoyo',
   organo_asesoramiento: 'Órgano de asesoramiento',
   organo_resolutivo: 'Órgano resolutivo',
+  organo_especializado: 'Órgano especializado',
+  organo_consultivo: 'Órgano consultivo',
+  organo_coordinacion: 'Órgano de coordinación',
   organo_desconcentrado: 'Órgano desconcentrado',
   unidad_organica: 'Unidad orgánica',
   programa: 'Programa',
@@ -94,7 +104,7 @@ export const ETIQUETA_CATEGORIA: Record<string, string> = {
 /** Un bloque de la ficha: título con su número y el contenido. */
 function Seccion({ titulo, n, accion, children }: { titulo: string; n?: number; accion?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: 1.5 }}>
+    <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '16px', bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: 1.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         <Typography sx={{ fontWeight: 600, fontSize: 14, flex: 1 }}>
           {titulo}
@@ -121,6 +131,12 @@ export function FichaInstitucion({
   alNuevaPersona,
   alEditarPersona,
   alVerPersona,
+  alCargarConocimiento,
+  alRevisarOrgano,
+  alCompletarConIa,
+  avance,
+  vigencias,
+  alCambioAvance,
   alCerrar,
 }: {
   inst: Institucion
@@ -137,6 +153,16 @@ export function FichaInstitucion({
   alEditarPersona?: (p: Persona) => void
   /** Tocar el nombre de una autoridad abre su ficha de contacto (2026-10-13). */
   alVerPersona?: (p: Persona) => void
+  /** «Cargar» conocimiento (funciones, base legal) desde un documento oficial: recibe la entidad con vida propia a la que pertenece. */
+  alCargarConocimiento?: (entidad: Institucion, documento?: string) => void
+  alRevisarOrgano?: AccionesDeVigencia['alRevisarOrgano']
+  /** Personas o datos de contacto con un prompt y el YAML que devuelve el asistente (2026-12-25). */
+  alCompletarConIa?: (inst: Institucion, que: 'funcionarios' | 'contacto', pegado?: string, alGuardar?: () => void) => void
+  /** Qué está implementado y qué falta de cada entidad (2026-12-25); sin él, la ficha dice solo lo que le falta al sistema. */
+  avance?: Avance | null
+  /** Qué tan al día está cada una (2026-12-25). */
+  vigencias?: Vigencias | null
+  alCambioAvance?: () => void
   alCerrar?: () => void
 }) {
   const esAdmin = localStorage.getItem('qillqa_rol') === 'administrador'
@@ -145,6 +171,9 @@ export function FichaInstitucion({
   const [nuevo, setNuevo] = useState({ tipo: 'otro', url: '', etiqueta: '' })
   const [conFormEnlace, setConFormEnlace] = useState(false)
   const [guardando, setGuardando] = useState(false)
+  // Cuántos datos de conocimiento tiene (null: aún no se sabe): la sección no se pinta vacía.
+  const [nSaber, setNSaber] = useState<number | null>(null)
+  useEffect(() => setNSaber(null), [inst.id])
 
   const cargar = useCallback(() => {
     api<EnlaceInst[]>(`/api/directorio/instituciones/${inst.id}/enlaces`).then(setEnlaces).catch(() => setEnlaces([]))
@@ -157,6 +186,7 @@ export function FichaInstitucion({
     cargar()
   }, [cargar, version])
 
+  const [notasEnteras, setNotasEnteras] = useState(false)
   const padre = todas.find((t) => t.id === inst.parent_id) ?? null
   const hijos = todas.filter((t) => t.parent_id === inst.id).sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre))
   const nietos = (id: number) => todas.filter((t) => t.parent_id === id).length
@@ -172,6 +202,13 @@ export function FichaInstitucion({
     }
   }
   const entidad = ruta[0] ?? null
+  // La mesa de partes, la de la superior más cercana que la tenga (como `mesas_partes.mesa_de`); el reglamento, el de la
+  // entidad con vida propia a la que pertenece: lo del INIA no es del MIDAGRI, aunque cuelgue de él.
+  const deLaMasCercana = [...ruta].reverse()
+  const conMesa = deLaMasCercana.find((i) => i.url_mesa_partes) ?? entidad
+  const suEntidad = [inst, ...deLaMasCercana].find((i) => i.categoria === 'adscrito') ?? entidad ?? inst
+  const suAvance = avance?.entidades.find((e) => e.id === inst.id)
+  const suVigencia = vigencias?.entidades.find((e) => e.id === inst.id)
   const requisitos = requisitosInstitucion(inst, personas ? personas.filter((p) => p.activo).length : null)
   const pendientes = pendientesDe(inst)
   const completos = requisitos.filter((r) => r.ok).length
@@ -202,7 +239,7 @@ export function FichaInstitucion({
   }
 
   /** Un dato de contacto: etiqueta, valor (enlace si es URL) y copiar. */
-  const dato = (etiqueta: string, valor: string, tipo: 'texto' | 'url' | 'correo' | 'tel' = 'texto') => (
+  const dato = (etiqueta: string, valor: string, tipo: 'texto' | 'url' | 'correo' | 'tel' = 'texto') => !valor ? null : (
     <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, py: 0.5, minWidth: 0, borderTop: '1px solid', borderColor: 'divider', '&:first-of-type': { borderTop: 'none' } }}>
       <Typography sx={{ fontSize: 13, color: 'text.secondary', width: { xs: 104, sm: 128 }, flexShrink: 0 }}>{etiqueta}</Typography>
       <Box sx={{ flex: 1, minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' }}>
@@ -254,51 +291,66 @@ export function FichaInstitucion({
           )}
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          {[tipoUno(inst.tipo), inst.categoria ? ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria : '', inst.nivel_gobierno ? `nivel ${NIVELES[inst.nivel_gobierno]?.toLowerCase() ?? inst.nivel_gobierno}` : '',
+          {[queEs(inst), inst.categoria ? ETIQUETA_CATEGORIA[inst.categoria] ?? inst.categoria : '', inst.nivel_gobierno ? `nivel ${NIVELES[inst.nivel_gobierno]?.toLowerCase() ?? inst.nivel_gobierno}` : '',
             inst.lugar || inst.region || ''].filter(Boolean).join(' · ')}
           {!inst.activo && <Box component="span" sx={{ color: 'error.main', fontWeight: 600 }}> · Inactiva: no se sugiere</Box>}
         </Typography>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.5 }}>
           <Button size="small" variant="contained" startIcon={<EditIcon />} onClick={() => alEditar(inst)}>Editar datos</Button>
-          {alNuevaPersona && <Button size="small" variant="outlined" startIcon={<PersonAddAlt1OutlinedIcon />} onClick={() => alNuevaPersona(inst.id)}>Agregar autoridad</Button>}
           {alOrganigrama && hijos.length > 0 && <Button size="small" variant="outlined" startIcon={<AccountTreeIcon />} onClick={() => alOrganigrama(inst)}>Organigrama</Button>}
         </Box>
       </Box>
 
-      {/* Lo que usa el sistema: cada dato con su para qué. */}
-      {requisitos.length > 0 && (
-        <Seccion
-          titulo="Lo que usa el sistema"
-          accion={<Typography variant="caption" sx={{ fontWeight: 700, color: completos === requisitos.length ? 'success.main' : 'warning.dark' }}>{completos} de {requisitos.length}</Typography>}
-        >
-          <LinearProgress variant="determinate" value={(100 * completos) / requisitos.length} color={completos === requisitos.length ? 'success' : 'warning'} sx={{ height: 5, borderRadius: 3, mb: 1 }} />
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 0.75 }}>
-            {requisitos.map((r) => (
-              <Box key={r.clave} sx={{ display: 'flex', gap: 0.75, alignItems: 'flex-start' }}>
-                {r.ok ? <CheckCircleIcon sx={{ fontSize: 18, color: 'success.main', mt: 0.1 }} /> : <ErrorOutlineIcon sx={{ fontSize: 18, color: 'warning.main', mt: 0.1 }} />}
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 13, fontWeight: 600, color: r.ok ? 'text.primary' : 'warning.dark' }}>{r.texto}{r.ok ? '' : ': falta'}</Typography>
-                  <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.35 }}>{r.uso}</Typography>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-          {!inst.url_mesa_partes && entidad && (
-            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-              Es una dependencia: sus documentos se tramitan por la mesa de partes de{' '}
-              <Link component="button" onClick={() => alNavegar(entidad.id)} sx={{ fontSize: 'inherit' }}>{entidad.siglas || entidad.nombre}</Link>.
-            </Typography>
-          )}
-        </Seccion>
+      {/* Qué está y qué falta (2026-12-25): en una entidad reemplaza a las dos líneas de «falta», que decían lo mismo por partes. */}
+      {suAvance && (
+        <AvanceDeFicha key={inst.id} e={suAvance} aspectos={avance!.aspectos} alCambio={() => alCambioAvance?.()} alAvisar={alAvisar}
+          alCargar={alCargarConocimiento && ((documento) => alCargarConocimiento(inst, documento))}
+          alAgregarPersona={alNuevaPersona && (() => alNuevaPersona(inst.id))} alEditar={() => alEditar(inst)}
+          alCompletarConIa={alCompletarConIa && ((que) => alCompletarConIa(inst, que))} />
+      )}
+      {suVigencia && (
+        <SeguimientoDeFicha key={`v${inst.id}`} inst={inst} resumen={suVigencia} version={version} alCambio={() => alCambioAvance?.()} alAvisar={alAvisar}
+          alCargar={alCargarConocimiento && ((documento) => alCargarConocimiento(inst, documento))}
+          alAgregarPersona={alNuevaPersona && (() => alNuevaPersona(inst.id))} alEditar={() => alEditar(inst)}
+          alCompletarConIa={alCompletarConIa && ((que, pegado, alGuardar) => alCompletarConIa(inst, que, pegado, alGuardar))}
+          alRevisarOrgano={alRevisarOrgano} />
+      )}
+      {/* Lo que usa el sistema (2026-12-24, Edison: «que no sea abrumador, sin información irrelevante ni redundancias»):
+          una línea con lo que falta; el para qué de cada dato, al pasar el cursor. Completa, no dice nada. */}
+      {!suAvance && requisitos.some((r) => !r.ok) && (
+        <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0.25, mb: 1.5, px: 0.5, fontSize: 13, color: 'text.secondary' }}>
+          <Box component="span" sx={{ fontWeight: 600, color: 'warning.dark' }}>Falta para el sistema ({requisitos.length - completos} de {requisitos.length}):</Box>
+          {requisitos.filter((r) => !r.ok).map((r, i, l) => (
+            <Tooltip key={r.clave} title={r.uso}><Box component="span">{r.texto.toLowerCase()}{i < l.length - 1 ? ',' : ''}</Box></Tooltip>
+          ))}
+        </Box>
+      )}
+      {/* Qué es y qué hace (2026-12-24): montada siempre para saber si hay algo, visible solo si lo hay. */}
+      <Box sx={{ display: nSaber ? 'block' : 'none', border: '1px solid', borderColor: 'divider', borderRadius: '16px', bgcolor: 'background.paper', p: { xs: 1.5, sm: 2 }, mb: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+          <Typography sx={{ fontWeight: 600, fontSize: 14, flex: 1 }}>Qué es y qué hace</Typography>
+          {esAdmin && alCargarConocimiento && <Button size="small" onClick={() => alCargarConocimiento(suEntidad)}>Cargar</Button>}
+        </Box>
+        <SaberDeInstitucion institucionId={inst.id} version={version} alNavegar={alNavegar} alAvisar={alAvisar} alContar={setNSaber} />
+      </Box>
+      {!suAvance && nSaber === 0 && esAdmin && alCargarConocimiento && suEntidad.id === inst.id && hijos.length > 0 && (
+        <Box sx={{ mb: 1.5, px: 0.5, fontSize: 13, color: 'text.secondary' }}>
+          Sin funciones ni base legal cargadas. <Link component="button" onClick={() => alCargarConocimiento(inst)} sx={{ fontSize: 13 }}>Cargarlas desde su reglamento</Link>
+        </Box>
       )}
 
-      <Seccion titulo="Contacto y trámite">
-        {/* Lo que falta o está por confirmar en la entidad (2026-10-28): una línea, sin plegables. */}
-        {(pendientes.falta.length > 0 || pendientes.confirmar.length > 0 || pendientes.nota) && (
+      {!inst.url_mesa_partes && conMesa && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1.5, px: 0.5 }}>
+          Se tramita por la mesa de partes de{' '}
+          <Link component="button" onClick={() => alNavegar(conMesa.id)} sx={{ fontSize: 'inherit' }}>{conMesa.siglas || conMesa.nombre}</Link>.
+        </Typography>
+      )}
+
+      <Seccion titulo="Contacto y trámite"
+        accion={alCompletarConIa && <DosVias texto="Actualizar" rotulo="Actualizar los datos de contacto" alFormulario={() => alEditar(inst)} alIa={() => alCompletarConIa(inst, 'contacto')} />}>
+        {/* Lo que está por confirmar (2026-10-28): una línea. Lo que falta ya lo dice la línea de arriba. */}
+        {(pendientes.confirmar.length > 0 || pendientes.nota) && (
           <Box sx={{ mb: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-            {pendientes.falta.length > 0 && (
-              <Typography sx={{ fontSize: 13, color: 'text.secondary' }}><b>Falta:</b> {pendientes.falta.map(rotuloCampo).join(', ')}</Typography>
-            )}
             {pendientes.confirmar.length > 0 && (
               <Typography sx={{ fontSize: 13, color: 'text.secondary' }}><b>Por confirmar:</b> {pendientes.confirmar.map(rotuloCampo).join(', ')}</Typography>
             )}
@@ -314,7 +366,14 @@ export function FichaInstitucion({
         {dato('Teléfono', inst.telefono, 'tel')}
         {dato('Dirección', inst.direccion)}
         {dato('RUC', inst.ruc)}
-        {inst.notas && dato('Notas', inst.notas)}
+        {inst.notas && (
+          <Box sx={{ pt: 0.75, mt: 0.25, borderTop: '1px solid', borderColor: 'divider' }}>
+            <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 0.25 }}>Notas</Typography>
+            {/* Recortadas a cuatro líneas: una nota de veinte tapaba las autoridades. */}
+            <Typography sx={{ fontSize: 14, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...(notasEnteras ? {} : { display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }) }}>{inst.notas}</Typography>
+            {inst.notas.length > 280 && <Button size="small" onClick={() => setNotasEnteras(!notasEnteras)} sx={{ ml: -0.5, mt: 0.25 }}>{notasEnteras ? 'Ver menos' : 'Ver todo'}</Button>}
+          </Box>
+        )}
       </Seccion>
 
       {/* Las notas adhesivas de la institución (2026-12-13): la misma pieza de las fichas de contacto y de los recibidos. */}
@@ -323,7 +382,10 @@ export function FichaInstitucion({
       <Seccion
         titulo="Autoridades y funcionarios"
         n={personas?.length}
-        accion={alNuevaPersona && <Button size="small" startIcon={<PersonAddAlt1OutlinedIcon />} onClick={() => alNuevaPersona(inst.id)}>Agregar</Button>}
+        accion={(alNuevaPersona || alCompletarConIa) && (
+          <DosVias texto="Agregar" rotulo="Agregar autoridades o funcionarios" icono={<PersonAddAlt1OutlinedIcon />} alFormulario={alNuevaPersona && (() => alNuevaPersona(inst.id))}
+            alIa={alCompletarConIa && (() => alCompletarConIa(inst, 'funcionarios'))} notaFormulario="Una persona a la vez" notaIa="Varias a la vez: copiar un prompt y pegar el resultado" />
+        )}
       >
         {personas === null && <LinearProgress sx={{ my: 1 }} />}
         {personas?.length === 0 && (

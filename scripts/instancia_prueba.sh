@@ -183,7 +183,7 @@ export ADMIN_USUARIO=prueba
 export ADMIN_CLAVE; ADMIN_CLAVE="$(cat "$ESTADO/clave_admin")"
 export MDD_DOCUMENTOS="$ESTADO/docs"
 # El marco documental y el servidor de colab viven en Qillqasqa desde el 2026-10-22 (carpeta hermana o QILLQASQA_DIR).
-QILLQASQA="${QILLQASQA_DIR:-$RAIZ/../qillqasqa}"
+QILLQASQA="$(cd "${QILLQASQA_DIR:-$RAIZ/../qillqasqa}" && pwd)"   # sin «..»: el compilador aislado solo ve rutas limpias
 export MDD_RUTA="$QILLQASQA/marco_documental"
 export FOTOTECA_DIR="$ESTADO/fototeca"
 # La Mediateca de prueba (2026-10-19): carpeta propia; su base, qillqa_prueba_mediateca (la deriva la API).

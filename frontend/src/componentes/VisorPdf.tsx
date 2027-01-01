@@ -23,6 +23,7 @@ import Button from '@mui/material/Button'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import DownloadIcon from '@mui/icons-material/Download'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -48,6 +49,7 @@ export default function VisorPdf({
   rutaDescarga,
   archivos,
   claveInicial,
+  libro,
 }: {
   /** Ruta de la API que entrega el PDF; vacía = no hay nada que mostrar. */
   ruta: string
@@ -65,11 +67,16 @@ export default function VisorPdf({
   /** Los demás archivos del módulo, para la lista del visor completo (como Outlook). */
   archivos?: ArchivoVisor[]
   claveInicial?: string
+  /** «Leer como libro» se ofrece solo, desde tres hojas (2026-12-31). `'primero'` lo abre ya así; `true`, además lo pone junto a
+   *  «Abrir PDF» en el celular; `false` lo quita. */
+  libro?: boolean | 'primero'
 }) {
   const enLinea = pdfEnLinea()
   const [url, setUrl] = useState('')
   const [fallo, setFallo] = useState(false)
   const [completo, setCompleto] = useState(false)
+  const [comoLibro, setComoLibro] = useState(false)
+  const abrir = (enLibro: boolean) => { setComoLibro(enLibro); setCompleto(true) }
   const [copia, setCopia] = useState<'' | 'copiando' | 'copiado' | string>('')
   const copiar = () => {
     setCopia('copiando')
@@ -111,7 +118,9 @@ export default function VisorPdf({
             Ábralo en el visor o descárguelo.
           </Typography>
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <Button variant="contained" startIcon={<OpenInFullIcon />} onClick={() => setCompleto(true)}>Abrir PDF</Button>
+            {libro === 'primero' && <Button variant="contained" startIcon={<MenuBookOutlinedIcon />} onClick={() => abrir(true)}>Leer como libro</Button>}
+            <Button variant={libro === 'primero' ? 'outlined' : 'contained'} startIcon={<OpenInFullIcon />} onClick={() => abrir(false)}>Abrir PDF</Button>
+            {libro === true && <Button variant="outlined" startIcon={<MenuBookOutlinedIcon />} onClick={() => abrir(true)}>Leer como libro</Button>}
             <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void descargarArchivo(rutaDescarga || ruta, nombre || '').catch(() => undefined)}>Descargar</Button>
           </Box>
         </Box>
@@ -124,16 +133,19 @@ export default function VisorPdf({
           nombre={nombre}
           clave={ruta}
           alDescargar={() => void descargarArchivo(rutaDescarga || ruta, nombre || '').catch(() => undefined)}
-          alAmpliar={() => setCompleto(true)}
-          acciones={puedeCopiarImagenes() ? (
-            <Tooltip title={copia === 'copiado' ? 'Copiado: pegue con Ctrl+V' : copia && copia !== 'copiando' ? copia : 'Copiar la primera página como imagen (WhatsApp, Word, correo…)'} open={copia !== '' && copia !== 'copiando' ? true : undefined}>
-              <span>
-                <IconButton size="small" onClick={copiar} disabled={copia === 'copiando'} aria-label="Copiar como imagen">
-                  {copia === 'copiando' ? <CircularProgress size={16} /> : <ContentCopyOutlinedIcon fontSize="small" />}
-                </IconButton>
-              </span>
-            </Tooltip>
-          ) : undefined}
+          alAmpliar={abrir}
+          libro={libro}
+          acciones={<>
+            {puedeCopiarImagenes() && (
+              <Tooltip title={copia === 'copiado' ? 'Copiado: pegue con Ctrl+V' : copia && copia !== 'copiando' ? copia : 'Copiar la primera página como imagen (WhatsApp, Word, correo…)'} open={copia !== '' && copia !== 'copiando' ? true : undefined}>
+                <span>
+                  <IconButton size="small" onClick={copiar} disabled={copia === 'copiando'} aria-label="Copiar como imagen">
+                    {copia === 'copiando' ? <CircularProgress size={16} /> : <ContentCopyOutlinedIcon fontSize="small" />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            )}
+          </>}
           sx={{ border: 'none', borderRadius: 0, minHeight: 0, opacity: cargando ? 0.55 : 1, transition: 'opacity .2s' }}
         />
       ) : (
@@ -149,7 +161,7 @@ export default function VisorPdf({
           )}
         </Box>
       )}
-      {url && <VisorAvanzado url={url} nombre={nombre} abierto={completo}
+      {url && <VisorAvanzado url={url} nombre={nombre} abierto={completo} libro={libro === 'primero' ? true : libro} abrirComoLibro={comoLibro}
         alDescargar={rutaDescarga ? () => void descargarArchivo(rutaDescarga, nombre || '').catch(() => undefined) : undefined} alCerrar={() => setCompleto(false)} archivos={archivos} claveInicial={claveInicial} />}
     </Box>
   )

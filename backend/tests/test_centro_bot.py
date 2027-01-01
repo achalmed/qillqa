@@ -143,6 +143,15 @@ class _Chat:
         return self.ordenes[nombre]
 
 
+    async def bot_fijar_citas(self, clave, personas):
+        if clave == "nada":
+            raise KeyError(clave)
+        if any(p["usuario"] == "sin" for p in personas):
+            raise ValueError("Sin Telegram vinculado: Sin.")
+        self.citas = {clave: personas}
+        return personas
+
+
 class _Agenda:
     def __init__(self):
         self.ventana = {"desde": 7, "hasta": 12, "origen": "entorno"}
@@ -255,3 +264,28 @@ def test_borrar_en_telegram_viaja_solo_si_se_dice(modulos):
     chat, _ = modulos
     asyncio.run(api.sincronizar(api.Sincronizacion(sentido="salida", archivos=False, borrar=False), _usuario()))
     assert chat.extra == {"borrar": False}
+
+
+class _SesionCuentas:
+    """Una sesión de mentira que devuelve estas cuentas activas."""
+    def __init__(self, *cuentas):
+        self.cuentas = cuentas
+
+    async def execute(self, _q):
+        return SimpleNamespace(scalars=lambda: iter(self.cuentas))
+
+
+def test_a_quien_cita_cada_tema(modulos):
+    """2026-12-31: se elige en Administración; solo cuentas activas y, sin nadie, el aviso sale sin citar."""
+    chat, _ = modulos
+    eva = SimpleNamespace(nombre_usuario="eva", nombres="Eva María", nombre_completo="Eva María Ruiz")
+    sin = SimpleNamespace(nombre_usuario="sin", nombres="", nombre_completo="Sin Telegram")
+
+    def fijar(clave, usuarios, *cuentas):
+        return asyncio.run(api.fijar_citas(clave, api.Citas(usuarios=usuarios), _usuario(), _SesionCuentas(*cuentas)))
+    assert fijar("documentos-listos", ["eva", "eva"], eva)["citas"] == [{"usuario": "eva", "nombre": "Eva"}]
+    assert fijar("documentos-listos", [])["citas"] == [] and chat.citas == {"documentos-listos": []}
+    for clave, usuarios, cuentas, codigo in (("nada", [], (), 404), ("x", ["cesada"], (), 422), ("x", ["sin"], (sin,), 422)):
+        with pytest.raises(HTTPException) as e:
+            fijar(clave, usuarios, *cuentas)
+        assert e.value.status_code == codigo

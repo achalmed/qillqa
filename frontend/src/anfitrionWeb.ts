@@ -15,7 +15,7 @@
 import { createElement, lazy, type ComponentType } from 'react'
 import { activarAnfitrionWeb, type AnfitrionWeb } from '@qillqa/tiqsi'
 import { publicarCuenta, registrarApertura } from './actividad'
-import { EVENTO_CACHE, api, apiPdf, cerrarSesion, descargarArchivo, descargarBlob, leyendoDeCache, subirArchivo, traerArchivo } from './api'
+import { EVENTO_CACHE, api, apiPdf, cerrarSesion, descargarArchivo, descargarBlob, lecturasEnVivo, leyendoDeCache, subirArchivo, traerArchivo } from './api'
 import { cerrarAvisosDe, pushActivoAqui, resincronizarAvisos } from './avisosPush'
 import { avisoBreve } from './avisoBreve'
 import { normalizarCuenta, olvidarArchivos } from './cachelecturas'
@@ -38,8 +38,8 @@ import { enMarco } from './vista'
 import { esInstanciaPrueba } from './entornoPrueba'
 import { esSuDueno } from './fondo'
 import { DESDE_MENU } from './navegacion'
-import { MODO, PALETA, PALETA_OSCURA } from './paleta'
-import { tema, temaOscuro } from './theme'
+import { MODO, PALETA, PALETA_OSCURA, TEMA, moduloEnPantalla, paletaDe } from './paleta'
+import { tema, temaDe, temaOscuro } from './theme'
 import { guardarPreferencia, leerPreferencias, preferenciasInmediatas } from './preferencias'
 import { alCambiarCola, cuerpoDe, encolar, encolarEscritura, enEspera, pendientes, sincronizar } from './sinconexion'
 import { guardarHandle, guardarMapa, leerHandle, olvidarHandle } from './sync/almacen'
@@ -92,6 +92,7 @@ const deTareas = <K extends 'DialogoTarea' | 'DialogoEvento' | 'DialogoPegarTare
 activarAnfitrionWeb({
   nombre: 'Qillqa',
   api,
+  lecturasEnVivo,
   token: () => localStorage.getItem('qillqa_token'),
   rol: () => localStorage.getItem('qillqa_rol') ?? '',
   cerrarSesion,
@@ -175,6 +176,10 @@ activarAnfitrionWeb({
       return 'partida'
     },
     'recibidos.ficha': (id: number | string) => api(`/api/entradas/${id}`),
+    // El documento que convoca una actividad (2026-12-31): la Agenda lo lee, muestra su PDF y lo registra al agendar.
+    'recibidos.analizar': async (archivo: File) => (await import('@qillqa/punku/publico')).analizarDocumento(archivo),
+    'recibidos.registrar': async (...a: Parameters<typeof import('@qillqa/punku/publico').registrarDocumento>) =>
+      (await import('@qillqa/punku/publico')).registrarDocumento(...a),
     'pegado.registrar': async (datos: Parameters<typeof import('./pegar').registrarPegado>[0]) =>
       (await import('./pegar')).registrarPegado(datos),
     'chat.texto_de_mensaje': async (mid: number | string) => (await import('./pegar')).textoDeMensaje(mid),
@@ -315,10 +320,11 @@ activarAnfitrionWeb({
   modo: MODO,
   // Los editores de Prensa (marcos de HTML suelto) se pintan siempre oscuros, con la oscura de Qillqa y su letra
   // (Edison 2026-10-27: «editores siempre oscuros»); la leen de `window.tiqsiTema`.
-  paletaOscura: PALETA_OSCURA as unknown as Record<string, string>,
+  // En el tema de color, lo siempre oscuro lleva el matiz del módulo en pantalla: se lee al pintar.
+  get paletaOscura() { return (TEMA === 'color' ? paletaDe(moduloEnPantalla(), true) : PALETA_OSCURA) as unknown as Record<string, string> },
   fuente: String(tema.typography.fontFamily),
   // Lo que se muestra oscuro en los dos modos (Edison 2026-10-27: la Mediateca y el kit de transmisiones), con
   // `SiempreOscuro` de Tiqsi.
-  temaOscuro,
+  get temaOscuro() { return TEMA === 'color' ? temaDe(moduloEnPantalla(), true) : temaOscuro },
   almacen: { guardarHandle, leerHandle, olvidarHandle },
 })

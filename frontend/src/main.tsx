@@ -12,7 +12,10 @@ import { tema } from './theme'
 import { registrarServiceWorker } from './sinconexion'
 import { iniciarAtrasCierra } from './atras'
 import { iniciarHistorialDePanel } from './historialPanel'
+import { iniciarMismoLugar } from './mismoLugar'
 import { marcarMontada, vigilarTrozos } from './arranque'
+import { comprobarServidor, convieneComprobar } from './sesion.ts'
+import { iniciarCopiaEquipo } from './copia/copiaEquipo.ts'
 import { enTelegram, ingresar, prepararWebView } from './miniAppTelegram'
 import MarcoVista from './componentes/MarcoVista'
 import MarcoDividido from './componentes/MarcoDividido'
@@ -25,6 +28,8 @@ import { enMarco, leerVista } from './vista'
 registrarServiceWorker()
 // En un panel de la vista dividida, volver es volver en ESE panel y no en el que navegó por último (historialPanel.ts).
 iniciarHistorialDePanel()
+// Y al maximizarlo o devolverlo, se queda en lo que se estaba leyendo (mismoLugar.ts).
+iniciarMismoLugar()
 // Atrás del celular cierra primero el diálogo, menú u hoja abierta (atras.ts).
 iniciarAtrasCierra()
 // Un trozo que ya no existe (otra publicación) recarga una vez en vez de dejar la página en blanco.
@@ -46,7 +51,10 @@ async function sesionDeTelegram(): Promise<void> {
   }
 }
 
-void sesionDeTelegram().finally(pintar)
+// Con la sesión vencida se pregunta primero si el servidor está: si no está, se abre con lo guardado (sesion.ts).
+void sesionDeTelegram().then(() => (convieneComprobar() ? comprobarServidor() : undefined)).finally(pintar)
+// La copia del equipo: solo en la ventana de afuera y nunca dentro de Telegram (copia/copiaEquipo.ts).
+if (!enMarco() && !enTelegram()) iniciarCopiaEquipo()
 
 function pintar(): void {
   createRoot(document.getElementById('root')!).render(

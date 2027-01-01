@@ -62,7 +62,7 @@ Node corre JavaScript fuera del navegador; **npm** instala las librerías de la 
 corre sus tareas, declaradas en `frontend/package.json` bajo `"scripts"`:
 
 ```bash
-node --version       # v22.23.3 al 2026-11-14 (lo instala nvm, en ~/.nvm)
+node --version       # v22.24.0 al 2026-12-27 (lo instala nvm, en ~/.nvm)
 grep -A5 '"scripts"' frontend/package.json
 ```
 

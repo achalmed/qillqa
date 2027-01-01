@@ -6,7 +6,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined'
 import { createElement } from 'react'
-import { MODO as MODO_ACTUAL, PALETA as PALETA_ACTUAL, PALETA_OSCURA, type Paleta } from './paleta'
+import { MODO as MODO_ACTUAL, PALETA as PALETA_ACTUAL, PALETA_OSCURA, TEMA, paletaDe, type Paleta } from './paleta'
 import type { Modo } from './apariencia'
 import { ESCALA, OBJETIVO, PESO, RADIO } from './diseno'
 
@@ -127,7 +127,7 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
             '&:active:not(.Mui-disabled)': { transform: 'scale(.97)' },
             '@media (prefers-reduced-motion: reduce)': { '&:active:not(.Mui-disabled)': { transform: 'none' } } },
           outlined: { borderColor: PALETA.bordeFuerte, '&:hover': { borderColor: PALETA.textoTenue, backgroundColor: PALETA.primarioSuave } },
-          outlinedPrimary: { color: PALETA.texto },
+          outlinedPrimary: { color: PALETA.primario },
           text: { '&:hover': { backgroundColor: PALETA.primarioSuave } },
           // El botón chico, nunca por debajo de 24 px (WCAG 2.5.8; MUI lo dejaba en 23 en el escritorio).
           // El grande, en el paso de 16 px: MUI lo dejaba en 15 (0,9375rem), fuera de la escala (2026-11-14).
@@ -219,9 +219,9 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
       MuiTab: { styleOverrides: { root: { textTransform: 'none', minHeight: 36, fontWeight: PESO.normal, color: PALETA.textoSecundario, '&.Mui-selected': { color: PALETA.texto, fontWeight: PESO.destacado }, [TAB]: { minWidth: 0, padding: '6px 10px', fontSize: ESCALA.nota }, [TACTIL]: { minHeight: 44 } } } },
       // Las burbujas de número, en el peso de destacar y nunca por debajo de la escala.
       MuiBadge: { styleOverrides: { badge: { fontWeight: PESO.destacado, fontSize: ESCALA.pequeno } } },
-      MuiTabs: { styleOverrides: { root: { minHeight: 36, [TACTIL]: { minHeight: 44 } }, indicator: { height: 2, borderRadius: 2, backgroundColor: PALETA.texto } } },
+      MuiTabs: { styleOverrides: { root: { minHeight: 36, [TACTIL]: { minHeight: 44 } }, indicator: { height: 2, borderRadius: 2, backgroundColor: PALETA.primario } } },
       MuiBottomNavigation: { styleOverrides: { root: { backgroundColor: PALETA.superficie } } },
-      MuiBottomNavigationAction: { styleOverrides: { root: { color: PALETA.textoTenue, '&.Mui-selected': { color: PALETA.texto } } } },
+      MuiBottomNavigationAction: { styleOverrides: { root: { color: PALETA.textoTenue, '&.Mui-selected': { color: PALETA.primario } } } },
       // Avisos: una tarjeta blanca de borde fino con el icono en el tono (nada de fondos pastel ni
       // franjas laterales). Sin triángulos: el aviso es un círculo con «!», como en macOS.
       MuiAlert: {
@@ -249,7 +249,9 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
           standardSuccess: { '& .MuiAlert-icon': { color: PALETA.exito } },
           // Los avisos flotantes (variant="filled", en Snackbar): todos en tinta con el icono en su tono,
           // nunca un relleno de color con texto blanco (2026-10-19).
-          filled: { backgroundColor: PALETA.texto, color: PALETA.sobrePrimario, '& .MuiAlert-icon': { opacity: 1 }, '& .MuiAlert-action': { color: PALETA.sobrePrimario } },
+          filled: { backgroundColor: PALETA.texto, color: PALETA.sobrePrimario, '& .MuiAlert-icon': { opacity: 1 }, '& .MuiAlert-action': { color: PALETA.sobrePrimario },
+            // Su botón, claro sobre la tinta: con el color de los avisos blancos no se veía (2027-01-01).
+            '& .MuiButton-text.MuiButton-colorInherit': { color: PALETA.sobrePrimario } },
           filledInfo: { backgroundColor: PALETA.texto, color: PALETA.sobrePrimario },
           filledSuccess: { backgroundColor: PALETA.texto, '& .MuiAlert-icon': { color: PALETA.exito } },
           filledWarning: { backgroundColor: PALETA.texto, '& .MuiAlert-icon': { color: PALETA.aviso } },
@@ -395,3 +397,29 @@ export function crearTema(PALETA: Paleta, MODO: Modo) {
 
 export const tema = crearTema(PALETA_ACTUAL, MODO_ACTUAL)
 export const temaOscuro = MODO_ACTUAL === 'oscuro' ? tema : crearTema(PALETA_OSCURA, 'oscuro')
+
+// El tema de color (2026-12-24; color.ts): cada módulo tiene el suyo, hecho de su paleta. Se crean al entrar por
+// primera vez a cada módulo y se guardan; en el monocromático son los dos de siempre.
+const temasDeModulo = new Map<string, ReturnType<typeof crearTema>>()
+export function temaDe(modulo: string, oscuro = false): ReturnType<typeof crearTema> {
+  if (TEMA !== 'color') return oscuro ? temaOscuro : tema
+  const modo: Modo = oscuro ? 'oscuro' : MODO_ACTUAL
+  const clave = `${modulo}:${modo}`
+  let t = temasDeModulo.get(clave)
+  if (!t) temasDeModulo.set(clave, (t = crearTema(paletaDe(modulo, oscuro), modo)))
+  return t
+}
+
+const temasFijos = new Map<ReturnType<typeof crearTema>, () => ReturnType<typeof crearTema>>()
+/**
+ * El tema de un módulo para el `ThemeProvider` del Marco, siempre el MISMO objeto (2026-12-28, Edison: «está cargando lento
+ * cada vez que edito»). MUI 5.18 copia el tema en cada pintada del proveedor (le añade `vars: null`), y un tema nuevo repinta
+ * todo lo que hay debajo: con cada guardado, aviso o cambio de presencia se repintaba la pantalla entera, en el informe de la
+ * Semana 18 000 componentes. Dado como función no lo copia. Lo mide pruebas/temaFijo.test.ts.
+ */
+export function temaFijoDe(modulo: string, oscuro = false): () => ReturnType<typeof crearTema> {
+  const t = temaDe(modulo, oscuro)
+  let f = temasFijos.get(t)
+  if (!f) temasFijos.set(t, (f = () => t))
+  return f
+}

@@ -33,12 +33,13 @@ import { enEspacioPersonal } from './contextoEmisor.ts'
 
 // --- reglas puras (probadas en pruebas/sinconexion.test.ts) -----------------------------------
 
-/** Lecturas JSON que se guardan como mucho, y tamaño máximo de cada una. */
-export const LIMITE_JSON = 2500
+/** Lecturas JSON que se guardan como mucho, y tamaño máximo de cada una. Desde el 2026-12-25 cabe la copia entera del
+ *  equipo (copia/copiaEquipo.ts): con los topes de antes (2500 y 200 archivos) la poda se la habría comido. */
+export const LIMITE_JSON = 15_000
 export const LIMITE_ENTRADA = 8 * 1024 * 1024
 /** Archivos (PDF, imágenes del chat): cuántos y cuánto en total; uno solo no pasa de LIMITE_ARCHIVO. */
-export const LIMITE_ARCHIVOS = 200
-export const LIMITE_BYTES_ARCHIVOS = 500 * 1024 * 1024
+export const LIMITE_ARCHIVOS = 5000
+export const LIMITE_BYTES_ARCHIVOS = 1800 * 1024 * 1024
 export const LIMITE_ARCHIVO = 30 * 1024 * 1024
 
 const NUNCA = [
@@ -47,6 +48,7 @@ const NUNCA = [
   /^\/api\/contrasenas/, // el módulo Contraseñas
   /^\/api\/reuniones/, // lo dicho en una reunión se queda en el servidor: borrarla es borrarla
   /^\/api\/presencia/, // quién está en línea: sin servidor sería mentira
+  /^\/api\/(personal\/visible|pegar\/generador)(\?|$)/, // un permiso: una copia vieja cerraba la pantalla a su dueño (2027-01-01)
   /^\/api\/health/,
   /^\/api\/fototeca/, // originales de varios MB y miniaturas por cada ajuste
   /^\/api\/chat\/ws/,
@@ -135,6 +137,8 @@ interface Registro extends Indice {
 export interface Almacen {
   leer(clave: string): Promise<Registro | undefined>
   escribir(r: Registro): Promise<void>
+  /** Varios de una vez, sin pisar lo que se guardó después de `inicio` (una escritura propia, más nueva). */
+  escribirLote(rs: Registro[], inicio: number): Promise<void>
   tocar(clave: string, usado_en: number): Promise<void>
   indice(): Promise<Indice[]>
   borrar(claves: string[]): Promise<void>
@@ -146,6 +150,7 @@ export function almacenEnMemoria(): Almacen {
   return {
     leer: async (c) => m.get(c),
     escribir: async (r) => void m.set(r.clave, r),
+    escribirLote: async (rs, inicio) => rs.forEach((r) => (m.get(r.clave)?.guardado_en ?? 0) <= inicio && m.set(r.clave, { ...r, usado_en: m.get(r.clave)?.usado_en ?? r.usado_en })),
     tocar: async (c, u) => {
       const r = m.get(c)
       if (r) r.usado_en = u
@@ -194,6 +199,23 @@ function almacenIndexedDB(): Almacen | null {
       await tx([DATOS, INDICE], 'readwrite', (t) => {
         t.objectStore(DATOS).put(r)
         t.objectStore(INDICE).put({ clave, cuenta, tipo, tam, usado_en })
+      })
+    },
+    escribirLote: async (rs, inicio) => {
+      if (!rs.length) return
+      await tx([DATOS, INDICE], 'readwrite', (t) => {
+        const datos = t.objectStore(DATOS)
+        const indice = t.objectStore(INDICE)
+        for (const r of rs) {
+          const previo = datos.get(r.clave) as IDBRequest<Registro | undefined>
+          previo.onsuccess = () => {
+            if ((previo.result?.guardado_en ?? 0) > inicio) return
+            datos.put(r)
+            const enIndice = indice.get(r.clave) as IDBRequest<Indice | undefined>
+            enIndice.onsuccess = () =>
+              indice.put({ clave: r.clave, cuenta: r.cuenta, tipo: r.tipo, tam: r.tam, usado_en: enIndice.result?.usado_en ?? r.usado_en })
+          }
+        }
       })
     },
     tocar: async (clave, usado_en) => {
@@ -273,7 +295,8 @@ async function escribir(r: Omit<Registro, 'clave' | 'cuenta' | 'usado_en' | 'gua
   const ahora = Date.now()
   await usar((a) => a.escribir({ ...r, clave: claveDe(cuenta, ruta), cuenta, usado_en: ahora, guardado_en: ahora }))
   escrituras += 1
-  if (r.tipo === 'archivo' || escrituras % 25 === 0) await podar()
+  // Podar lee el índice entero: con miles de entradas, cada tanto y no en cada PDF.
+  if (escrituras % (r.tipo === 'archivo' ? 10 : 50) === 0) await podar()
 }
 
 async function leer(ruta: string): Promise<Registro | undefined> {
@@ -299,6 +322,48 @@ export async function guardar(ruta: string, datos: unknown, tam = 0): Promise<vo
   }
 }
 
+/** Guarda de una vez lo que trajo la copia del equipo (copia/copiaEquipo.ts). Lo que nadie abrió entra como lo primero en
+ *  irse si falta sitio (`usado_en` 1), y no pisa lo que la persona guardó mientras el lote venía en camino. */
+export async function guardarLote(lote: { ruta: string; datos: unknown }[], inicio: number): Promise<void> {
+  const cuenta = leerCuenta()
+  if (!cuenta || !lote.length) return
+  const ahora = Date.now()
+  const registros = lote.filter((l) => cacheable(l.ruta)).map((l): Registro => (
+    { tipo: 'json', datos: l.datos, tam: 0, clave: claveDe(cuenta, l.ruta), cuenta, usado_en: 1, guardado_en: ahora }))
+  // Directo, sin `usar`: si falta sitio, la copia se detiene; no debe pasar a memoria lo que la persona está usando.
+  await almacen.escribirLote(registros, inicio)
+}
+
+/** Cambia lo guardado de las lecturas que empiezan así (un cambio hecho sin servidor). `cambiar` devuelve los datos
+ *  nuevos, o null para dejarla como está. */
+export async function modificar(prefijos: string[], cambiar: (datos: unknown, ruta: string) => unknown): Promise<void> {
+  const cuenta = leerCuenta()
+  if (!cuenta) return
+  for (const ruta of await clavesGuardadas()) {
+    if (!prefijos.some((p) => ruta.startsWith(p))) continue
+    const r = await usar((a) => a.leer(claveDe(cuenta, ruta))).catch(() => undefined)
+    if (r?.tipo !== 'json') continue
+    const datos = cambiar(r.datos, ruta)
+    if (datos !== null) await usar((a) => a.escribir({ ...r, datos })).catch(() => undefined)
+  }
+}
+
+/** Las rutas que esta cuenta ya tiene guardadas en este equipo; con `tipo`, solo las lecturas o solo los archivos. */
+export async function clavesGuardadas(tipo?: Indice['tipo']): Promise<Set<string>> {
+  const cuenta = leerCuenta()
+  const todas = await usar((a) => a.indice()).catch(() => [])
+  return new Set(todas.filter((e) => e.cuenta === cuenta && (!tipo || e.tipo === tipo)).map((e) => e.clave.slice(cuenta.length + 1)))
+}
+
+/** Las lecturas que la persona abrió en los últimos quince días, la más reciente primero. */
+export async function usadasHacePoco(cuantas: number): Promise<string[]> {
+  const cuenta = leerCuenta()
+  const desde = Date.now() - 15 * 24 * 3600_000
+  const todas = await usar((a) => a.indice()).catch(() => [])
+  return todas.filter((e) => e.cuenta === cuenta && e.tipo === 'json' && e.usado_en > desde)
+    .sort((a, b) => b.usado_en - a.usado_en).slice(0, cuantas).map((e) => e.clave.slice(cuenta.length + 1))
+}
+
 /** La última copia conocida de una lectura, o null. */
 export async function recuperar<T>(ruta: string): Promise<{ datos: T; guardado_en: number } | null> {
   if (!cacheable(ruta)) return null
@@ -311,12 +376,13 @@ export async function recuperar<T>(ruta: string): Promise<{ datos: T; guardado_e
 }
 
 /** Guarda un archivo ya abierto (PDF, imagen del chat) para verlo sin red. */
-export async function guardarArchivo(ruta: string, blob: Blob): Promise<void> {
-  if (!archivoGuardable(ruta) || blob.size > LIMITE_ARCHIVO) return
+export async function guardarArchivo(ruta: string, blob: Blob): Promise<boolean> {
+  if (!archivoGuardable(ruta) || blob.size > LIMITE_ARCHIVO) return false
   try {
     await escribir({ tipo: 'archivo', blob, tipoMime: blob.type, tam: blob.size }, ruta)
+    return true
   } catch {
-    /* idem */
+    return false // sin sitio
   }
 }
 
@@ -330,8 +396,8 @@ export async function recuperarArchivo(ruta: string): Promise<{ blob: Blob; guar
   }
 }
 
-/** Borra las copias de estos archivos (los que ya están en la carpeta sincronizada, 2026-10-18:
- *  no se guardan dos veces). */
+/** Borra las copias de estas rutas: los archivos que ya están en la carpeta sincronizada (2026-10-18: no se guardan dos
+ *  veces) y lo de un módulo que ya no se guarda en este equipo (2026-12-25). */
 export async function olvidarArchivos(rutas: string[]): Promise<void> {
   const cuenta = leerCuenta()
   if (!cuenta || !rutas.length) return

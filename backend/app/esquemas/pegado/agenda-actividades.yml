@@ -45,6 +45,7 @@ bloques:
       etiqueta: Fin
       tipo: fecha_hora
       destino: fin
+      ayuda: "AAAA-MM-DD HH:MM; en un periodo de varios días (la Semana de representación, una feria), solo la fecha de su ÚLTIMO día, con todo_el_dia: true: es una sola actividad, no una por día"
     todo_el_dia:
       etiqueta: Todo el día
       tipo: booleano

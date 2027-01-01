@@ -37,6 +37,8 @@ export interface Institucion {
   notas: string
   origen: string
   categoria: string
+  /** Qué clase de poder u organismo es, según su norma (`CLASES_INST`); vacío si no se dijo. */
+  clase?: string
   orden: number
   fuente: string
   url_fuente: string
@@ -132,7 +134,7 @@ export const INST_VACIA: Institucion = {
   id: 0, nombre: '', siglas: '', tipo: 'otro', sector: '', nivel_gobierno: '',
   parent_id: null, region: '', departamento: '', provincia: '', distrito: '', centro_poblado: '', ubigeo: '', url_oficial: '', url_mesa_partes: '', email: '',
   telefono: '', direccion: '', ruc: '', activo: true, notas: '', origen: 'manual',
-  categoria: '', orden: 0, fuente: '', url_fuente: '', fecha_consulta: '', norma: '', horario: '', email_mesa_partes: '',
+  categoria: '', clase: '', orden: 0, fuente: '', url_fuente: '', fecha_consulta: '', norma: '', horario: '', email_mesa_partes: '',
 }
 export const PERS_VACIA: Persona = {
   id: 0, nombre: '', cargo: '', tratamiento: '', institucion_id: null,
@@ -147,7 +149,8 @@ export const TIPO_INST: Record<string, { uno: string; varios: string }> = {
   autonomo: { uno: 'Organismo autónomo', varios: 'Organismos autónomos' },
   ministerio: { uno: 'Ministerio', varios: 'Ministerios' },
   organismo: { uno: 'Organismo público', varios: 'Organismos públicos' },
-  regulador: { uno: 'Regulador / superintendencia', varios: 'Reguladores y superintendencias' },
+  // Solo los cuatro de la Ley 27332 (2026-12-25): una superintendencia es un organismo público.
+  regulador: { uno: 'Organismo regulador', varios: 'Organismos reguladores' },
   region: { uno: 'Gobierno regional', varios: 'Gobiernos regionales' },
   municipalidad: { uno: 'Municipalidad', varios: 'Municipalidades' },
   universidad: { uno: 'Universidad', varios: 'Universidades' },
@@ -158,7 +161,24 @@ export const TIPO_INST: Record<string, { uno: string; varios: string }> = {
   unidad: { uno: 'Unidad orgánica', varios: 'Unidades orgánicas' },
   programa: { uno: 'Programa', varios: 'Programas' },
   proyecto: { uno: 'Proyecto', varios: 'Proyectos' },
+  // Sindicatos, asociaciones y gremios: sin su tipo aquí salían primero en la lista, antes que los poderes del Estado.
+  organizacion: { uno: 'Organización', varios: 'Organizaciones' },
   otro: { uno: 'Otro', varios: 'Otros' },
+}
+/** Las clases dentro de un tipo (las mismas de backend/app/servicios/clasificacion_estado.py): `tipo` es a quién se le ofrece. */
+export const CLASES_INST: Record<string, { uno: string; varios: string; corto: string; tipo: string }> = {
+  legislativo: { uno: 'Poder Legislativo', varios: 'Poder Legislativo', corto: 'Poder Legislativo', tipo: 'poder' },
+  ejecutivo: { uno: 'Poder Ejecutivo', varios: 'Poder Ejecutivo', corto: 'Poder Ejecutivo', tipo: 'poder' },
+  judicial: { uno: 'Poder Judicial', varios: 'Poder Judicial', corto: 'Poder Judicial', tipo: 'poder' },
+  ejecutor: { uno: 'Organismo público ejecutor', varios: 'Ejecutores', corto: 'Organismo ejecutor', tipo: 'organismo' },
+  tecnico: { uno: 'Organismo técnico especializado', varios: 'Técnicos especializados', corto: 'Organismo técnico especializado', tipo: 'organismo' },
+}
+/** Lo que es, en una línea: la clase si se sabe («Organismo ejecutor») y si no, el tipo. */
+export const queEs = (i: { tipo: string; clase?: string }) => (i.clase && CLASES_INST[i.clase]?.corto) || tipoUno(i.tipo)
+/** El filtro de tipo de la lista: un tipo («organismo») o una de sus clases («organismo:ejecutor»). */
+export const casaTipo = (i: { tipo: string; clase?: string }, filtro: string) => {
+  const [tipo, clase] = filtro.split(':')
+  return !filtro || (i.tipo === tipo && (!clase || i.clase === clase))
 }
 /** Orden de presentación (del Estado hacia sus dependencias). */
 export const ORDEN_TIPOS = Object.keys(TIPO_INST)
@@ -186,8 +206,17 @@ export const conDosPuntos = (t: string) => {
 /** Para leerlo junto al nombre: «Señor Óscar…», sin los dos puntos. */
 export const tratamientoLegible = (t: string) => t.trim().replace(/:$/, '')
 
-/** Una entidad es la cabeza (sin padre); el resto son sus dependencias. */
-export const esEntidad = (i: Institucion) => i.parent_id === null
+/** Cuál queda elegida cuando la lista cambia. La que se abrió a propósito (`abierta`: un enlace, una ruta) no se pisa aunque
+ *  la lista no la enseñe, por más veces que se relea; si no, sigue la que estaba o entra la primera. */
+export function elegidaEn(lista: readonly { id: number }[], actual: number | null, abierta: number | null): number | null {
+  if (!lista.length) return null
+  return actual !== null && (actual === abierta || lista.some((i) => i.id === actual)) ? actual : lista[0].id
+}
+
+/** Una entidad es la que no depende de nadie o un ORGANISMO ADSCRITO, que tiene su propia mesa de partes, su RUC y su
+ *  reglamento; el resto son dependencias. La misma regla del servidor (`avance.es_entidad`): antes aquí solo contaban las
+ *  sin padre y el filtro decía que había una sola reguladora (2026-12-25). */
+export const esEntidad = (i: Pick<Institucion, 'parent_id' | 'categoria'>) => i.parent_id === null || i.categoria === 'adscrito'
 
 export interface Requisito {
   clave: string
@@ -276,8 +305,11 @@ export function siglasPropuestas(nombre: string): string {
 
 const TIPOS_POR_NOMBRE: [RegExp, string][] = [
   [/^municipalidad/, 'municipalidad'], [/^gobierno regional/, 'region'], [/^universidad/, 'universidad'],
-  [/^ministerio/, 'ministerio'], [/^(congreso|camara|senado|poder judicial|presidencia|tribunal constitucional)/, 'poder'],
-  [/^(superintendencia|organismo supervisor|organismo regulador|osinergmin|osiptel|sunass|ositran)/, 'regulador'],
+  [/^ministerio/, 'ministerio'], [/^(congreso|poder judicial|presidencia de la republica)/, 'poder'], [/^(camara|senado)/, 'organo'],
+  // Reguladores, solo los cuatro de la Ley 27332: las demás superintendencias son organismos públicos (la SBS, autónoma).
+  [/^(organismo regulador|osinergmin|osiptel|sunass|ositran|superintendencia nacional de servicios de saneamiento|organismo supervisor de (la inversion|inversion))/, 'regulador'],
+  [/^(superintendencia de banca|tribunal constitucional|junta nacional de justicia|oficina nacional de procesos|registro nacional de identificacion)/, 'autonomo'],
+  [/^(superintendencia|organismo supervisor|procuraduria general)/, 'organismo'],
   [/^(defensoria|contraloria|jurado nacional|onpe|reniec|ministerio publico|fiscalia|banco central)/, 'autonomo'],
   [/^(direccion|gerencia|subgerencia|departamento)/, 'direccion'], [/^(oficina|secretaria)/, 'oficina'],
   [/^(unidad|ugel|area|division)/, 'unidad'], [/^programa/, 'programa'], [/^proyecto/, 'proyecto'],

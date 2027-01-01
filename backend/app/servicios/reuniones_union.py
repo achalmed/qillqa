@@ -28,7 +28,12 @@ FORMATOS = {
     "audio/mp4": ("m4a", "mov"),
     "audio/aac": ("aac", "aac"),
 }
-LECTOR = {ext: lector for ext, lector in FORMATOS.values()}
+# Un audio (o un video) que se sube ya grabado (2026-12-24): su extensión → lector, igual de forzado. Lo que no esté
+# aquí no se recibe.
+DE_ARCHIVO = {"mp3": "mp3", "m4a": "mov", "mp4": "mov", "mov": "mov", "3gp": "mov", "aac": "aac", "wav": "wav",
+              "ogg": "ogg", "oga": "ogg", "opus": "ogg", "webm": "matroska", "mkv": "matroska", "flac": "flac",
+              "amr": "amr", "wma": "asf"}
+LECTOR = DE_ARCHIVO | {ext: lector for ext, lector in FORMATOS.values()}
 
 
 @dataclass(frozen=True)

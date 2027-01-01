@@ -19,13 +19,14 @@ from types import SimpleNamespace
 from tiqsi import Anfitrion, Manifiesto
 from tiqsi import puertos as marcadores
 
-from app.api import admin, anuncios, auth, directorio, grafo, health, notificaciones, openproject, presencia
+from app.api import admin, anuncios, auth, conocimiento, directorio, grafo, health, notificaciones, openproject, presencia
 from app.api import acerca as api_acerca
 from app.api import biblioteca as api_biblioteca
 from app.api import consolidados as api_consolidados
 from app.api import adhesivas as api_adhesivas
 from app.api import consultas as api_consultas
 from app.api import contrasenas as api_contrasenas
+from app.api import copia as api_copia
 from app.api import exportar as api_exportar
 from app.api import llaves_acceso as api_llaves
 from app.api import modulos as api_modulos
@@ -35,7 +36,9 @@ from app.api import perfil as api_perfil
 from app.api import push as api_push
 from app.api import bot as api_bot
 from app.api import almacenamiento as api_almacenamiento
+from app.api import motores as api_motores
 from app.api import vista as api_vista
+from app.servicios import motores as servicio_motores
 from app.api import reglas as api_reglas
 from app.api import reuniones as api_reuniones
 from app.api import telefono as api_telefono
@@ -50,6 +53,7 @@ from app.servicios import contratos_plataforma as contratos
 from app.servicios import avisos_chat
 from rikchay import manifiesto as fototeca_manifiesto
 from app.servicios import directorio_contrato, plataforma_contrato, registro_chat
+from app.servicios.conocimiento import competencia
 from qillqasqa import manifiesto as qillqasqa_manifiesto
 from app.servicios import biblioteca as svc_biblioteca
 from app.servicios import grafo as svc_grafo
@@ -62,8 +66,11 @@ from yupay import manifiesto as rendicion_manifiesto
 from minka import manifiesto as minka_manifiesto
 from rimay import manifiesto as rimay_manifiesto
 from punku import manifiesto as punku_manifiesto
+from marcadores import manifiesto as bookmarks_manifiesto
+from promptlab import manifiesto as promptlab_manifiesto
 from raphi import config as raphi_config
 from raphi import manifiesto as raphi_manifiesto
+from ruray import comun as ruray_comun
 from yachay import config as yachay_config
 from yachay import manifiesto as yachay_manifiesto
 from app.servicios import modulos as svc_modulos
@@ -75,6 +82,14 @@ from app.config import raiz_raphi, raiz_yachay, url_raphi, url_yachay
 # (sin esto usaría SQLite en la carpeta de Raphi escritorio). Su configuración se lee de nuevo con ellas.
 os.environ.setdefault("RAPHI_DATABASE_URL", url_raphi())
 os.environ.setdefault("RAPHI_DIR", str(raiz_raphi()))
+# El recorte de figuras de Raphi usa el modelo y el entorno que ya tiene el editor de piezas (Ruray): uno para todos.
+def _fondo_de_ruray() -> tuple | None:
+    modelo = ruray_comun.modelo_fondo()
+    return (ruray_comun.python_fondo(), ruray_comun.raiz() / "editor" / "quitar_fondo.py", modelo) if modelo else None
+
+
+servicio_motores.fuente_fondo = _fondo_de_ruray
+servicio_motores.enlazar_fondo()
 raphi_config.recargar()
 # Inteligencia Legislativa (Yachay Y1, 2026-10-27): su base y su caché salen de las de Qillqa si el .env no las fija.
 os.environ.setdefault("YACHAY_DATABASE_URL", url_yachay())
@@ -118,6 +133,16 @@ async def _al_reapuntar(evento) -> None:
         await sesion.commit()
 
 
+async def _aplicar_motores(_anfitrion) -> None:
+    """Lo que se apagó y los trabajos a la vez de Administración › Motores, antes del primer trabajo de Raphi."""
+    from app.db import SesionAsincrona
+    from app.modelos import Ajuste
+
+    async with SesionAsincrona() as sesion:
+        fila = await sesion.get(Ajuste, {"despacho_id": 1, "clave": servicio_motores.CLAVE})
+        servicio_motores.aplicar(fila.valor if fila else None)
+
+
 async def _recordatorios_adhesivas(anfitrion) -> None:
     """Los recordatorios de las notas adhesivas (2026-12-13): una vuelta cada cinco minutos; un fallo no toca la API."""
     from app.servicios import adhesivas
@@ -136,6 +161,13 @@ async def _openproject(_anfitrion) -> None:
     from app.servicios import openproject_sync
 
     await openproject_sync.bucle()
+
+
+async def _novedades_directorio(_anfitrion) -> None:
+    """Lo que las fuentes oficiales publicaron sobre las entidades (2026-12-25): una vuelta al día, solo propuestas."""
+    from app.servicios.conocimiento import almacen_seguimiento
+
+    await almacen_seguimiento.bucle()
 
 
 async def _reuniones(_anfitrion) -> None:
@@ -165,11 +197,13 @@ def _m(mid: str, nombre: str, routers: list, proyecto: str, **resto) -> Manifies
 MODULOS: list[Manifiesto] = [
     _m("nucleo", "Núcleo de la plataforma", [
         health.router, api_acerca.router, auth.router, api_llaves.router, notificaciones.router, anuncios.router, presencia.router,
-        api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_bot.router, api_almacenamiento.router, api_vista.router, api_push.router,
+        api_uso.router, admin.router, api_pegar.router, api_reglas.router, api_bot.router, api_almacenamiento.router, api_motores.router, api_vista.router, api_push.router,
         api_perfil.router, api_modulos.router, api_tokens_carga.router, api_tokens_studios.router, api_exportar.router, api_consolidados.router,
         api_consultas.router, api_palabras.router, api_adhesivas.router, api_telefono.router,
+        api_copia.router,   # la copia del equipo para trabajar sin servidor (2026-12-25)
     ], "qillqa",
        # Los recordatorios de las notas adhesivas salen a la campana de su autor (servicios/adhesivas.py, 2026-12-13).
+       al_arrancar=[_aplicar_motores],
        tareas=[_recordatorios_adhesivas],
        # Lo que el núcleo lee de los módulos para la campana, el chat (avisos, muestras, registro), las etiquetas, la presencia y
        # los consolidados (auditoría de integraciones, 2026-11-12: se usaban sin declararse; tests/test_capacidades_en_uso.py).
@@ -208,12 +242,15 @@ MODULOS: list[Manifiesto] = [
                "conversaciones.temas_nuevos": [avisos_chat.al_sembrar_temas]}),
     # Gestión documental, Proyectos de ley y la Semana: Qillqasqa, el mismo manifiesto que cuando corre sola (Q6a).
     *qillqasqa_manifiesto.MANIFIESTOS,
-    _m("directorio", "Directorio institucional", [directorio.router], "qillqa",
+    _m("directorio", "Directorio institucional", [directorio.router, conocimiento.router], "qillqa", tareas=[_novedades_directorio],
        # Lo que se le envió y lo que se recibió de cada contacto e institución (sus fichas).
-       aprovecha=("documentos.v1", "recibidos.v1"),
+       # Las normas de El Peruano que tocan a una entidad (2026-12-25).
+       aprovecha=("documentos.v1", "recibidos.v1", "normas.v1"),
        ofrece={"personas.v1": contratos.PERSONAS_V1,
                # Lo que la Mesa de Partes lee y lleva al directorio (Punku P1a).
-               "directorio.v1": directorio_contrato.DIRECTORIO_V1}),
+               "directorio.v1": directorio_contrato.DIRECTORIO_V1,
+               # Quién ve un asunto, con el artículo que lo dice (2026-12-24, para el editor de documentos).
+               "conocimiento.v1": competencia.CONOCIMIENTO_V1}),
     punku_manifiesto.MANIFIESTO,  # la Mesa de Partes: Punku, su repositorio (punku.manifiesto)
     minka_manifiesto.MANIFIESTO,  # Tareas y Agenda: Minka, su repositorio (minka.manifiesto)
     rimay_manifiesto.MANIFIESTO,  # el chat: Rimay, su repositorio (rimay.manifiesto)
@@ -232,6 +269,10 @@ MODULOS: list[Manifiesto] = [
     raphi_manifiesto.MANIFIESTO,  # PDF, ofimática y conversión: Raphi, su repositorio (raphi.manifiesto; R6, 2026-10-27)
     # Grabar una reunión para transcribirla con Raphi (2026-12-21, Fase 13, M1 paso 6). Sin Raphi, se graba y espera.
     _m("reuniones", "Reuniones", [api_reuniones.router], "qillqa", tareas=[_reuniones], aprovecha=("pdf.v1",)),
+    # Los marcadores de su dueño (bookmarks, 2026-12-24): como el Drive, solo existen para una cuenta (404 al resto) y
+    # por eso no entran al registro de módulos que se encienden en Administración (servicios/modulos.py).
+    bookmarks_manifiesto.MANIFIESTO,
+    promptlab_manifiesto.MANIFIESTO,  # la biblioteca de prompts de su dueño: PromptLab, su repositorio; igual que los marcadores
     yachay_manifiesto.MANIFIESTO,  # Inteligencia Legislativa: Yachay, su repositorio (yachay.manifiesto; Y1, 2026-10-27)
     _m("biblioteca", "Biblioteca y Zotero", [api_biblioteca.router, api_zotero.router], "qillqa",
        # La biblioteca y Zotero para las fuentes, las citas y las notas normativas de Gestión documental (Qillqasqa Q4c).
@@ -374,6 +415,8 @@ PROYECTO["fotos"] = "tullpu"
 PROYECTO["videos"] = "kuyuy"
 PROYECTO["piezas"] = "awana"
 PROYECTO["raphi"] = "raphi"
+PROYECTO["marcadores"] = "bookmarks"
+PROYECTO["promptlab"] = "promptlab"
 PROYECTO["inteligencia"] = "yachay"
 for _q in ("documentos", "proyectos", "representacion", "hojas"):
     PROYECTO[_q] = "qillqasqa"

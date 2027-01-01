@@ -39,6 +39,13 @@ export const tonosDe = (p: Plumaje): Tonos => PLUMAS[MODO === 'oscuro' ? 'oscuro
 const PICO = MODO === 'oscuro' ? '#D1D1D6' : '#3A3A3D'
 const OJO = MODO === 'oscuro' ? '#16181A' : '#1D1D1F'
 
+/** Su ropa de fiesta (2026-12-24, Edison: «vístala mejor»): lana teñida, como la de un chullo y un poncho de la sierra. */
+const LANA = MODO === 'oscuro'
+  ? { rojo: '#D0606C', rojo2: '#A9434F', crema: '#F4EAD3', oro: '#E2BC62', agua: '#6FBFB2', tinta: '#2B2F36', azul: '#7C9BD0' }
+  : { rojo: '#A8323E', rojo2: '#7E222E', crema: '#FBF3E0', oro: '#D2A23C', agua: '#2F8F86', tinta: '#22252B', azul: '#2F4E86' }
+const conChullo = (p: Prenda) => p === 'chullo' || p === 'gala'
+const conPoncho = (p: Prenda) => p === 'poncho' || p === 'gala'
+
 const SIN_RAMA: Gesto[] = ['vuela', 'picotea', 'columpio', 'pillada']
 const CABEZA: Partial<Record<Gesto, string>> = { curiosa: 'rotate(-13deg)', lee: 'rotate(-20deg) translate(1px, 3px)', acicala: 'rotate(-46deg) translate(-4px, 12px)', dormida: 'rotate(-9deg) translateY(3px)', contenta: 'rotate(5deg)', bosteza: 'rotate(9deg)', picotea: 'rotate(-16deg) translate(-3px, 4px)' }
 
@@ -81,6 +88,7 @@ export default memo(function Dibujo({ tamano, gesto, ojo, plumaje, prenda, parpa
       {/* Cola */}
       <path d="M76 62 C88 70 99 80 106 95 C95 92 82 84 70 73 Z" fill={C.lomo2} />
       <path d="M72 66 C82 74 90 84 94 95 C84 90 75 82 66 74 Z" fill={C.lomo} />
+      <path d="M73 70 C80 76 86 83 90 90" fill="none" stroke={C.lomo2} strokeWidth="1" strokeLinecap="round" opacity=".5" />
       {/* El ala de atrás */}
       <Box component="path" d="M58 45 C64 26 78 12 94 6 C94 24 84 44 66 57 Z" fill={C.ala2} opacity={0.45}
         sx={{ transformOrigin: '60px 54px', transform: abre ? 'none' : 'rotate(84deg) scale(0.8)', transition: 'transform .35s ease', animation: abre ? `${aleteo} .13s linear infinite` : 'none' }} />
@@ -91,6 +99,7 @@ export default memo(function Dibujo({ tamano, gesto, ojo, plumaje, prenda, parpa
       {/* La cabeza, que se ladea entera con su pico, su garganta y lo que lleve puesto */}
       <Box component="g" sx={{ transformOrigin: '46px 42px', transform: CABEZA[gesto] ?? 'none', transition: 'transform .45s cubic-bezier(.3, 1.4, .5, 1)' }}>
         <path d="M29 37 C28 47 32 55 39 57 C44 52 46 45 44 38 Z" fill={C.cuello} />
+        <path d="M31.4 42 C32.6 47.4 35.2 51.4 38.6 53.4" fill="none" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" opacity=".38" />
         <path d="M23 31 C23 20 31 13 41 13 C52 13 58 21 57 31 C56 39 48 44 39 43 C30 42 23 39 23 31 Z" fill={`url(#${id}-l)`} />
         {gesto === 'bosteza' ? <><path d="M25 29 C17 25 9 20 2 14 C10 24 17 30 25 33 Z" fill={PICO} /><path d="M25 34 C18 34 11 33 4 31 C11 37 18 38 25 37 Z" fill={PICO} /></>
           : <path d="M25 31 C17 29 9 26 2 22 C10 29 17 33 25 35 Z" fill={PICO} />}
@@ -98,6 +107,27 @@ export default memo(function Dibujo({ tamano, gesto, ojo, plumaje, prenda, parpa
         <Ojo gesto={gesto} ojo={ojo} pecho={C.pecho} lomo={C.lomo} parpado={parpado} />
         {prenda === 'cresta' && (
           <g fill={C.ala2}><path d="M38 14 C35 7 36 2 40 -2 C42 3 43 8 43 13 Z" /><path d="M43 13 C43 6 47 2 52 1 C52 6 50 11 47 15 Z" fill={C.ala} /><path d="M34 15 C30 10 29 6 30 2 C35 5 38 9 39 14 Z" fill={C.ala} /></g>
+        )}
+        {conChullo(prenda) && (
+          <g>
+            <path d="M50 20.5 C55 21 58.5 23.5 58 28 C57.5 33.5 55.5 38 53 41 C50.5 37 49.2 30 50 20.5 Z" fill={LANA.rojo2} />
+            <path d="M51.2 30 C53.4 30.6 55.6 30.4 57.4 29.4" fill="none" stroke={LANA.oro} strokeWidth="1.3" strokeLinecap="round" />
+            <path d="M53 41 L52.4 47.5" stroke={LANA.oro} strokeWidth="1.3" strokeLinecap="round" /><circle cx="52.3" cy="49.2" r="2" fill={LANA.oro} />
+            <path d="M23.4 23 C21.8 11 31 3.6 41 3.6 C52 3.6 59.4 12 57.6 23 C47 19.4 34 19.4 23.4 23 Z" fill={LANA.rojo} />
+            <path d="M27.6 11.6 C35 7.4 47.4 7.4 54.4 12.2" fill="none" stroke={LANA.oro} strokeWidth="1.7" strokeLinecap="round" />
+            <path d="M25.6 14.9 C34.6 10.6 47.6 10.6 56.2 15.4" fill="none" stroke={LANA.agua} strokeWidth="1.3" strokeLinecap="round" />
+            <path d="M23.5 23 C34 19.4 47 19.4 57.5 23 L57.4 17.6 C46.6 14.4 34.4 14.4 23.7 17.6 Z" fill={LANA.crema} />
+            <path d="M25.6 20.9 l2.9 -2.7 l3 1.9 l3 -2.6 l3 2.2 l3 -2.3 l3 2.3 l3 -2.2 l3 2.6 l3 -1.9 l2.7 2.6" fill="none" stroke={LANA.rojo} strokeWidth="1.25" strokeLinejoin="round" strokeLinecap="round" />
+            <circle cx="41" cy="2.6" r="3.5" fill={LANA.crema} /><circle cx="40" cy="1.8" r="1.2" fill="#fff" opacity=".7" />
+          </g>
+        )}
+        {prenda === 'sombrero' && (
+          <g>
+            <path d="M28.5 17 C28 7 33.5 2.6 40.5 2.6 C47.5 2.6 53 7 52.5 17 Z" fill={LANA.crema} />
+            <path d="M28.5 17 C36 14.6 45 14.6 52.5 17 L52.6 13.2 C45 10.9 36 10.9 28.4 13.2 Z" fill={LANA.tinta} />
+            <path d="M17.5 18.6 C24 13.6 57 13.6 63.5 18.6 C58 22.6 23 22.6 17.5 18.6 Z" fill={LANA.crema} />
+            <path d="M19.5 19.4 C28 21.8 53 21.8 61.5 19.4" fill="none" stroke={LANA.oro} strokeWidth="1" opacity=".8" />
+          </g>
         )}
         {prenda === 'boina' && (
           <g><path d="M24 18 C22 8 34 2 46 4 C58 5 63 12 60 17 C50 21 34 22 24 18 Z" fill={MODO === 'oscuro' ? '#C46A73' : '#8C3B47'} /><path d="M45 4 C46 1 48 0 50 0" fill="none" stroke={MODO === 'oscuro' ? '#C46A73' : '#8C3B47'} strokeWidth="2" strokeLinecap="round" /></g>
@@ -114,6 +144,23 @@ export default memo(function Dibujo({ tamano, gesto, ojo, plumaje, prenda, parpa
           </g>
         )}
       </Box>
+      {conPoncho(prenda) && (
+        <g>
+          <path d="M32.5 43.5 C39 50 50 50 56.5 44.5 C67 51 75.5 61.5 79.5 72.5 C67 79.5 48 80 35.5 70.5 C30.5 62.5 29.8 52 32.5 43.5 Z" fill={LANA.rojo} />
+          <path d="M32.6 43.6 C39 50 50 50 56.4 44.6 L58.4 47.6 C50.6 53.6 38.6 53.6 31.8 46.8 Z" fill={LANA.crema} />
+          <path d="M33.6 47.6 l2.6 1.8 l2.6 -1.2 l2.6 1.8 l2.7 -1.1 l2.7 1.4 l2.7 -1.5 l2.7 1 l2.6 -2" fill="none" stroke={LANA.agua} strokeWidth="1.1" strokeLinejoin="round" strokeLinecap="round" />
+          <path d="M31.6 60.5 C42 69.5 60 71 76.6 64.5" fill="none" stroke={LANA.oro} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M33 65 C44 73.6 61 75 78 68.6" fill="none" stroke={LANA.crema} strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M35.5 70.5 C48 80 67 79.5 79.5 72.5" fill="none" stroke={LANA.rojo2} strokeWidth="2.4" strokeLinecap="round" strokeDasharray="1.2 2.6" />
+        </g>
+      )}
+      {prenda === 'corbata' && (
+        <g>
+          <path d="M32.6 44.6 L38.6 48.6 L35.2 52 Z" fill={LANA.crema} /><path d="M45.6 46.4 L39.4 48.8 L42.6 52.4 Z" fill={LANA.crema} />
+          <path d="M36.9 47.6 L41 47.8 L40.5 51.2 L43.6 63.5 L39.6 68.6 L35.9 63 L37.6 51 Z" fill={LANA.azul} />
+          <path d="M37.6 51 L40.5 51.2" stroke={LANA.tinta} strokeWidth="1" opacity=".5" /><path d="M37.4 57.5 L42.4 59.6" stroke={LANA.oro} strokeWidth="1.2" opacity=".9" />
+        </g>
+      )}
       {prenda === 'chalina' && (
         <g>
           <path d="M33 45 C40 52 50 51 55 46 C57 48 57 51 55 53 C49 58 39 57 32 51 C31 49 31 47 33 45 Z" fill={C.cuello} />
@@ -121,8 +168,14 @@ export default memo(function Dibujo({ tamano, gesto, ojo, plumaje, prenda, parpa
         </g>
       )}
       {/* El ala de delante: plegada, saludando o batiendo */}
-      <Box component="path" d="M52 46 C62 26 84 14 106 16 C100 34 84 54 60 62 C54 60 51 53 52 46 Z" fill={`url(#${id}-a)`}
-        sx={{ transformOrigin: '56px 54px', transform: abre || gesto === 'saluda' ? 'none' : 'rotate(66deg) scale(0.86)', transition: 'transform .35s ease', animation: abre ? `${aleteo} .13s linear infinite` : gesto === 'saluda' ? `${saludo} .42s ease-in-out 4` : 'none' }} />
+      <Box component="g"
+        sx={{ transformOrigin: '56px 54px', transform: abre || gesto === 'saluda' ? 'none' : 'rotate(66deg) scale(0.86)', transition: 'transform .35s ease', animation: abre ? `${aleteo} .13s linear infinite` : gesto === 'saluda' ? `${saludo} .42s ease-in-out 4` : 'none' }}>
+        <path d="M52 46 C62 26 84 14 106 16 C100 34 84 54 60 62 C54 60 51 53 52 46 Z" fill={`url(#${id}-a)`} />
+        {/* Las plumas del ala: tres trazos, para que no sea una mancha lisa. */}
+        <g fill="none" stroke={C.ala2} strokeWidth="1.1" strokeLinecap="round" opacity=".55">
+          <path d="M58 52 C70 40 86 28 101 20" /><path d="M59.5 56.5 C71 48 84 38 95 29" /><path d="M56.5 47.5 C66 35 80 24 96 18" />
+        </g>
+      </Box>
       {gesto === 'celebra' && [[20, 14, 0], [64, 4, 0.12], [98, 20, 0.22]].map(([x, y, d]) => (
         <Box key={x} component="circle" cx={x} cy={y} r={2.6} fill={C.cuello} sx={{ transformBox: 'fill-box', transformOrigin: 'center', opacity: 0, animation: `${chispa} .9s ease-out ${d}s` }} />
       ))}

@@ -2,6 +2,9 @@
 // Correr desde frontend/:  node --test pruebas/reuniones.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { EXTENSIONES_AUDIO, comoSrt, comoTexto, corregidos, extensionDe, nombreDeArchivo, paraCampoFecha, reparoDeArchivo, tituloDeArchivo } from '../src/reuniones/puro.ts'
+import { readFileSync } from 'node:fs'
+import { conMarca, equipoDe, leerAjustes, msEnVivo, porCumplir, restriccionesDe, type Vivo } from '../src/reuniones/puro.ts'
 import { duracionLarga, esperaDe, formatoDe, huboCorte, alRetomar, minutosFaltantes, motivoMicrofono, parrafos, reloj, salidaDe, trozoDeRebanadas, type Rebanada } from '../src/reuniones/puro.ts'
 import { cacheable } from '../src/cachelecturas.ts'
 
@@ -76,4 +79,61 @@ test('retomar anota el rato que pasó cerrada, y uno muy corto no', () => {
   const g = { clave: 'a', cuenta: 'c', titulo: '', inicio_en: '', aviso_confirmado_en: '', aviso_texto: '', estado: 'abierta' as const, siguiente: 3, duracion_ms: 130_764.4, cortes: [], visto_en: '2026-12-21T15:00:00.000Z' }
   assert.deepEqual(alRetomar(g, new Date('2026-12-21T15:20:00.000Z')).cortes, [{ desde: '2026-12-21T15:00:00.000Z', hasta: '2026-12-21T15:20:00.000Z', en_ms: 130_764 }])
   assert.deepEqual(alRetomar(g, new Date('2026-12-21T15:00:05.000Z')).cortes, [])
+})
+
+// --- subir un audio, descargar y corregir (2026-12-24) ---
+
+test('solo se sube lo que el servidor sabe leer, y la lista es la suya', () => {
+  const servidor = readFileSync(new URL('../../backend/app/servicios/reuniones_union.py', import.meta.url), 'utf8')
+  const suyas = [...servidor.slice(servidor.indexOf('DE_ARCHIVO = {'), servidor.indexOf('LECTOR = DE_ARCHIVO')).matchAll(/"(\w+)": "/g)].map((m) => m[1]).sort()
+  assert.deepEqual(EXTENSIONES_AUDIO, suyas)
+  assert.equal(extensionDe('Asamblea.de.Vinchos.MP3'), 'mp3')
+  assert.equal(reparoDeArchivo('audio de WhatsApp.opus', 1200), '')
+  assert.match(reparoDeArchivo('acta.pdf', 1200), /no es un audio/)
+  assert.match(reparoDeArchivo('sesion.mp4', 2 * 1024 ** 3), /1 GB/)
+  assert.match(reparoDeArchivo('vacio.mp3', 0), /vacío/)
+})
+
+test('el título y la fecha salen del archivo', () => {
+  assert.equal(tituloDeArchivo('reunion_con-la__municipalidad.m4a'), 'reunion con la municipalidad')
+  assert.equal(paraCampoFecha(new Date(2026, 11, 4, 9, 5)), '2026-12-04T09:05')
+  assert.equal(nombreDeArchivo('  Mesa: agua/desagüe? '), 'Mesa agua desagüe')
+  assert.equal(nombreDeArchivo('///'), 'reunion')
+})
+
+test('el texto se descarga con sus minutos y como subtítulos', () => {
+  const s = [{ d: 0, h: 2.5, t: 'Buenos días.' }, { d: 3661.25, h: 3661.3, t: 'Gracias.' }]
+  assert.equal(comoTexto('Mesa', 'lun 21 dic', s), 'Mesa\nlun 21 dic\n\n[00:00] Buenos días.\n\n[1:01:01] Gracias.\n')
+  assert.equal(comoSrt(s), '1\n00:00:00,000 --> 00:00:02,500\nBuenos días.\n\n2\n01:01:01,250 --> 01:01:01,750\nGracias.\n')
+})
+
+test('corregir guarda cada párrafo con su minuto y quita el que se vació', () => {
+  const ps = [{ d: 0, h: 5, t: 'El alcalde de binchos.' }, { d: 9, h: 12, t: 'eh, este…' }, { d: 20, h: 22, t: 'Gracias.' }]
+  assert.deepEqual(corregidos(ps, ['El alcalde  de Vinchos. ', '  ']), [{ d: 0, h: 5, t: 'El alcalde de Vinchos.' }, { d: 20, h: 22, t: 'Gracias.' }])
+})
+
+// --- el micrófono, las marcas y el control desde otro equipo (2026-12-24) ---
+
+test('con un micrófono externo se graba sin los filtros de voz, y si no está se usa el que haya', () => {
+  assert.deepEqual(restriccionesDe({ microfono: '', sala: false }), { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 })
+  assert.deepEqual(restriccionesDe({ microfono: 'usb-1', sala: true }), { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, deviceId: { ideal: 'usb-1' } })
+  assert.deepEqual(leerAjustes(null), { microfono: '', sala: false })
+  assert.deepEqual(leerAjustes('{"microfono":"usb-1","sala":true,"otro":1}'), { microfono: 'usb-1', sala: true })
+  assert.deepEqual(leerAjustes('no es json'), { microfono: '', sala: false })
+  assert.deepEqual([equipoDe('Mozilla/5.0 (Linux; Android 14) Mobile'), equipoDe('Mozilla/5.0 (X11; Linux x86_64)')], ['Celular', 'Computadora'])
+})
+
+test('los momentos marcados van en orden y dos toques seguidos son uno', () => {
+  let m = conMarca([], 90_400, '  el  acuerdo ')
+  m = conMarca(m, 5000)
+  m = conMarca(m, 90_900, 'repetido')
+  assert.deepEqual(m, [{ en_ms: 5000, nota: '' }, { en_ms: 90_400, nota: 'el acuerdo' }])
+  assert.match(comoTexto('Mesa', 'hoy', [{ d: 0, h: 1, t: 'Hola.' }], m), /Momentos marcados\n\[00:05\] Momento marcado\n\[01:30\] el acuerdo\n\n\[00:00\] Hola\./)
+})
+
+test('el reloj de la grabación de otro equipo sigue corriendo entre latido y latido, salvo en pausa', () => {
+  const v = { fase: 'grabando', ms: 60_000, hace_ms: 2000 } as Vivo
+  assert.equal(msEnVivo(v, 1500), 63_500)
+  assert.equal(msEnVivo({ ...v, fase: 'pausa' }, 1500), 60_000)
+  assert.deepEqual(porCumplir([{ id: 9 }, { id: 4 }, { id: 7 }], 4).map((o) => o.id), [7, 9])
 })

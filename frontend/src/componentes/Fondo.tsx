@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import Box from '@mui/material/Box'
 import { keyframes } from '@mui/material/styles'
-import { MODO } from '../paleta'
+import { MODO, TEMA } from '../paleta'
 import { api, sesionVigente } from '../api'
 import { rutaSinQinti } from '../qinti'
 import { cielo, esSobrio, EVENTO_FONDO, GRANO, leerFondo, minutoDe, ponerFondo, sanearFondo, type ColorFondo } from '../fondo'
@@ -48,6 +48,8 @@ export default function Fondo() {
     preguntado.current = { token, en: Date.now() }
     api<{ fondo: string }>('/api/cuenta/fondo').then((r) => ponerFondo(sanearFondo(r.fondo))).catch(() => {})
   }, [pathname])
+  // En el tema de color el fondo es del módulo (color.ts, `fondoDeModulo`): el de la cuenta desentonaría con su matiz.
+  if (TEMA === 'color') return null
   if (color === 'ninguno' && !previo) return null
   const capa = (c: ColorFondo, animacion: string) => c !== 'ninguno' && (
     <Box key={c} sx={{ position: 'absolute', inset: 0, background: cielo(c, MODO, minuto), animation: animacion, '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }} />

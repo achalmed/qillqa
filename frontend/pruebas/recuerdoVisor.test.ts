@@ -9,6 +9,12 @@ test('normalizar: deja lo que tiene forma y tira lo demás', () => {
   assert.deepEqual(normalizar([1]), {})
 })
 
+test('normalizar: guarda también que se prefirió la tira', () => {
+  const v = { hoja: 1, modo: 'auto', zoom: 1, en: 1 }
+  const m = normalizar({ a: { ...v, libro: false }, b: { ...v, libro: true }, c: { ...v, libro: 'si' } })
+  assert.deepEqual([m.a.libro, m.b.libro, m.c.libro], [false, true, undefined])
+})
+
 test('anotar: pone al día el archivo y, pasado el tope, salen los más viejos', () => {
   let m = {}
   for (let i = 1; i <= 4; i++) m = anotar(m, `f${i}`, { hoja: i, modo: 'auto', zoom: 1, en: i }, 3)

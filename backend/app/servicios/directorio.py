@@ -448,7 +448,7 @@ def resumen_inst(i: Institucion) -> dict:
         "email": i.email, "telefono": i.telefono, "direccion": i.direccion,
         "ruc": i.ruc,
         "activo": i.activo, "notas": i.notas, "origen": i.origen,
-        "categoria": i.categoria, "orden": i.orden, "fuente": i.fuente,
+        "categoria": i.categoria, "clase": i.clase or "", "orden": i.orden, "fuente": i.fuente,
         "url_fuente": i.url_fuente, "fecha_consulta": i.fecha_consulta,
         "norma": i.norma,
     }
@@ -886,6 +886,17 @@ def ficha_del_relevo(anterior: dict, datos: RelevoEntrada) -> PersonaEntrada:
     return PersonaEntrada(**{**puesto, **propio})
 
 
+async def avisar_relevo(sesion: AsyncSession, sale: dict, entra: Persona, usuario) -> None:
+    """«directorio.relevo» (2026-12-29): quién dejó un puesto y quién lo ocupa. Gestión documental pasa a quien entra las
+    reglas de copia y los documentos sin numerar (qillqasqa/servicios/relevo.py). Sin commit: sale con el de quien llama."""
+    from app.servicios.eventos_bandeja import salida
+
+    await salida(sesion, "directorio.relevo", {
+        "sale": {c: sale.get(c) for c in ("id", "nombre", "cargo")},
+        "entra": {"id": entra.id, "nombre": entra.nombre, "cargo": entra.cargo or "", "tratamiento": entra.tratamiento or ""},
+        "por": getattr(usuario, "id", None)})
+
+
 async def sale_del_puesto(sesion: AsyncSession, anterior: Persona, nueva: Persona, usuario) -> None:
     """`anterior` pasa al historial porque `nueva` ocupa su puesto: inactiva, y las dos anotan quién relevó a quién."""
     from app.modelos import PersonaCambio
@@ -899,6 +910,7 @@ async def sale_del_puesto(sesion: AsyncSession, anterior: Persona, nueva: Person
     sesion.add(PersonaCambio(persona_id=nueva.id, **quien, cambios={"relevo": [anterior.nombre, nueva.nombre]}))
     await anotar_bitacora(sesion, usuario, "directorio",
                           f"Relevo en «{nueva.cargo or 'sin cargo'}»: entra «{nueva.nombre}», sale «{anterior.nombre}»")
+    await avisar_relevo(sesion, {"id": anterior.id, "nombre": anterior.nombre, "cargo": anterior.cargo}, nueva, usuario)
 
 
 async def relevar(sesion: AsyncSession, persona_id: int, datos: RelevoEntrada, usuario) -> tuple[Persona, Persona]:
@@ -955,7 +967,7 @@ async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEn
     toca), como el PUT de la web. Para cambiar solo algunos campos, `entrada_parcial`. LookupError si no existe;
     ValueError si falta el nombre o un teléfono no lo es; CampoDeCuenta si toca lo que dicta su cuenta. Con `anotar`
     (de fábrica), la bitácora."""
-    from app.servicios import contactos
+    from app.servicios import cargo_unico, contactos
 
     p = await sesion.get(Persona, persona_id)
     if p is None:
@@ -984,6 +996,9 @@ async def editar_persona(sesion: AsyncSession, persona_id: int, datos: PersonaEn
         await anotar_edicion(sesion, usuario, anterior, p)
     for otra in salen:
         await sale_del_puesto(sesion, otra, p, usuario)
+    # Quien escribe el nombre nuevo encima del anterior, sin usar «Relevo», también lo cambió (tildes y mayúsculas, no).
+    if antes["activo"] and p.activo and cargo_unico.plano(antes["nombre"]) != cargo_unico.plano(p.nombre):
+        await avisar_relevo(sesion, antes, p, usuario)
     return p
 
 

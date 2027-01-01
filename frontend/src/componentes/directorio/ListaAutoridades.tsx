@@ -32,7 +32,9 @@ import { UMBRAL_ABIERTO, claveCierre, filtrar } from './contactos'
 const CON_BUSCADOR = 9
 const POR_TANDA = 60
 
-const ENLACE = { display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowWrap: 'anywhere', '& svg': { fontSize: 14, flexShrink: 0 } } as const
+// En tinta tenue: decenas de enlaces de color competían con los nombres (2026-12-24). El color llega al pasar el cursor.
+const ENLACE = { display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowWrap: 'anywhere', color: 'text.secondary', textDecoration: 'none',
+  '&:hover, &:focus-visible': { color: 'text.primary', textDecoration: 'underline' }, '& svg': { fontSize: 14, flexShrink: 0, color: 'text.disabled' } } as const
 const tel = (n: string) => `tel:${n.replace(/\s/g, '')}`
 
 function Fila({ p, asiste = false, enArea = false, alVer, alEditar }: { p: Persona; asiste?: boolean; enArea?: boolean; alVer?: (p: Persona) => void; alEditar?: (p: Persona) => void }) {

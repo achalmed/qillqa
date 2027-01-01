@@ -2,14 +2,46 @@
 # Contrato de pegado: lo que una persona trae de su chat a las piezas del Taller (Yachay, 2026-12-22): la ruta de trabajo,
 # el diagnóstico, la búsqueda de duplicados, los objetivos, las alternativas, los actores, el costo-beneficio, la matriz
 # de trazabilidad y quién responde. Lo produce prompts/06 legislativo/prompt_37_piezas_del_taller con el contexto que arma
-# `POST /api/inteligencia/taller/piezas/contexto`. Lo lee `POST /api/inteligencia/taller/piezas/pegar`: cada lista llena
+# `POST /api/inteligencia/taller/piezas/contexto`. Desde el 2026-12-23 trae además las piezas del diagnóstico de un
+# estudio (conceptos, mapa normativo, inventario, beneficiarios, comparado, problemas, evaluación de cada medida, vacíos,
+# pedidos, evaluación de las ideas y revisión crítica) y la idea de ley con todos sus campos; el mismo día sumó los
+# antecedentes históricos, la participación y exclusión, los argumentos y, en cada fila, `respaldo` (qué sostiene el dato); cada proceso tiene su prompt
+# en prompts/06 legislativo/diagnostico/ (`variantes:` abajo; la tabla, en yachay/prompts_del_diagnostico.py), que se copia
+# con el contexto que la persona elige en `POST /api/inteligencia/diagnostico/{tema}/prompts/{clave}`. Lo lee `POST /api/inteligencia/taller/piezas/pegar`: cada lista llena
 # una pieza, y las claves de cada fila son las columnas de `yachay/piezas.py::FORMA` (lo comprueba
-# `yachay/tests/test_pegado_piezas.py`). Un bloque puede traer una pieza o varias; ninguna es obligatoria.
+# `yachay/tests/test_pegado_piezas.py`). Un bloque puede traer una pieza o varias; ninguna es obligatoria. Desde el
+# 2026-12-24 trae también las del método: el encargo, la bitácora de búsqueda, la matriz de consistencia, la
+# operacionalización, la identificación, los hallazgos de fiscalización, el ex post y la lección.
 tipo: piezas-del-taller
 version: 1
 titulo: Piezas del Taller
 modulo: inteligencia
 prompt: "prompts/06 legislativo/prompt_37_piezas_del_taller.md"
+variantes:
+  dia_plan: "prompts/06 legislativo/diagnostico/prompt_01_plan_del_diagnostico.md"
+  dia_lectura: "prompts/06 legislativo/diagnostico/prompt_02_lectura_de_fuente_para_el_diagnostico.md"
+  dia_conceptos: "prompts/06 legislativo/diagnostico/prompt_03_marco_conceptual_del_tema.md"
+  dia_mapa_normativo: "prompts/06 legislativo/diagnostico/prompt_04_mapa_normativo_del_tema.md"
+  dia_norma: "prompts/06 legislativo/diagnostico/prompt_05_analisis_de_una_norma_para_el_diagnostico.md"
+  dia_inventario: "prompts/06 legislativo/diagnostico/prompt_06_inventario_y_clasificacion.md"
+  dia_actores: "prompts/06 legislativo/diagnostico/prompt_07_actores_y_beneficiarios.md"
+  dia_cifras: "prompts/06 legislativo/diagnostico/prompt_08_analisis_de_cifras.md"
+  dia_problemas: "prompts/06 legislativo/diagnostico/prompt_09_problemas_publicos.md"
+  dia_evaluaciones: "prompts/06 legislativo/diagnostico/prompt_10_evaluacion_de_cada_medida.md"
+  dia_comparado: "prompts/06 legislativo/diagnostico/prompt_11_experiencia_comparada.md"
+  dia_vacios: "prompts/06 legislativo/diagnostico/prompt_12_vacios_y_pedidos_de_informacion.md"
+  dia_ideas: "prompts/06 legislativo/diagnostico/prompt_13_ideas_de_ley_desde_el_diagnostico.md"
+  dia_evaluar_ideas: "prompts/06 legislativo/diagnostico/prompt_14_evaluacion_y_comparacion_de_ideas.md"
+  dia_consolidar: "prompts/06 legislativo/diagnostico/prompt_15_consolidacion_del_diagnostico.md"
+  dia_revisar: "prompts/06 legislativo/diagnostico/prompt_16_revision_critica_y_actualizacion.md"
+  dia_antecedentes: "prompts/06 legislativo/diagnostico/prompt_17_antecedentes_historicos.md"
+  dia_participacion: "prompts/06 legislativo/diagnostico/prompt_18_participacion_y_exclusion.md"
+  dia_argumentos: "prompts/06 legislativo/diagnostico/prompt_19_argumentos_y_contraargumentos.md"
+  dia_alternativas: "prompts/06 legislativo/diagnostico/prompt_20_alternativas_y_modelos.md"
+  dia_disposicion: "prompts/06 legislativo/diagnostico/prompt_21_evaluacion_de_una_disposicion.md"
+  dia_item: "prompts/06 legislativo/diagnostico/prompt_22_analisis_de_un_item_del_inventario.md"
+  dia_indicador: "prompts/06 legislativo/diagnostico/prompt_23_interpretacion_de_un_indicador.md"
+  dia_problema: "prompts/06 legislativo/diagnostico/prompt_24_trabajo_sobre_un_problema_publico.md"
 incompletos: omitir
 campos:
   ruta:
@@ -22,6 +54,11 @@ campos:
     tipo: lista_bloques
     esquema: hallazgo
     destino: diagnostico
+  cifras:
+    etiqueta: Cifras y datos
+    tipo: lista_bloques
+    esquema: cifra
+    destino: cifras
   duplicados:
     etiqueta: Búsqueda de duplicados
     tipo: lista_bloques
@@ -57,11 +94,202 @@ campos:
     tipo: lista_bloques
     esquema: obligacion
     destino: responsabilidades
+  conceptos:
+    etiqueta: Conceptos y teorías
+    tipo: lista_bloques
+    esquema: concepto
+    destino: conceptos
+  antecedentes:
+    etiqueta: Antecedentes históricos
+    tipo: lista_bloques
+    esquema: antecedente
+    destino: antecedentes
+  normas:
+    etiqueta: Mapa normativo
+    tipo: lista_bloques
+    esquema: norma_del_mapa
+    destino: normas
+  inventario:
+    etiqueta: Inventario
+    tipo: lista_bloques
+    esquema: item_de_inventario
+    destino: inventario
+  beneficiarios:
+    etiqueta: Beneficiarios y afectados
+    tipo: lista_bloques
+    esquema: grupo
+    destino: beneficiarios
+  participacion:
+    etiqueta: Participación y exclusión
+    tipo: lista_bloques
+    esquema: decision_y_participacion
+    destino: participacion
+  comparado:
+    etiqueta: Experiencia comparada
+    tipo: lista_bloques
+    esquema: caso_comparado
+    destino: comparado
+  problemas:
+    etiqueta: Problemas públicos
+    tipo: lista_bloques
+    esquema: problema_publico
+    destino: problemas
+  argumentos:
+    etiqueta: Tesis y argumentos
+    tipo: lista_bloques
+    esquema: argumento
+    destino: argumentos
+  evaluaciones:
+    etiqueta: Evaluación de cada medida
+    tipo: lista_bloques
+    esquema: evaluacion_de_medida
+    destino: evaluaciones
+  vacios:
+    etiqueta: Vacíos de información
+    tipo: lista_bloques
+    esquema: vacio
+    destino: vacios
+  pedidos:
+    etiqueta: Pedidos de información
+    tipo: lista_bloques
+    esquema: pedido
+    destino: pedidos
+  evaluacion_ideas:
+    etiqueta: Evaluación de las ideas
+    tipo: lista_bloques
+    esquema: evaluacion_de_idea
+    destino: evaluacion_ideas
+  revision:
+    etiqueta: Revisión crítica
+    tipo: lista_bloques
+    esquema: observacion_critica
+    destino: revision
+  encargo:
+    etiqueta: El encargo
+    tipo: lista_bloques
+    esquema: encargo_del_trabajo
+    destino: encargo
+  busqueda:
+    etiqueta: Bitácora de búsqueda
+    tipo: lista_bloques
+    esquema: busqueda_bibliografica
+    destino: busqueda
+  consistencia:
+    etiqueta: Matriz de consistencia
+    tipo: lista_bloques
+    esquema: fila_de_consistencia
+    destino: consistencia
+  operacionalizacion:
+    etiqueta: Operacionalización de variables
+    tipo: lista_bloques
+    esquema: variable_operada
+    destino: operacionalizacion
+  identificacion:
+    etiqueta: Identificación y robustez
+    tipo: lista_bloques
+    esquema: identificacion_de_efecto
+    destino: identificacion
+  hallazgos:
+    etiqueta: Hallazgos
+    tipo: lista_bloques
+    esquema: hallazgo_de_fiscalizacion
+    destino: hallazgos
+  expost:
+    etiqueta: Evaluación ex post
+    tipo: lista_bloques
+    esquema: indicador_ex_post
+    destino: expost
+  leccion:
+    etiqueta: La lección
+    tipo: lista_bloques
+    esquema: leccion_aprendida
+    destino: leccion
+  ideas:
+    etiqueta: Ideas de ley que propone el diagnóstico
+    tipo: lista_bloques
+    esquema: idea_propuesta
+    destino: ideas
+    ayuda: "solo desde el diagnóstico de un estudio: cada una nace como nota Idea de ley, en borrador"
   observaciones:
     etiqueta: Observaciones del modelo
     tipo: lista
     destino: null
 bloques:
+  idea_propuesta:
+    titulo:
+      etiqueta: Título
+      tipo: texto
+      obligatorio: true
+      destino: titulo
+    problema:
+      etiqueta: El problema
+      tipo: texto_largo
+      destino: problema
+    causas:
+      etiqueta: Causas
+      tipo: texto_largo
+      destino: causas
+    poblacion:
+      etiqueta: Población afectada
+      tipo: texto_largo
+      destino: poblacion
+    evidencia:
+      etiqueta: Evidencia
+      tipo: texto_largo
+      destino: evidencia
+    normativa:
+      etiqueta: Normativa vigente y sus vacíos
+      tipo: texto_largo
+      destino: normativa
+    objetivo:
+      etiqueta: Objetivo
+      tipo: texto_largo
+      destino: objetivo
+    propuesta:
+      etiqueta: La idea
+      tipo: texto_largo
+      destino: propuesta
+    alternativas_legislativas:
+      etiqueta: Alternativas legislativas
+      tipo: texto_largo
+      destino: alternativas_legislativas
+    alternativas_no_legislativas:
+      etiqueta: Alternativas no legislativas
+      tipo: texto_largo
+      destino: alternativas_no_legislativas
+    normas_a_modificar:
+      etiqueta: Normas por modificar o derogar
+      tipo: texto_largo
+      destino: normas_a_modificar
+    impacto_fiscal:
+      etiqueta: Impacto fiscal
+      tipo: texto_largo
+      destino: impacto_fiscal
+    viabilidad:
+      etiqueta: Viabilidad
+      tipo: texto_largo
+      destino: viabilidad
+    riesgos:
+      etiqueta: Riesgos
+      tipo: texto_largo
+      destino: riesgos
+    referencias:
+      etiqueta: Referencias
+      tipo: texto_largo
+      destino: referencias
+    pendientes:
+      etiqueta: Pendientes
+      tipo: texto_largo
+      destino: pendientes
+    nivel:
+      etiqueta: Nivel de desarrollo
+      tipo: opcion
+      valores: ["idea", "perfil", "desarrollada"]
+      destino: nivel
+    relacionada_con:
+      etiqueta: Relacionada con
+      tipo: texto_largo
+      destino: relacionada_con
   paso_de_ruta:
     paso:
       etiqueta: Paso
@@ -100,6 +328,11 @@ bloques:
       etiqueta: Nota
       tipo: texto_largo
       destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   hallazgo:
     frente:
       etiqueta: Frente
@@ -127,6 +360,51 @@ bloques:
       tipo: texto_largo
       destino: que_implica
       ayuda: "qué significa para el problema público"
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  cifra:
+    indicador:
+      etiqueta: Indicador
+      tipo: texto
+      obligatorio: true
+      destino: indicador
+      ayuda: "qué se mide, igual en todas las filas de una misma serie"
+    valor:
+      etiqueta: Valor
+      tipo: texto
+      destino: valor
+      ayuda: "solo el número"
+    unidad:
+      etiqueta: Unidad
+      tipo: texto
+      destino: unidad
+      ayuda: "millones de soles, % del PBI, personas…"
+    periodo:
+      etiqueta: Periodo
+      tipo: texto
+      destino: periodo
+      ayuda: "el año o el tramo"
+    territorio:
+      etiqueta: Territorio
+      tipo: texto
+      destino: territorio
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o cuadro"
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   busqueda_de_duplicados:
     fecha:
       etiqueta: Fecha
@@ -166,6 +444,11 @@ bloques:
       etiqueta: Nota
       tipo: texto_largo
       destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   objetivo:
     objetivo:
       etiqueta: Objetivo
@@ -192,6 +475,11 @@ bloques:
       etiqueta: Fuente
       tipo: texto
       destino: fuente
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   alternativa:
     opcion:
       etiqueta: Opcion
@@ -202,6 +490,11 @@ bloques:
       etiqueta: En que consiste
       tipo: texto_largo
       destino: en_que_consiste
+    politica:
+      etiqueta: Politica
+      tipo: texto
+      destino: politica
+      ayuda: "a cuál de las políticas o planes de «Políticas y planes» contribuye, con el mismo nombre; vacío si a ninguna"
     admisible:
       etiqueta: Admisible
       tipo: opcion
@@ -228,6 +521,11 @@ bloques:
       etiqueta: Por que
       tipo: texto_largo
       destino: por_que
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   actor:
     actor:
       etiqueta: Actor
@@ -256,6 +554,11 @@ bloques:
       etiqueta: Como abordarlo
       tipo: texto_largo
       destino: como_abordarlo
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   efecto:
     alternativa:
       etiqueta: Alternativa
@@ -264,12 +567,12 @@ bloques:
     concepto:
       etiqueta: Concepto
       tipo: texto
-      obligatorio: true
       destino: concepto
     naturaleza:
       etiqueta: Naturaleza
       tipo: opcion
       valores: ["monetario", "no_monetario"]
+      obligatorio: true
       destino: naturaleza
     tipo:
       etiqueta: Tipo
@@ -299,6 +602,11 @@ bloques:
       tipo: texto_largo
       destino: sustento
       ayuda: "la fuente y el supuesto de la cifra"
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   traza:
     problema:
       etiqueta: Problema
@@ -321,6 +629,11 @@ bloques:
       etiqueta: Indicador
       tipo: texto
       destino: indicador
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
   obligacion:
     obligacion:
       etiqueta: Obligacion
@@ -348,3 +661,781 @@ bloques:
       etiqueta: Como se verifica
       tipo: texto_largo
       destino: como_se_verifica
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  concepto:
+    concepto:
+      etiqueta: Concepto
+      tipo: texto
+      obligatorio: true
+      destino: concepto
+    definicion:
+      etiqueta: Definición
+      tipo: texto_largo
+      destino: definicion
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    para_que_sirve:
+      etiqueta: Para qué sirve
+      tipo: texto_largo
+      destino: para_que_sirve
+    clase:
+      etiqueta: Qué es
+      tipo: opcion
+      valores: ["concepto", "teoria", "modelo", "indicador", "metodo", "principio", "instrumento"]
+      destino: clase
+    en_sencillo:
+      etiqueta: En palabras sencillas
+      tipo: texto_largo
+      destino: en_sencillo
+      ayuda: "explica la definición sin reemplazarla"
+    ejemplo:
+      etiqueta: Ejemplo
+      tipo: texto_largo
+      destino: ejemplo
+      ayuda: "ilustra; si las cifras son supuestas, lo dice"
+    formula:
+      etiqueta: Fórmula
+      tipo: texto
+      destino: formula
+      ayuda: "en LaTeX, sin signos de dólar, solo si la fuente la trae"
+    variables:
+      etiqueta: Qué es cada variable
+      tipo: texto_largo
+      destino: variables
+      ayuda: "símbolo: significado y unidad; separadas por punto y coma"
+    limites:
+      etiqueta: Límites y supuestos
+      tipo: texto_largo
+      destino: limites
+    modelo:
+      etiqueta: Modelo que se puede mover
+      tipo: texto
+      destino: modelo
+      ayuda: "lo enlaza la persona en la pantalla; déjelo fuera"
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  norma_del_mapa:
+    norma:
+      etiqueta: Norma
+      tipo: texto
+      obligatorio: true
+      destino: norma
+    articulo:
+      etiqueta: Artículo
+      tipo: texto
+      destino: articulo
+    que_dispone:
+      etiqueta: Qué dispone
+      tipo: texto_largo
+      destino: que_dispone
+    fecha:
+      etiqueta: Fecha
+      tipo: texto
+      destino: fecha
+    estado:
+      etiqueta: Estado
+      tipo: opcion
+      valores: ["vigente", "modificada", "derogada", "en_tramite"]
+      destino: estado
+    relacion:
+      etiqueta: Relación
+      tipo: opcion
+      valores: ["modifica", "deroga", "reglamenta", "remite", "prorroga", "complementa", "contradice"]
+      destino: relacion
+    con_norma:
+      etiqueta: Con norma
+      tipo: texto
+      destino: con_norma
+      ayuda: "la norma con la que se relaciona, si `relacion` va llena"
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  item_de_inventario:
+    item:
+      etiqueta: Item
+      tipo: texto
+      obligatorio: true
+      destino: item
+    clase:
+      etiqueta: Clase
+      tipo: texto
+      destino: clase
+    base_legal:
+      etiqueta: Base legal
+      tipo: texto
+      destino: base_legal
+    beneficiario:
+      etiqueta: Beneficiario
+      tipo: texto
+      destino: beneficiario
+    desde:
+      etiqueta: Desde
+      tipo: texto
+      destino: desde
+    hasta:
+      etiqueta: Hasta
+      tipo: texto
+      destino: hasta
+    costo:
+      etiqueta: Costo
+      tipo: texto
+      destino: costo
+      ayuda: "con su unidad y su año"
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  grupo:
+    grupo:
+      etiqueta: Grupo
+      tipo: texto
+      obligatorio: true
+      destino: grupo
+    condicion:
+      etiqueta: Condición
+      tipo: opcion
+      valores: ["beneficiario", "afectado", "financia"]
+      destino: condicion
+    cuantos:
+      etiqueta: Cuántos
+      tipo: texto
+      destino: cuantos
+      ayuda: "con su unidad, su año y su fuente"
+    territorio:
+      etiqueta: Territorio
+      tipo: texto
+      destino: territorio
+    que_recibe:
+      etiqueta: Qué recibe
+      tipo: texto_largo
+      destino: que_recibe
+    monto:
+      etiqueta: Monto
+      tipo: texto
+      destino: monto
+      ayuda: "con su unidad y su año"
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  caso_comparado:
+    caso:
+      etiqueta: Caso
+      tipo: texto
+      obligatorio: true
+      destino: caso
+    que_hizo:
+      etiqueta: Qué hizo
+      tipo: texto_largo
+      destino: que_hizo
+    resultado:
+      etiqueta: Resultado
+      tipo: texto_largo
+      destino: resultado
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    aplicable:
+      etiqueta: Aplicable
+      tipo: texto_largo
+      destino: aplicable
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  problema_publico:
+    problema:
+      etiqueta: El problema
+      tipo: texto_largo
+      obligatorio: true
+      destino: problema
+    magnitud:
+      etiqueta: Magnitud
+      tipo: texto
+      destino: magnitud
+    a_quien:
+      etiqueta: A quién
+      tipo: texto
+      destino: a_quien
+    causas:
+      etiqueta: Causas
+      tipo: texto_largo
+      destino: causas
+    efectos:
+      etiqueta: Efectos
+      tipo: texto_largo
+      destino: efectos
+    evidencia:
+      etiqueta: Evidencia
+      tipo: texto_largo
+      destino: evidencia
+    certeza:
+      etiqueta: Certeza
+      tipo: opcion
+      valores: ["alta", "media", "baja"]
+      destino: certeza
+      ayuda: "qué tan firme es la evidencia"
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  evaluacion_de_medida:
+    medida:
+      etiqueta: Medida
+      tipo: texto
+      obligatorio: true
+      destino: medida
+    objetivo_declarado:
+      etiqueta: Objetivo declarado
+      tipo: texto_largo
+      destino: objetivo_declarado
+    resultado:
+      etiqueta: Resultado
+      tipo: texto_largo
+      destino: resultado
+    costo:
+      etiqueta: Costo
+      tipo: texto
+      destino: costo
+      ayuda: "con su unidad y su año"
+    veredicto:
+      etiqueta: Veredicto
+      tipo: opcion
+      valores: ["mantener", "modificar", "eliminar", "sin_evidencia"]
+      destino: veredicto
+    sustento:
+      etiqueta: Sustento
+      tipo: texto_largo
+      destino: sustento
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+      ayuda: "la fuente de las [F…] del contexto, con su página o artículo"
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  vacio:
+    que_falta:
+      etiqueta: Qué falta
+      tipo: texto_largo
+      obligatorio: true
+      destino: que_falta
+    por_que_importa:
+      etiqueta: Por qué importa
+      tipo: texto_largo
+      destino: por_que_importa
+    quien_lo_tiene:
+      etiqueta: Quién lo tiene
+      tipo: texto
+      destino: quien_lo_tiene
+    como_obtenerlo:
+      etiqueta: Cómo obtenerlo
+      tipo: texto_largo
+      destino: como_obtenerlo
+    prioridad:
+      etiqueta: Prioridad
+      tipo: opcion
+      valores: ["alta", "media", "baja"]
+      destino: prioridad
+    estado:
+      etiqueta: Estado
+      tipo: opcion
+      valores: ["pendiente", "pedido", "resuelto"]
+      destino: estado
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  pedido:
+    entidad:
+      etiqueta: Entidad
+      tipo: texto
+      obligatorio: true
+      destino: entidad
+    que_se_pide:
+      etiqueta: Qué se pide
+      tipo: texto_largo
+      destino: que_se_pide
+    fundamento:
+      etiqueta: Fundamento
+      tipo: texto_largo
+      destino: fundamento
+    vacio:
+      etiqueta: Vacío
+      tipo: texto
+      destino: vacio
+      ayuda: "el vacío de información que el pedido resuelve"
+    plazo:
+      etiqueta: Plazo
+      tipo: texto
+      destino: plazo
+    estado:
+      etiqueta: Estado
+      tipo: opcion
+      valores: ["por_redactar", "enviado", "respondido"]
+      destino: estado
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  evaluacion_de_idea:
+    idea:
+      etiqueta: Idea
+      tipo: texto
+      obligatorio: true
+      destino: idea
+      ayuda: "el título de la idea evaluada, tal como está en el contexto"
+    pertinencia:
+      etiqueta: Pertinencia
+      tipo: texto_largo
+      destino: pertinencia
+    viabilidad_juridica:
+      etiqueta: Viabilidad jurídica
+      tipo: texto_largo
+      destino: viabilidad_juridica
+    viabilidad_fiscal:
+      etiqueta: Viabilidad fiscal
+      tipo: texto_largo
+      destino: viabilidad_fiscal
+    viabilidad_politica:
+      etiqueta: Viabilidad política
+      tipo: texto_largo
+      destino: viabilidad_politica
+    evidencia:
+      etiqueta: Evidencia
+      tipo: texto_largo
+      destino: evidencia
+    veredicto:
+      etiqueta: Veredicto
+      tipo: opcion
+      valores: ["desarrollar", "fusionar", "esperar", "descartar"]
+      destino: veredicto
+    que_falta:
+      etiqueta: Qué falta
+      tipo: texto_largo
+      destino: que_falta
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  observacion_critica:
+    donde:
+      etiqueta: Donde
+      tipo: texto
+      obligatorio: true
+      destino: donde
+      ayuda: "la pieza, la fila o la sección observada"
+    observacion:
+      etiqueta: Observación
+      tipo: texto_largo
+      destino: observacion
+    gravedad:
+      etiqueta: Gravedad
+      tipo: opcion
+      valores: ["alta", "media", "baja"]
+      destino: gravedad
+    que_hacer:
+      etiqueta: Qué hacer
+      tipo: texto_largo
+      destino: que_hacer
+    estado:
+      etiqueta: Estado
+      tipo: opcion
+      valores: ["pendiente", "atendida", "descartada"]
+      destino: estado
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  antecedente:
+    fecha:
+      etiqueta: Fecha
+      tipo: texto
+      ayuda: "el año o la fecha exacta, como la da la fuente"
+      destino: fecha
+    hecho:
+      etiqueta: Hecho
+      tipo: texto_largo
+      obligatorio: true
+      destino: hecho
+    contexto:
+      etiqueta: Contexto
+      tipo: texto_largo
+      destino: contexto
+    consecuencia:
+      etiqueta: Consecuencia
+      tipo: texto_largo
+      destino: consecuencia
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  decision_y_participacion:
+    decision:
+      etiqueta: Decisión
+      tipo: texto_largo
+      obligatorio: true
+      destino: decision
+    quien_decide:
+      etiqueta: Quién decide
+      tipo: texto_largo
+      destino: quien_decide
+    quien_participa:
+      etiqueta: Quién participa
+      tipo: texto_largo
+      destino: quien_participa
+    quien_queda_fuera:
+      etiqueta: Quién queda fuera
+      tipo: texto_largo
+      destino: quien_queda_fuera
+    mecanismo:
+      etiqueta: Mecanismo
+      tipo: texto_largo
+      destino: mecanismo
+    base_legal:
+      etiqueta: Base legal
+      tipo: texto
+      destino: base_legal
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  argumento:
+    argumento:
+      etiqueta: Argumento
+      tipo: texto_largo
+      obligatorio: true
+      destino: argumento
+    evidencia:
+      etiqueta: Evidencia
+      tipo: texto_largo
+      destino: evidencia
+    contraargumento:
+      etiqueta: Contraargumento
+      tipo: texto_largo
+      destino: contraargumento
+    respuesta:
+      etiqueta: Respuesta
+      tipo: texto_largo
+      destino: respuesta
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  encargo_del_trabajo:
+    pregunta:
+      etiqueta: Pregunta
+      tipo: texto_largo
+      obligatorio: true
+      destino: pregunta
+    producto:
+      etiqueta: Producto
+      tipo: texto
+      destino: producto
+    para_quien:
+      etiqueta: Para quién
+      tipo: texto
+      destino: para_quien
+    finalidad:
+      etiqueta: Finalidad
+      tipo: texto_largo
+      destino: finalidad
+    norma:
+      etiqueta: Norma
+      tipo: texto
+      destino: norma
+    profundidad:
+      etiqueta: Profundidad
+      tipo: opcion
+      valores: ["breve", "completo"]
+      destino: profundidad
+    plazo:
+      etiqueta: Plazo
+      tipo: texto
+      destino: plazo
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  busqueda_bibliografica:
+    fecha:
+      etiqueta: Fecha
+      tipo: texto
+      destino: fecha
+    base:
+      etiqueta: Base
+      tipo: texto
+      obligatorio: true
+      destino: base
+    cadena:
+      etiqueta: Cadena
+      tipo: texto_largo
+      destino: cadena
+    resultados:
+      etiqueta: Resultados
+      tipo: entero
+      destino: resultados
+    tras_titulo:
+      etiqueta: Tras leer títulos
+      tipo: entero
+      destino: tras_titulo
+    tras_texto:
+      etiqueta: Tras leer el texto
+      tipo: entero
+      destino: tras_texto
+    incluidas:
+      etiqueta: Incluidas
+      tipo: entero
+      destino: incluidas
+    nota:
+      etiqueta: Nota
+      tipo: texto_largo
+      destino: nota
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  fila_de_consistencia:
+    problema:
+      etiqueta: Problema
+      tipo: texto_largo
+      destino: problema
+    objetivo:
+      etiqueta: Objetivo
+      tipo: texto_largo
+      obligatorio: true
+      destino: objetivo
+    hipotesis:
+      etiqueta: Hipótesis
+      tipo: texto_largo
+      destino: hipotesis
+    variable:
+      etiqueta: Variable
+      tipo: texto
+      destino: variable
+    indicador:
+      etiqueta: Indicador
+      tipo: texto
+      destino: indicador
+    metodo:
+      etiqueta: Método
+      tipo: texto
+      destino: metodo
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  variable_operada:
+    variable:
+      etiqueta: Variable
+      tipo: texto
+      obligatorio: true
+      destino: variable
+    tipo:
+      etiqueta: Tipo
+      tipo: opcion
+      valores: ["independiente", "dependiente", "control"]
+      destino: tipo
+    dimension:
+      etiqueta: Dimensión
+      tipo: texto
+      destino: dimension
+    indicador:
+      etiqueta: Indicador
+      tipo: texto
+      destino: indicador
+    instrumento:
+      etiqueta: Instrumento
+      tipo: texto
+      destino: instrumento
+    escala:
+      etiqueta: Escala
+      tipo: texto
+      destino: escala
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  identificacion_de_efecto:
+    efecto:
+      etiqueta: Efecto
+      tipo: texto_largo
+      destino: efecto
+    estrategia:
+      etiqueta: Estrategia
+      tipo: texto_largo
+      obligatorio: true
+      destino: estrategia
+    supuesto:
+      etiqueta: Supuesto
+      tipo: texto_largo
+      destino: supuesto
+    amenaza:
+      etiqueta: Amenaza
+      tipo: texto_largo
+      destino: amenaza
+    prueba:
+      etiqueta: Prueba
+      tipo: texto_largo
+      destino: prueba
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  hallazgo_de_fiscalizacion:
+    condicion:
+      etiqueta: Condición
+      tipo: texto_largo
+      obligatorio: true
+      destino: condicion
+    criterio:
+      etiqueta: Criterio
+      tipo: texto_largo
+      destino: criterio
+    efecto:
+      etiqueta: Efecto
+      tipo: texto_largo
+      destino: efecto
+    causa:
+      etiqueta: Causa
+      tipo: texto_largo
+      destino: causa
+    recomendacion:
+      etiqueta: Recomendación
+      tipo: texto_largo
+      destino: recomendacion
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  indicador_ex_post:
+    indicador:
+      etiqueta: Indicador
+      tipo: texto
+      obligatorio: true
+      destino: indicador
+    linea_base:
+      etiqueta: Línea de base
+      tipo: importe
+      destino: linea_base
+    meta:
+      etiqueta: Meta
+      tipo: importe
+      destino: meta
+    medido:
+      etiqueta: Medido
+      tipo: importe
+      destino: medido
+    fecha:
+      etiqueta: Fecha
+      tipo: texto
+      destino: fecha
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      destino: fuente
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"
+  leccion_aprendida:
+    que_paso:
+      etiqueta: Qué pasó
+      tipo: texto_largo
+      destino: que_paso
+    causa:
+      etiqueta: Causa
+      tipo: texto_largo
+      destino: causa
+    que_cambia:
+      etiqueta: Qué cambia
+      tipo: texto_largo
+      obligatorio: true
+      destino: que_cambia
+    donde_queda:
+      etiqueta: Dónde queda
+      tipo: texto
+      destino: donde_queda
+    respaldo:
+      etiqueta: Respaldo
+      tipo: texto
+      destino: respaldo
+      ayuda: "documental, oficial, interpretacion, hipotesis o propuesta; sin esta clave la fila entra como resultado de IA"

@@ -2,13 +2,14 @@
 // de partes a las que entra el diputado… similar a Google Contraseñas o KeePassXC»). Lista a la
 // izquierda (buscador, categorías, favoritas) y la ficha a la derecha: usuario y clave para ver o
 // copiar, abrir el sitio, notas, institución, quién la usó. El equipo agrega y edita (2026-10-22); el administrador,
-// borra e importa el CSV de Google o KeePassXC. Las claves van cifradas en el servidor
+// borra e importa: el CSV de Google o KeePassXC, o un YAML con ayuda de IA (2026-12-29). Las claves van cifradas en el servidor
 // (api/contrasenas.py) y cada vez que alguien ve o copia una queda registrado. La extensión del
-// Qillqa (extension/) autocompleta el ingreso en el sitio.
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+// Qillqa (extension/) autocompleta el ingreso en el sitio. «Solo para mí» (2026-12-29): una cuenta o un ingreso visto que
+// el equipo no ve, tampoco el administrador; quién ve qué lo decide el servidor.
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
-  Alert, Autocomplete, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
+  Alert, Autocomplete, Avatar, Box, Button, ButtonBase, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
   FormControlLabel, IconButton, InputAdornment, InputBase, LinearProgress, Slider, Switch, TextField, Tooltip, Typography,
 } from '@mui/material'
 import useMediaQuery from '@mui/material/useMediaQuery'
@@ -23,12 +24,18 @@ import StarIcon from '@mui/icons-material/Star'
 import StarBorderIcon from '@mui/icons-material/StarBorder'
 import SearchIcon from '@mui/icons-material/Search'
 import AddIcon from '@mui/icons-material/Add'
+import CloseIcon from '@mui/icons-material/Close'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import CasinoOutlinedIcon from '@mui/icons-material/CasinoOutlined'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined'
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import ExtensionOutlinedIcon from '@mui/icons-material/ExtensionOutlined'
 import Marco from '../componentes/Marco'
+import ElegirEntrada from '../componentes/ElegirEntrada'
+import SubirYaml from '../componentes/contrasenas/SubirYaml'
 import { FICHA_MENOR, FranjaTitulo, VacioFicha, filaElegida, filaVelo } from '@qillqa/tiqsi'
 import { api, subirArchivo } from '../api'
 import { esAdmin } from '../navegacion'
@@ -56,6 +63,9 @@ export interface Cuenta {
   actualizado_en: string | null
   actualizado_por: string
   ultimo_uso: string | null
+  /** Solo la ve su dueño. */
+  solo_yo: boolean
+  cambia_visibilidad: boolean
 }
 interface IngresoEdicion { id?: string; tipo: string; usuario: string; clave: string }
 interface Edicion {
@@ -68,12 +78,13 @@ interface Edicion {
   favorita: boolean
   institucion_id: number | null
   institucion: string
+  solo_yo: boolean
 }
 interface Institucion { id: number; nombre: string; siglas?: string }
 
 const TIPOS = ['DNI', 'Correo', 'Usuario', 'RUC', 'Código', 'Otro']
 const nuevoIngreso = (): IngresoEdicion => ({ tipo: 'DNI', usuario: '', clave: '' })
-const VACIA: Edicion = { nombre: '', url: '', ingresos: [nuevoIngreso()], notas: '', categoria: '', favorita: false, institucion_id: null, institucion: '' }
+const VACIA: Edicion = { nombre: '', url: '', ingresos: [nuevoIngreso()], notas: '', categoria: '', favorita: false, institucion_id: null, institucion: '', solo_yo: false }
 /** Para editar: las formas de ingreso sin claves (vacía = se conserva la guardada). */
 const aEdicion = (c: Cuenta): Edicion => ({ ...c, ingresos: c.ingresos.map((i) => ({ id: i.id, tipo: i.tipo, usuario: i.usuario, clave: '' })) })
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -122,6 +133,71 @@ function Campo({ etiqueta, children }: { etiqueta: string; children: React.React
   )
 }
 
+interface Observada { id: string; host: string; usuario: string; visto_por: string; en: string; mia: boolean; equipo: boolean }
+
+/** Lo que la extensión vio al ingresar a un sitio con una clave nueva o distinta. Rehecho el 2026-12-24 (Edison: «se
+ *  llenó abrumadoramente de información»): una línea que dice cuántos hay y se abre a pedido; dentro, agrupados por
+ *  sitio, con el usuario recortado y la fecha corta, en una caja que se desplaza sola. */
+function IngresosVistos({ lista, equipo, alResolver, alMostrar }: { lista: Observada[]; equipo: boolean; alResolver: (id: string, accion: 'aceptar' | 'descartar') => void; alMostrar: (id: string, equipo: boolean) => void }) {
+  const [abierto, setAbierto] = useState(lista.length <= 3)
+  const grupos = useMemo(() => {
+    const m = new Map<string, Observada[]>()
+    for (const o of lista) m.set(o.host, [...(m.get(o.host) ?? []), o])
+    return [...m.entries()]
+  }, [lista])
+  const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }).replace('.', '')
+  // El primer nombre y el primer apellido: «visto por» no necesita los cuatro.
+  const quien = (n: string) => { const p = n.trim().split(/\s+/); return p.length > 2 ? `${p[0]} ${p[p.length - 2]}` : n }
+  return (
+    <Box component="section" aria-label="Ingresos vistos por la extensión" sx={{ ...FICHA_MENOR, m: { xs: 1.5, md: 2 }, mb: 0, flexShrink: 0, overflow: 'hidden' }}>
+      <ButtonBase onClick={() => setAbierto((x) => !x)} aria-expanded={abierto}
+        sx={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'flex-start', gap: 1.25, px: 2, minHeight: 52, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}>
+        <Box sx={{ minWidth: 28, height: 28, px: 0.75, borderRadius: '14px', bgcolor: 'text.primary', color: 'background.paper', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{lista.length}</Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography sx={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}>{lista.length === 1 ? 'Ingreso con una clave nueva o distinta' : 'Ingresos con una clave nueva o distinta'}</Typography>
+          <Typography sx={{ fontSize: 12, color: 'text.secondary' }} noWrap>Los vio la extensión en {grupos.length === 1 ? 'un sitio' : `${grupos.length} sitios`}{equipo ? ': guarde la clave o descártela' : ''}</Typography>
+        </Box>
+        <Typography component="span" sx={{ fontSize: 13, fontWeight: 600, color: 'text.secondary' }}>{abierto ? 'Ocultar' : 'Revisar'}</Typography>
+        <ExpandMoreIcon sx={{ fontSize: 20, color: 'text.secondary', transition: 'transform .2s', transform: abierto ? 'rotate(180deg)' : 'none' }} />
+      </ButtonBase>
+      <Collapse in={abierto} unmountOnExit>
+        <Box sx={{ maxHeight: { xs: '46vh', md: 320 }, overflowY: 'auto', borderTop: '1px solid', borderColor: 'divider' }}>
+          {grupos.map(([host, filas]) => (
+            <Box key={host} sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '260px minmax(0, 1fr)' }, columnGap: 2, px: 2, py: 1, '& + &': { borderTop: '1px solid', borderColor: 'divider' } }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 600, py: { md: 0.75 }, overflowWrap: 'anywhere' }}>
+                {host}{filas.length > 1 && <Box component="span" sx={{ ml: 0.75, fontSize: 12, fontWeight: 400, color: 'text.secondary' }}>{filas.length}</Box>}
+              </Typography>
+              <Box sx={{ minWidth: 0 }}>
+                {filas.map((o) => (
+                  <Box key={o.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 40, '@media (pointer: coarse)': { minHeight: 44 } }}>
+                    <Box sx={{ flex: 1, minWidth: 0 }} title={`${o.usuario || 'sin usuario'} · ${o.visto_por}, ${new Date(o.en).toLocaleString('es-PE')}`}>
+                      <Typography sx={{ fontSize: 14, color: o.usuario ? 'text.primary' : 'text.secondary' }} noWrap>{o.usuario || 'sin usuario'}</Typography>
+                      <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.3 }} noWrap>{o.equipo ? quien(o.visto_por) : 'Solo usted lo ve'} · {fecha(o.en)}</Typography>
+                    </Box>
+                    {o.mia && (
+                      <Tooltip title={o.equipo ? 'Lo ve el equipo. Ocultar' : 'Solo usted lo ve. Mostrar al equipo'}>
+                        <IconButton size="small" aria-label={`${o.equipo ? 'Ocultar al equipo' : 'Mostrar al equipo'} el ingreso de ${o.usuario || host}`} onClick={() => alMostrar(o.id, !o.equipo)} sx={{ flexShrink: 0, '@media (pointer: coarse)': { width: 44, height: 44 } }}>
+                          {o.equipo ? <GroupOutlinedIcon fontSize="small" /> : <LockOutlinedIcon fontSize="small" />}
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                    {equipo && <Button size="small" variant="outlined" sx={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => alResolver(o.id, 'aceptar')}>Guardar</Button>}
+                    {equipo && (
+                      <Tooltip title="Descartar">
+                        <IconButton size="small" aria-label={`Descartar el ingreso de ${o.usuario || host}`} onClick={() => alResolver(o.id, 'descartar')} sx={{ flexShrink: 0, '@media (pointer: coarse)': { width: 44, height: 44 } }}><CloseIcon fontSize="small" /></IconButton>
+                      </Tooltip>
+                    )}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      </Collapse>
+    </Box>
+  )
+}
+
 export default function Contrasenas() {
   const admin = esAdmin()
   // Agregar y editar: todo el equipo menos el invitado (2026-10-22); borrar, importar y «Quién la usó», el administrador.
@@ -137,6 +213,8 @@ export default function Contrasenas() {
   const [visible, setVisible] = useState<Record<string, string>>({})
   const [edicion, setEdicion] = useState<Edicion | null>(null)
   const [importar, setImportar] = useState(false)
+  const [subirYaml, setSubirYaml] = useState(false)
+  const [anclaAgregar, setAnclaAgregar] = useState<HTMLElement | null>(null)
   const [accesos, setAccesos] = useState<{ en: string; accion: string; quien: string }[] | null>(null)
   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null)
 
@@ -146,7 +224,7 @@ export default function Contrasenas() {
   }, [])
   // Lo que la extensión vio al ingresar en una mesa (cuenta nueva o clave distinta): pendiente
   // de aprobar aquí (2026-10-10).
-  const [observadas, setObservadas] = useState<{ id: string; host: string; usuario: string; visto_por: string; en: string }[]>([])
+  const [observadas, setObservadas] = useState<Observada[]>([])
   const cargar = useCallback(() => {
     api<Cuenta[]>('/api/contrasenas').then(setLista).catch((e) => decir(e.message, true))
     api<typeof observadas>('/api/contrasenas/observadas').then(setObservadas).catch(() => setObservadas([]))
@@ -160,19 +238,29 @@ export default function Contrasenas() {
       decir(e instanceof Error ? e.message : 'No se pudo.', true)
     }
   }
+  const cambiarVisibilidad = async (ruta: string, cuerpo: Record<string, boolean>, texto: string) => {
+    try {
+      await api(`/api/contrasenas/${ruta}/visibilidad`, { method: 'PATCH', body: JSON.stringify(cuerpo) })
+      decir(texto)
+      cargar()
+    } catch (e) {
+      decir(e instanceof Error ? e.message : 'No se pudo.', true)
+    }
+  }
   useEffect(cargar, [cargar])
-  // Accesos directos del menú: ?nueva=1 y ?importar=1.
+  // Accesos directos del menú: ?nueva=1, ?yaml=1 y ?importar=1.
   useEffect(() => {
     if (params.get('nueva') && equipo) setEdicion({ ...VACIA })
     if (params.get('importar') && admin) setImportar(true)
-    if (params.get('nueva') || params.get('importar')) setParams({}, { replace: true })
+    if (params.get('yaml') && admin) setSubirYaml(true)
+    if (params.get('nueva') || params.get('importar') || params.get('yaml')) setParams({}, { replace: true })
   }, [params, setParams, admin, equipo])
 
   const categorias = useMemo(() => [...new Set((lista ?? []).map((c) => c.categoria).filter(Boolean))].sort(), [lista])
   const filtradas = useMemo(() => {
     const f = norm(filtro.trim())
     return (lista ?? []).filter((c) =>
-      (categoria === '' || (categoria === '★' ? c.favorita : c.categoria === categoria)) &&
+      (categoria === '' || (categoria === '★' ? c.favorita : categoria === '🔒' ? c.solo_yo : c.categoria === categoria)) &&
       (!f || norm(`${c.nombre} ${c.host} ${c.usuario} ${c.institucion} ${c.categoria}`).includes(f)))
   }, [lista, filtro, categoria])
   const actual = (lista ?? []).find((c) => c.id === sel) ?? (celular ? undefined : filtradas[0])
@@ -208,6 +296,11 @@ export default function Contrasenas() {
   const favorita = async (c: Cuenta) => {
     await api(`/api/contrasenas/${c.id}/favorita`, { method: 'PATCH' }).then(cargar).catch((e) => decir(e.message, true))
   }
+  const visibilidadCuenta = async (c: Cuenta) => {
+    const pregunta = c.solo_yo ? `¿Mostrar «${c.nombre}» al equipo? Todos podrán ver y copiar su clave.` : `¿Dejar «${c.nombre}» solo para usted? El equipo dejará de verla.`
+    if (!(await confirmar(pregunta, { aceptar: c.solo_yo ? 'Mostrar al equipo' : 'Solo para mí' }))) return
+    await cambiarVisibilidad(String(c.id), { solo_yo: !c.solo_yo }, c.solo_yo ? 'Ahora la ve el equipo.' : 'Ahora solo usted la ve.')
+  }
   const borrar = async (c: Cuenta) => {
     if (!(await confirmar(`¿Eliminar la cuenta «${c.nombre}»? No se puede deshacer.`, { aceptar: 'Eliminar', peligro: true }))) return
     await api(`/api/contrasenas/${c.id}`, { method: 'DELETE' }).catch((e) => decir(e.message, true))
@@ -224,7 +317,7 @@ export default function Contrasenas() {
     <Box sx={{ ...FICHA_MENOR, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', overflow: 'hidden' }}>
       <Box sx={{ p: 1.5, pb: 1 }}>
         <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-          {[['', 'Todas'], ['★', 'Favoritas'], ...categorias.map((c) => [c, c])].map(([v, t]) => (
+          {[['', 'Todas'], ['★', 'Favoritas'], ...((lista ?? []).some((c) => c.solo_yo) ? [['🔒', 'Solo para mí']] : []), ...categorias.map((c) => [c, c])].map(([v, t]) => (
             <Chip key={v || 'todas'} size="small" label={t} onClick={() => setCategoria(v)} color={categoria === v ? 'primary' : 'default'} variant={categoria === v ? 'filled' : 'outlined'} />
           ))}
         </Box>
@@ -234,7 +327,7 @@ export default function Contrasenas() {
         {lista && !filtradas.length && (
           <VacioFicha icono={<KeyOutlinedIcon />} sx={{ py: 4 }}
             titulo={lista.length ? 'Ninguna cuenta coincide.' : 'Aún no hay cuentas guardadas.'}
-            texto={lista.length ? undefined : admin ? 'Agréguelas o importe el CSV de Google o KeePassXC.' : equipo ? 'Agréguelas con «Agregar».' : undefined}
+            texto={lista.length ? undefined : equipo || admin ? 'Agréguelas con «Agregar».' : undefined}
             accion={lista.length && (filtro || categoria) ? <Button size="small" onClick={() => { setFiltro(''); setCategoria('') }}>Ver todas</Button> : undefined} />
         )}
         {filtradas.map((c) => {
@@ -256,6 +349,7 @@ export default function Contrasenas() {
                   {[servicio(c), c.ingresos.length > 1 ? `${c.ingresos.length} formas de ingreso` : c.usuario].filter(Boolean).join(' · ')}
                 </Typography>
               </Box>
+              {c.solo_yo && <LockOutlinedIcon titleAccess="Solo usted la ve" sx={{ fontSize: 18, color: PALETA.textoTenue }} />}
               {c.favorita && <StarIcon sx={{ fontSize: 18, color: PALETA.dorado }} />}
             </Box>
           )
@@ -314,6 +408,12 @@ export default function Contrasenas() {
             </Box>
           )
         })}
+        {(c.solo_yo || c.cambia_visibilidad) && (
+          <Campo etiqueta="Quién la ve">
+            <Typography sx={{ flex: 1, minWidth: 0, fontSize: 14 }}>{c.solo_yo ? 'Solo usted' : 'Todo el equipo'}</Typography>
+            <Button size="small" startIcon={c.solo_yo ? <GroupOutlinedIcon /> : <LockOutlinedIcon />} onClick={() => void visibilidadCuenta(c)}>{c.solo_yo ? 'Mostrar al equipo' : 'Solo para mí'}</Button>
+          </Campo>
+        )}
         {c.notas && (
           <Campo etiqueta="Notas">
             <Typography sx={{ whiteSpace: 'pre-line', fontSize: 14 }}>{c.notas}</Typography>
@@ -332,7 +432,7 @@ export default function Contrasenas() {
       {equipo && (
         <Box sx={{ display: 'flex', gap: 1, mt: 2, flexWrap: 'wrap' }}>
           <Button variant="outlined" startIcon={<EditOutlinedIcon />} onClick={() => setEdicion(aEdicion(c))}>Editar</Button>
-          {admin && <Button variant="outlined" color="error" startIcon={<DeleteOutlineIcon />} onClick={() => void borrar(c)}>Eliminar</Button>}
+          {(admin || c.solo_yo) && <Button variant="outlined" color="error" startIcon={<DeleteOutlineIcon />} onClick={() => void borrar(c)}>Eliminar</Button>}
           {admin && <Button onClick={() => void verAccesos(c)}>Quién la usó</Button>}
         </Box>
       )}
@@ -351,8 +451,21 @@ export default function Contrasenas() {
 
   const acciones = equipo ? (
     <Box sx={{ display: 'flex', gap: 1 }}>
-      {admin && <Button color="inherit" startIcon={<UploadFileOutlinedIcon />} onClick={() => setImportar(true)}>{celular ? '' : 'Importar'}</Button>}
-      <Button color="inherit" startIcon={<AddIcon />} onClick={() => setEdicion({ ...VACIA })}>{celular ? '' : 'Agregar'}</Button>
+      {/* Un solo botón para las tres formas (2026-12-31); quien no administra solo tiene el formulario. */}
+      <Button color="inherit" startIcon={<AddIcon />} aria-label="Agregar" aria-haspopup={admin ? 'dialog' : undefined} aria-expanded={admin ? Boolean(anclaAgregar) : undefined}
+        onClick={(e) => (admin ? setAnclaAgregar(e.currentTarget) : setEdicion({ ...VACIA }))}>{celular ? '' : 'Agregar'}</Button>
+      {admin && (
+        <ElegirEntrada
+          ancla={anclaAgregar}
+          alCerrar={() => setAnclaAgregar(null)}
+          iaDirecta
+          alManual={() => setEdicion({ ...VACIA })}
+          ayudaManual="Usted escribe una cuenta con su clave."
+          alPrompt={() => setSubirYaml(true)}
+          ayudaPrompt="Varias cuentas a la vez, desde mensajes sueltos o un YAML; se revisan antes de guardar."
+          otras={[{ titulo: 'Importar un archivo', ayuda: 'El CSV de Google Contraseñas o de KeePassXC.', alElegir: () => setImportar(true) }]}
+        />
+      )}
     </Box>
   ) : undefined
 
@@ -364,27 +477,8 @@ export default function Contrasenas() {
         </Alert>
       )}
       {observadas.length > 0 && (
-        <Alert severity="info" sx={{ m: 1.5, mb: 0, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}>
-          La extensión vio {observadas.length === 1 ? 'un ingreso' : `${observadas.length} ingresos`} con una clave nueva o distinta:
-          {/* Una rejilla (Edison 2026-11-14, «alinear botones»): el texto, de largo variable, se recorta con elipsis y
-              los dos botones quedan en su columna a la derecha en todas las filas. En el celular, el texto arriba y los
-              botones debajo, a la derecha. */}
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr auto auto', sm: 'minmax(0, 1fr) auto auto' }, columnGap: 1, rowGap: { xs: 0.25, sm: 0.5 }, alignItems: 'center', mt: 0.5 }}>
-            {observadas.map((o) => {
-              const texto = `${o.host} · ${o.usuario || 'sin usuario'} · ${o.visto_por}, ${new Date(o.en).toLocaleString('es-PE')}`
-              return (
-                <Fragment key={o.id}>
-                  <Typography variant="body2" title={texto}
-                    sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', gridColumn: { xs: equipo ? '1 / -1' : 'auto', sm: equipo ? 'auto' : '1 / -1' } }}>
-                    <b>{o.host}</b> · {o.usuario || 'sin usuario'} · {o.visto_por}, {new Date(o.en).toLocaleString('es-PE')}
-                  </Typography>
-                  {equipo && <Button size="small" variant="contained" sx={{ gridColumn: { xs: 2, sm: 'auto' }, whiteSpace: 'nowrap' }} onClick={() => void resolverObservada(o.id, 'aceptar')}>Guardar la clave</Button>}
-                  {equipo && <Button size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => void resolverObservada(o.id, 'descartar')}>Descartar</Button>}
-                </Fragment>
-              )
-            })}
-          </Box>
-        </Alert>
+        <IngresosVistos lista={observadas} equipo={equipo} alResolver={(id, accion) => void resolverObservada(id, accion)}
+          alMostrar={(id, equipo) => void cambiarVisibilidad(`observadas/${id}`, { equipo }, equipo ? 'Ahora lo ve el equipo.' : 'Ahora solo usted lo ve.')} />
       )}
       {/* La franja: el nombre, cuántas cuentas hay (las favoritas filtran) y el buscador. En el celular, con una ficha
           abierta, se calla: la ficha ocupa la pantalla. */}
@@ -407,6 +501,7 @@ export default function Contrasenas() {
         {(!celular || c) && <Desplazable sx={{ flex: 1, minWidth: 0 }} sxContenido={{ display: 'flex', minHeight: '100%' }}>{ficha}</Desplazable>}
       </Box>
       {edicion && <DialogoCuenta inicial={edicion} categorias={categorias} alCerrar={() => setEdicion(null)} alGuardar={(id) => { setEdicion(null); cargar(); if (id) setSel(id); decir('Cuenta guardada.') }} />}
+      <SubirYaml abierto={subirYaml} alCerrar={() => setSubirYaml(false)} alTerminar={(t) => { setSubirYaml(false); cargar(); decir(t) }} />
       <DialogoImportar abierto={importar} alCerrar={() => setImportar(false)} alTerminar={(t) => { setImportar(false); cargar(); decir(t) }} />
     </Marco>
   )
@@ -547,6 +642,7 @@ function DialogoCuenta({ inicial, categorias, alCerrar, alGuardar }: { inicial: 
         />
         <TextField size="small" label="Notas" multiline minRows={2} value={e.notas} onChange={(ev) => setE({ ...e, notas: ev.target.value })} />
         <FormControlLabel control={<Switch checked={e.favorita} onChange={(ev) => setE({ ...e, favorita: ev.target.checked })} />} label="Favorita" />
+        {!e.id && <FormControlLabel control={<Switch checked={e.solo_yo} onChange={(ev) => setE({ ...e, solo_yo: ev.target.checked })} />} label="Solo para mí: el equipo no la ve" />}
         {error && <Alert severity="error">{error}</Alert>}
       </DialogContent>
       <DialogActions>

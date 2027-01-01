@@ -12,7 +12,7 @@
  *
  * Sin división guardada, sin sesión o con la ventana angosta (< 900 px) devuelve la aplicación de siempre.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
@@ -148,6 +148,15 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
   // La dirección con la que NACE cada panel: después la lleva su iframe, y cambiar `src` lo recargaría.
   const origenes = useRef(new Map<number, string>())
   const rejilla = useRef<HTMLDivElement | null>(null)
+  // Lo que medía cada panel la última vez que estuvo a la vista: escondido conserva esa medida. Con `display: none` su
+  // ventana pasaba a medir 0, la pantalla de adentro se armaba para un ancho de nada y al volver estaba al comienzo.
+  const medidas = useRef(new Map<number, { ancho: number; alto: number }>())
+  useLayoutEffect(() => {
+    for (const [id, el] of marcos.current) {
+      const r = el.getBoundingClientRect()
+      if (r.width && r.height && getComputedStyle(el).visibility !== 'hidden') medidas.current.set(id, { ancho: r.width, alto: r.height })
+    }
+  })
   // El panel con el que se trabajaba antes del activo: ahí se abre lo que el activo manda «al lado».
   const anterior = useRef<number | undefined>(undefined)
   // «Abrir al lado» con tres o cuatro paneles (2026-12-13, Edison: «se abre donde sea; que me dé opción para colocarlo en
@@ -774,7 +783,7 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
 
       <AvisoBreve />
       <Box ref={rejilla}
-        sx={{ flex: 1, minHeight: 0, display: 'grid', px: `${SEPARADOR}px`, pb: `${SEPARADOR}px`,
+        sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', display: 'grid', px: `${SEPARADOR}px`, pb: `${SEPARADOR}px`,
           ...(enRejilla ? { gridTemplateColumns: t.columnas, gridTemplateRows: t.filas } : { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }) }}>
         {[...division.paneles].sort((a, b) => a.id - b.id).map((p) => {
           const i = division.paneles.indexOf(p)
@@ -782,13 +791,14 @@ export default function MarcoDividido({ sinMarco }: { sinMarco: React.ReactEleme
           const lugar = (par ?? division).paneles.findIndex((x) => x.id === p.id)
           if (!origenes.current.has(p.id)) origenes.current.set(p.id, p.ruta)
           const activo = p.id === division.activo
+          const escondido = enRejilla ? lugar < 0 : p.id !== unoSolo
           return (
             <Box key={p.id}
-              // Con uno maximizado los demás siguen montados, sin pintarse: al volver están donde se dejaron.
-              sx={{ ...(enRejilla && lugar >= 0 ? { gridColumn: t.paneles[lugar].columna, gridRow: t.paneles[lugar].fila, ...(t.paneles[lugar].ancho ? { width: t.paneles[lugar].ancho, justifySelf: t.paneles[lugar].al } : {}) } : { gridColumn: '1', gridRow: '1', display: !enRejilla && p.id === unoSolo ? 'block' : 'none' }), minWidth: 0, minHeight: 0, borderRadius: `${RADIO.tarjeta}px`, overflow: 'hidden',
+              // Con uno maximizado los demás siguen montados y con su medida, sin pintarse: al volver están donde se dejaron.
+              sx={{ ...(enRejilla && lugar >= 0 ? { gridColumn: t.paneles[lugar].columna, gridRow: t.paneles[lugar].fila, ...(t.paneles[lugar].ancho ? { width: t.paneles[lugar].ancho, justifySelf: t.paneles[lugar].al } : {}) } : !enRejilla && p.id === unoSolo ? { gridColumn: '1', gridRow: '1' } : { visibility: 'hidden', pointerEvents: 'none', zIndex: -1, top: 0, left: 0, width: medidas.current.get(p.id)?.ancho ?? '100%', height: medidas.current.get(p.id)?.alto ?? '100%' }), minWidth: 0, minHeight: 0, borderRadius: `${RADIO.tarjeta}px`, overflow: 'hidden',
                 bgcolor: PALETA.superficie, boxShadow: `0 0 0 ${activo ? 1.5 : 1}px ${activo ? PALETA.acento : PALETA.borde}`,
                 // Mientras se lleva un panel: el que va se atenúa y aquel sobre el que se soltaría se marca.
-                position: 'relative', opacity: llevando?.id === p.id ? 0.55 : 1, transition: 'opacity .12s',
+                position: escondido ? 'absolute' : 'relative', opacity: llevando?.id === p.id ? 0.55 : 1, transition: 'opacity .12s',
                 ...(llevando?.sobre === p.id ? { boxShadow: `0 0 0 3px ${PALETA.acento}`, '&::after': { content: '"Soltar aquí: cambian de lugar"', position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'rgba(255,255,255,.72)', color: PALETA.texto, fontSize: ESCALA.nota, fontWeight: PESO.destacado, borderRadius: 'inherit', pointerEvents: 'none' } } : {}) }}>
               {eligiendo && lugar >= 0 && (
                 <ButtonBase onClick={() => elegirPanel(p.id)} aria-label={p.id === eligiendo.desde ? (eligiendo.aqui ? 'Abrir aquí mismo' : 'Cancelar') : `Abrir en el panel ${i + 1}: ${titulos[p.id] ?? ''}`}

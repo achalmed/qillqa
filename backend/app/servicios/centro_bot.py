@@ -59,7 +59,7 @@ ENTORNO = (
     ("TELEGRAM_CHAT", "El grupo que lee y donde escribe"),
     ("TELEGRAM_USUARIO", "La cuenta de Qillqa a cuyo nombre registra lo que llega"),
     ("TELEGRAM_CUENTAS", "Los remitentes autorizados (id de Telegram y usuario de Qillqa)"),
-    ("TELEGRAM_CITAR", "A quién cita el aviso de cada tema"),
+    ("TELEGRAM_CITAR", "A quién cita el aviso de cada tema (si no se eligió en «Temas»)"),
     ("QILLQA_URL_PUBLICA", "El enlace del botón «Abrir en Qillqa»"),
     ("TELEGRAM_MINI_APP", "El nombre corto de la Mini App en @BotFather: con él, «Abrir en Qillqa» abre Qillqa DENTRO de Telegram"),
     ("MINKA_PROGRAMACION_DESDE", "Desde qué hora sale la programación (si no se fijó aquí)"),
@@ -67,6 +67,12 @@ ENTORNO = (
 )
 
 LLEGA_DESPUES = "Llega con la próxima actualización del módulo."
+
+
+def nombre_de_pila(u) -> str:
+    """El primer nombre con que se cita a una cuenta (puro)."""
+    texto = (getattr(u, "nombres", "") or getattr(u, "nombre_completo", "") or "").split()
+    return texto[0] if texto else u.nombre_usuario
 
 
 def seccion_de(evento: str) -> str:

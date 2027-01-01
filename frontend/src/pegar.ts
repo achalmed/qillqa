@@ -135,10 +135,14 @@ export async function copiarTexto(texto: string): Promise<void> {
 
 /** Baja un texto como archivo `.md` a la carpeta de descargas del navegador. */
 export function descargarMd(nombre: string, texto: string): void {
-  const url = URL.createObjectURL(new Blob([texto], { type: 'text/markdown;charset=utf-8' }))
+  descargarTexto(nombre.endsWith('.md') ? nombre : `${nombre}.md`, texto, 'text/markdown')
+}
+
+export function descargarTexto(nombre: string, texto: string, tipo = 'text/plain'): void {
+  const url = URL.createObjectURL(new Blob([texto], { type: `${tipo};charset=utf-8` }))
   const a = document.createElement('a')
   a.href = url
-  a.download = nombre.endsWith('.md') ? nombre : `${nombre}.md`
+  a.download = nombre
   document.body.appendChild(a)
   a.click()
   a.remove()

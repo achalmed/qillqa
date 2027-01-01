@@ -121,6 +121,11 @@ def test_institucion_por_nombre_o_siglas_sin_adivinar():
     assert c.institucion_por_nombre("GRP", insts)["id"] == 1
     assert c.institucion_por_nombre("Municipalidad X", insts) is None  # dos iguales: no se adivina
     assert c.institucion_por_nombre("", insts) is None
+    # Las siglas que una entidad comparte con sus oficinas son las de la entidad (SUNAT, 2026-12-25).
+    una = [{"id": 9, "nombre": "Superintendencia", "siglas": "SUP", "parent_id": 4}, {"id": 10, "nombre": "Adjunta", "siglas": "", "parent_id": 9},
+           {"id": 11, "nombre": "Intendencia de Ayacucho", "siglas": "SUP", "parent_id": 10}]
+    assert c.institucion_por_nombre("SUP", una)["id"] == 9
+    assert c.institucion_por_nombre("SUP", [una[0], {**una[2], "parent_id": 77}]) is None
 
 
 def test_exportar_vcard_y_volver_a_leerlo():
@@ -482,3 +487,11 @@ def test_propuesta_con_el_cargo_del_documento():
     r = {"tipo_persona": "natural", "nombre": "Dra. Liliana Castillo", "cargo": "Decana", "telefono": "", "correo": ""}
     assert cx.propuesta_remitente(r)["persona"]["cargo"] == ""
     assert cx.propuesta_remitente({**r, "con_cargo": True})["persona"]["cargo"] == "Decana"
+
+
+def test_la_central_de_una_entidad_no_identifica_a_nadie():
+    """Dos funcionarios con el mismo fijo son dos personas; con el mismo celular, aunque uno lo traiga en «teléfono», una."""
+    ana = {"id": 1, "nombre": "Ana Quispe Rojas", "telefono": "219-7000"}
+    luis = {"id": 2, "nombre": "Luis Huamán Soto", "telefono": "219-7000"}
+    assert c.Indice([ana]).buscar(luis) is None
+    assert c.Indice([{**ana, "telefono": "", "celular": "987 654 321"}]).buscar({**luis, "telefono": "+51 987654321"}) == (1, "celular")

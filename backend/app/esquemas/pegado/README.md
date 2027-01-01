@@ -17,6 +17,7 @@ Claves de cada esquema:
 | clave | qué dice |
 |---|---|
 | `tipo`, `version`, `titulo`, `modulo`, `prompt` | identidad del formato; `prompt` es la ruta en el repo `prompts` (relativa a `~/Documents`) |
+| `variantes` | mapa variante → ruta de prompt, cuando un mismo formato lo llenan varios prompts (los veinticuatro del diagnóstico en `piezas-del-taller`); en el catálogo central cada una es la entrada `<tipo>:<variante>` |
 | `campos.<clave>.etiqueta` | cómo se muestra en la tabla de diferencias |
 | `campos.<clave>.tipo` | `texto`, `texto_largo`, `fecha`, `hora`, `fecha_hora`, `opcion`, `entero`, `importe` (monto en soles: «S/ 2,345.60», «40», 12.5), `booleano`, `lista`, `bloque`, `lista_bloques` |
 | `campos.<clave>.valores` | vocabulario de una `opcion` (los valores reales de Qillqa); `sinonimos` admite lo que suele escribir un modelo |

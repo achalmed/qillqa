@@ -67,6 +67,12 @@ if ! command -v npm >/dev/null 2>&1; then
     # directo cuando nombra una version instalada.
     [[ -x "$HOME/.nvm/versions/node/$ALIAS_NODE/bin/npm" ]] &&
       NODE_BIN="$HOME/.nvm/versions/node/$ALIAS_NODE/bin"
+    # «22» o «22.23» (lo que deja «nvm alias default 22»): la mas reciente
+    # instalada de esa rama. Sin esto se caia al paso 2 y Qillqa arrancaba
+    # con otro Node al encender la laptop (el 24, visto el 2026-12-27).
+    if [[ -z "$NODE_BIN" && "$ALIAS_NODE" =~ ^v?[0-9]+(\.[0-9]+)?$ ]]; then
+      NODE_BIN="$(ls -d "$HOME/.nvm/versions/node/v${ALIAS_NODE#v}".*/bin 2>/dev/null | sort -V | tail -1 || true)"
+    fi
   fi
   # 2) si no, la mas reciente instalada
   if [[ -z "$NODE_BIN" ]]; then
@@ -145,7 +151,7 @@ fi
 # reinstalar nada. Antes esta rama solo instalaba requirements.txt, de modo que un entorno
 # regenerado arrancaba sin un solo módulo y la API moría en el primer import (2026-12-07).
 MODULOS_PLATAFORMA=(tiqsi raphi ruray awana kuyuy minka punku qhawana qillqasqa rikchay
-                    rimay tullpu wayra yachay yupay)
+                    rimay tullpu wayra yachay yupay bookmarks promptlab)
 
 if [[ ! -d backend/.venv ]]; then
   echo "   (primera vez) instalando dependencias de la API..."

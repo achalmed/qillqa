@@ -34,7 +34,7 @@
  *       - lo que falta del núcleo se baja de a SIMULTANEAS_NUCLEO;
  *       - las páginas se guardan al usarse (asset()) y el resto se COMPLETA después, cuando la
  *         aplicación lo pide (src/sinconexion.ts, ya abierta y quieta), de a SIMULTANEAS_COMPLETAR
- *         y solo con red holgada (sin «ahorro de datos» ni 2G/3G; redHolgada(), la misma regla que
+ *         y solo con red para eso (sin «ahorro de datos» ni 2G; redParaCopia(), la misma regla que
  *         la de la aplicación). Con señal débil, una página nunca usada no abre sin conexión:
  *         es el precio de no ahogar la red.
  *   · Un archivo de /assets/ solo se guarda si es lo que dice ser: nunca un HTML en lugar de un
@@ -42,7 +42,7 @@
  *   · La NAVEGACIÓN va a la red con un plazo (ESPERA_NAVEGACION_MS): si el servidor no contesta,
  *     contesta mal o tarda, se abre el index.html guardado. El index de la red jamás se guarda
  *     encima: nombraría archivos que esta versión no tiene.
- *   · Se conservan las dos últimas versiones: una pestaña abierta antes de publicar sigue
+ *   · Se conservan las dos últimas versiones y la última completa: una pestaña abierta antes de publicar sigue
  *     encontrando sus trozos.
  *   · La API (/api/) NO pasa por aquí: «lo último visto» lo guarda la aplicación en IndexedDB,
  *     separado por cuenta y borrado al cerrar sesión (src/cachelecturas.ts). Así este worker no
@@ -68,7 +68,7 @@ const ESPERA_NAVEGACION_MS = 4000
 const NUCLEO = PUBLICACION.nucleo || PUBLICACION.archivos
 /** Peticiones a la vez: al instalar el núcleo (hace falta para abrir) y al completar (de fondo). */
 const SIMULTANEAS_NUCLEO = 4
-const SIMULTANEAS_COMPLETAR = 2
+const SIMULTANEAS_COMPLETAR = 3
 
 /** Aplica `fn` a cada elemento con como mucho `simultaneas` a la vez; el primer error hace fallar el conjunto. */
 async function enTandas(lista, simultaneas, fn) {
@@ -80,15 +80,15 @@ async function enTandas(lista, simultaneas, fn) {
 }
 
 /**
- * ¿Hay red para bajar lo que todavía no hace falta? No con «ahorro de datos» ni con una red que el
- * navegador estima en 2G o 3G. Sin esa información (Firefox, Safari), sí: se baja igual de a poco.
- * La MISMA regla que `redHolgada` de src/sinconexion.ts (allí, con su prueba).
+ * ¿Hay red para bajar lo que todavía no hace falta? No con «ahorro de datos» ni con 2G. Un «3g» sí (2026-12-25): Chrome lo
+ * estima por la demora, y la del enlace de la entidad basta para que todo equipo remoto quede en «3g»; con la regla de
+ * antes, esos equipos no completaban nunca la aplicación. La MISMA regla que `redParaCopia` de src/red.ts.
  */
-function redHolgada() {
+function redParaCopia() {
   const c = self.navigator && self.navigator.connection
   if (!c) return true
   if (c.saveData) return false
-  return !['slow-2g', '2g', '3g'].includes(c.effectiveType)
+  return !['slow-2g', '2g'].includes(c.effectiveType)
 }
 
 /** ¿La respuesta es de verdad el archivo pedido? (un 200 con HTML en lugar de un JS, no). */
@@ -137,6 +137,26 @@ async function guardarVersion() {
   )
   // El index, al final: con él guardado, la versión abre.
   await cache.put('/index.html', index)
+  await marcarSiCompleta(cache)
+}
+
+/**
+ * LA ÚLTIMA VERSIÓN COMPLETA (2026-12-25). Una versión recién instalada solo tiene su núcleo. Si el servidor se va antes de
+ * completarla, abrir con ella deja casi todas las pantallas sin su código, aunque la anterior esté entera en el equipo;
+ * con varias publicaciones al día, pasaba a menudo. Cada versión se marca al tener TODO su código y, sin servidor, se abre
+ * la última marcada, que se conserva hasta que haya otra.
+ */
+const COMPLETA = '/__completa'
+async function marcarSiCompleta(cache) {
+  const guardados = new Set((await cache.keys()).map((p) => new URL(p.url, self.location.origin).pathname))
+  // Un ícono que falta no cuenta: ninguna pantalla deja de abrir por él.
+  if (PUBLICACION.archivos.every((ruta) => !ruta.startsWith('/assets/') || guardados.has(ruta))) await cache.put(COMPLETA, new Response('sí'))
+}
+async function ultimaCompleta() {
+  for (const v of (await caches.keys()).filter((k) => k.startsWith(PREFIJO_APP)).sort().reverse()) {
+    if (await (await caches.open(v)).match(COMPLETA)) return v
+  }
+  return undefined
 }
 
 /**
@@ -146,7 +166,7 @@ async function guardarVersion() {
  */
 let completando = null
 function completar() {
-  if (PUBLICACION.version === 'desarrollo' || !redHolgada()) return Promise.resolve()
+  if (PUBLICACION.version === 'desarrollo' || !redParaCopia()) return Promise.resolve()
   if (completando) return completando
   completando = (async () => {
     const cache = await caches.open(CACHE_APP)
@@ -155,7 +175,7 @@ function completar() {
     const faltan = []
     for (const ruta of PUBLICACION.archivos) if (!(await cache.match(ruta))) faltan.push(ruta)
     await enTandas(faltan, SIMULTANEAS_COMPLETAR, async (ruta) => {
-      if (!redHolgada()) return
+      if (!redParaCopia()) return
       const previa = await caches.match(ruta)
       if (previa && esValida(previa, ruta)) return cache.put(ruta, previa)
       try {
@@ -165,10 +185,17 @@ function completar() {
         /* sin red: la próxima vez */
       }
     })
+    await marcarSiCompleta(cache)
   })().finally(() => {
     completando = null
   })
   return completando
+}
+
+async function cuantoFalta() {
+  const cache = await caches.open(CACHE_APP)
+  const guardados = new Set((await cache.keys()).map((p) => new URL(p.url).pathname))
+  return { total: PUBLICACION.archivos.length, guardados: PUBLICACION.archivos.filter((r) => guardados.has(r)).length }
 }
 
 /** Se borra a sí mismo: borra lo guardado, se desregistra y recarga las pestañas que llevaba. */
@@ -195,7 +222,7 @@ self.addEventListener('activate', (evento) => {
       if (DESARROLLO) return retirarse()
       const claves = await caches.keys()
       const versiones = claves.filter((k) => k.startsWith(PREFIJO_APP)).sort().reverse()
-      const conservar = new Set([CACHE_APP, ...versiones.filter((k) => k <= CACHE_APP).slice(0, VERSIONES_CONSERVADAS), CACHE_OBS])
+      const conservar = new Set([CACHE_APP, ...versiones.filter((k) => k <= CACHE_APP).slice(0, VERSIONES_CONSERVADAS), await ultimaCompleta(), CACHE_OBS])
       await Promise.all(
         claves
           // Las de este worker: las versiones viejas y el caché anterior a 2026-10-13 (qillqa-v1-*,
@@ -218,10 +245,15 @@ self.addEventListener('message', (evento) => {
   }
   // La aplicación, ya abierta y quieta, pide completar la versión (src/sinconexion.ts).
   if (evento.data === 'qillqa:completar') evento.waitUntil(completar())
+  // Mi perfil pregunta cuánto de la aplicación está guardado; contesta por el puerto que trae el mensaje.
+  if (evento.data === 'qillqa:cuanto-falta' && evento.ports[0]) evento.waitUntil(cuantoFalta().then((r) => evento.ports[0].postMessage(r)))
 })
 
-/** El index.html guardado: el de esta versión o, si no, el más reciente que haya. */
+/** El index.html guardado: el de la última versión completa; si no hay ninguna, el de esta o el más reciente que haya. */
 async function indexGuardado() {
+  const completa = await ultimaCompleta()
+  const entera = completa && (await (await caches.open(completa)).match('/index.html'))
+  if (entera) return entera
   const propio = await (await caches.open(CACHE_APP)).match('/index.html')
   if (propio) return propio
   const versiones = (await caches.keys()).filter((k) => k.startsWith(PREFIJO_APP)).sort().reverse()

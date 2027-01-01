@@ -45,6 +45,7 @@ import { api } from '../../api'
 import { MAX_ACERCA, celularLegible, errorDe } from '../../perfil'
 import { EstadoPieza } from '../Estilo'
 import { confirmar } from '../Dialogos'
+import CeseCuenta from './CeseCuenta'
 import CompartirAcceso from './CompartirAcceso'
 import PrimerIngreso from './PrimerIngreso'
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined'
@@ -88,6 +89,9 @@ export interface UsuarioAdmin {
   creado_en: string | null
   /** Si esta cuenta ve a Qinti, la compañera (2026-11-24). */
   qinti?: boolean
+  /** El recorrido con Qinti y el cese (2026-12-24). */
+  recorrido?: { visto_en: string | null; obligatorio: boolean }
+  cese?: { en: string; por: string; motivo: string } | null
 }
 
 export type Estado = 'cargando' | 'error' | 'ok'
@@ -117,8 +121,15 @@ const coincide = (u: UsuarioAdmin, q: string) =>
 function Estados({ u }: { u: UsuarioAdmin }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: { xs: 'row', md: 'column' }, flexWrap: 'wrap', columnGap: 1, rowGap: 0.25 }}>
-      <EstadoPieza estado={u.activo ? 'completo' : 'neutro'} texto={u.activo ? 'Activa' : 'Inactiva'} />
-      {u.debe_cambiar_clave && (
+      {u.cese
+        ? <Tooltip title={`Cesó el ${new Date(u.cese.en).toLocaleDateString('es-PE')}; lo registró ${u.cese.por}${u.cese.motivo ? `. ${u.cese.motivo}` : ''}`}><span><EstadoPieza estado="neutro" texto="Cesó" /></span></Tooltip>
+        : <EstadoPieza estado={u.activo ? 'completo' : 'neutro'} texto={u.activo ? 'Activa' : 'Inactiva'} />}
+      {u.activo && u.recorrido?.obligatorio && (
+        <Tooltip title="Al entrar, Qinti le hará el recorrido de Qillqa.">
+          <span><EstadoPieza estado="parcial" texto="recorrido pendiente" /></span>
+        </Tooltip>
+      )}
+      {u.activo && u.debe_cambiar_clave && (
         <Tooltip title="Entra con la clave temporal; el sistema le pedirá elegir la suya antes de seguir.">
           <span><EstadoPieza estado="parcial" texto="clave temporal" /></span>
         </Tooltip>
@@ -174,7 +185,7 @@ function MenuCuenta({ u, soyYo, alEditar, alClave, alCompartir, alAlternar, alQi
         {!(soyYo && u.activo) && (
           <MenuItem onClick={hacer(alAlternar)} sx={{ color: u.activo ? 'error.main' : 'success.main' }}>
             <ListItemIcon sx={{ color: 'inherit' }}>{u.activo ? <BlockIcon fontSize="small" /> : <CheckCircleIcon fontSize="small" />}</ListItemIcon>
-            {u.activo ? 'Desactivar' : 'Activar'}
+            {u.activo ? 'Cesar' : u.cese ? 'Reincorporar' : 'Activar'}
           </MenuItem>
         )}
       </Menu>
@@ -247,6 +258,7 @@ export default function Cuentas({
   // Diálogo de edición (copia de trabajo de la cuenta seleccionada) y si se le piden sus datos al entrar.
   const [editando, setEditando] = useState<UsuarioAdmin | null>(null)
   const [pedirDatos, setPedirDatos] = useState(false)
+  const [pedirRecorrido, setPedirRecorrido] = useState(false)
 
   // Compartir el acceso (2026-10-18): la cuenta y la contraseña recién entregada, si se conoce.
   const [compartiendo, setCompartiendo] = useState<{ u: UsuarioAdmin; clave: string } | null>(null)
@@ -289,6 +301,7 @@ export default function Cuentas({
   const abrirEdicion = (u: UsuarioAdmin) => {
     setClaveEdicion('')
     setPedirDatos(u.datos_pendientes)
+    setPedirRecorrido(Boolean(u.recorrido?.obligatorio))
     setEditando({ ...u })
   }
 
@@ -347,6 +360,7 @@ export default function Cuentas({
             qinti: editando.qinti !== false,
             // Solo si cambió: volver a pedirle sus datos, o darlos por confirmados.
             ...(pedirDatos !== editando.datos_pendientes && !editando.datos_exceptuado ? { pedir_datos: pedirDatos } : {}),
+            ...(pedirRecorrido !== Boolean(editando.recorrido?.obligatorio) ? { pedir_recorrido: pedirRecorrido } : {}),
           }),
         },
       )
@@ -381,17 +395,20 @@ export default function Cuentas({
     }
   }
 
+  // Quien sale de la entidad no se «desactiva»: se cesa, viendo antes lo que deja (CeseCuenta.tsx). Reactivar es reincorporar.
+  const [cesando, setCesando] = useState<UsuarioAdmin | null>(null)
   const alternarActivo = async (u: UsuarioAdmin) => {
-    const accion = u.activo ? 'desactivar' : 'activar'
-    if (!(await confirmar(`¿Seguro que desea ${accion} la cuenta «${u.nombre_usuario}»?`, { aceptar: u.activo ? 'Desactivar' : 'Activar', peligro: u.activo })))
+    if (u.activo) { setCesando(u); return }
+    const cesada = Boolean(u.cese)
+    if (!(await confirmar(cesada ? `¿Reincorporar a ${u.nombre_completo || u.nombre_usuario}? Volverá a confirmar sus datos y a pasar el recorrido. Su contraseña anterior ya no sirve: después déle una temporal con la llave.` : `¿Seguro que desea activar la cuenta «${u.nombre_usuario}»?`, { aceptar: cesada ? 'Reincorporar' : 'Activar' })))
       return
     try {
       const actualizado = await api<UsuarioAdmin>(`/api/admin/usuarios/${u.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ activo: !u.activo }),
+        body: JSON.stringify({ activo: true }),
       })
       reemplazar(actualizado)
-      alAvisar('success', `Cuenta ${actualizado.activo ? 'activada' : 'desactivada'}.`)
+      alAvisar('success', cesada ? 'Cuenta reincorporada. Restablezca su contraseña para que pueda entrar.' : 'Cuenta activada.')
     } catch (e) {
       alAvisar('error', e instanceof Error ? e.message : 'No se pudo cambiar el estado.')
     }
@@ -505,12 +522,12 @@ export default function Cuentas({
                   {/* Desactivarse a uno mismo no se puede, así que no se ofrece: antes salía apagado con su
                       explicación, y un botón que nunca sirve es ruido (Edison, 2026-11-28). */}
                   {!(soyYo && u.activo) && (
-                    <Tooltip title={u.activo ? 'Desactivar' : 'Activar'}>
+                    <Tooltip title={u.activo ? 'Cesar: cerrar su acceso' : u.cese ? 'Reincorporar' : 'Activar'}>
                       <IconButton
                         size="small"
                         color={u.activo ? 'error' : 'success'}
                         onClick={() => alternarActivo(u)}
-                        aria-label={`${u.activo ? 'Desactivar' : 'Activar'} ${u.nombre_usuario}`}
+                        aria-label={`${u.activo ? 'Cesar a' : u.cese ? 'Reincorporar a' : 'Activar'} ${u.nombre_usuario}`}
                       >
                         {u.activo ? <BlockIcon fontSize="small" /> : <CheckCircleIcon fontSize="small" />}
                       </IconButton>
@@ -617,6 +634,7 @@ export default function Cuentas({
 
       <PrimerIngreso pendientes={pendientesDatos} alCambiar={cargar} alAvisar={alAvisar} />
 
+      <CeseCuenta u={cesando} alCerrar={() => setCesando(null)} alCesar={(a) => { reemplazar(a); setCesando(null); alAvisar('success', `${a.nombre_completo || a.nombre_usuario} ya no tiene acceso.`) }} />
       <CompartirAcceso
         u={compartiendo?.u ?? null}
         claveConocida={compartiendo?.clave ?? ''}
@@ -780,6 +798,11 @@ export default function Cuentas({
               sx={{ gridColumn: '1 / -1' }}
               control={<Switch checked={pedirDatos} disabled={editando?.datos_exceptuado} onChange={(e) => setPedirDatos(e.target.checked)} />}
               label={editando?.datos_exceptuado ? 'Su cargo no confirma datos al entrar' : 'Pedirle que confirme sus datos al entrar'}
+            />
+            <FormControlLabel
+              sx={{ gridColumn: '1 / -1' }}
+              control={<Switch checked={pedirRecorrido} onChange={(e) => setPedirRecorrido(e.target.checked)} />}
+              label={editando?.recorrido?.visto_en ? `Que Qinti le repita el recorrido al entrar (lo vio el ${new Date(editando.recorrido.visto_en).toLocaleDateString('es-PE')})` : 'Que Qinti le haga el recorrido de Qillqa al entrar'}
             />
           </Box>
         </DialogContent>

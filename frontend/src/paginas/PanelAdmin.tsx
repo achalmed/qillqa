@@ -46,6 +46,7 @@ import Uso from '../componentes/admin/Uso'
 import TokensCarga from '../componentes/admin/TokensCarga'
 import CentroBot from '../componentes/admin/CentroBot'
 import Almacenamiento from '../componentes/admin/Almacenamiento'
+import Motores from '../componentes/admin/Motores'
 import FondoQillqa from '../componentes/admin/FondoQillqa'
 import EntornoPrueba from '../componentes/admin/EntornoPrueba'
 import { esInstanciaPrueba } from '../entornoPrueba'
@@ -65,6 +66,7 @@ const SECCIONES: Record<string, { titulo: string; texto: string }> = {
   bot: { titulo: 'Bot de Telegram', texto: 'El bot del grupo: estado, avisos, horarios, permisos y temas.' },
   uso: { titulo: 'Uso', texto: 'Qué se usa, en qué aparatos, con qué errores; cada cuenta y su estado real.' },
   almacenamiento: { titulo: 'Datos y almacenamiento', texto: 'Cuánto ocupa cada cosa y la limpieza de lo que sobra, siempre con vista previa.' },
+  motores: { titulo: 'Motores', texto: 'Los programas y modelos que hacen el trabajo: si funcionan, quién los usa y cuánto consumen.' },
   fondo: { titulo: 'Fondo', texto: 'El fondo de Qillqa. Se aplica al elegirlo.' },
 }
 
@@ -159,6 +161,7 @@ export default function PanelAdmin() {
         {seccion === 'emisores' && <Emisores alAvisar={avisar} />}
         {seccion === 'bot' && <CentroBot alAvisar={avisar} inicial={consulta.get('parte') ?? undefined} />}
         {seccion === 'almacenamiento' && <Almacenamiento alAvisar={avisar} />}
+        {seccion === 'motores' && <Motores alAvisar={avisar} />}
         {seccion === 'integraciones' && (
           <>
             <AdminEnlaceStd />

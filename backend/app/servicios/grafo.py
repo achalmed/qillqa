@@ -311,8 +311,9 @@ async def construir(sesion: AsyncSession, *, ver_ocultos: bool, ver_autoria: boo
         if m:
             g.arista(f"pl:{f['proyecto_id']}", f"doc:{m.group(1)}", "fuente", True, "fuente")
     # La idea de ley de la que nació cada proyecto (2026-11-15): la fuente `inteligencia:idea:N`, con su título por
-    # «cuadernos.v1» (sin Inteligencia Legislativa, la idea no se dibuja).
-    await unir_ideas(g, de_proyectos.get("fuentes", []))
+    # «cuadernos.v1» (sin Inteligencia Legislativa, la idea no se dibuja). Es del equipo: el invitado no la ve (2026-12-27).
+    if ver_autoria:
+        await unir_ideas(g, de_proyectos.get("fuentes", []))
 
     # Semanas de representación: su informe y los oficios de sus pedidos (de la Semana, por su contrato).
     de_semanas = await _parte("semanas.v1")

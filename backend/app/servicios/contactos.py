@@ -470,7 +470,9 @@ def _claves(p: dict) -> dict[str, set[str]]:
     return {
         # El DNI primero: es el único dato que no comparten dos personas (2026-12-21).
         "dni": {dni} if len(dni) == 8 else set(),
-        "celular": {k for k in (clave_telefono(p.get("celular", "")), clave_telefono(p.get("telefono", ""))) if k},
+        # «Teléfono» cuenta solo si trae un celular: la central de una entidad la comparten todos sus funcionarios (2026-12-26:
+        # los 16 de un ministerio salían «repetidos», y uno nuevo pasaba por la ficha de otro).
+        "celular": {k for k in (clave_telefono(p.get("celular", "")), clave_telefono(p.get("telefono", ""))) if k and (len(k) == 9 and k[0] == "9" or k == clave_telefono(p.get("celular", "")))},
         "correo": {x for x in (plano(p.get("email", "")), plano(p.get("email_alterno", ""))) if x},
         "nombre": {k for k in (clave_nombre(p.get("nombre", "")),) if k},
     }
@@ -571,13 +573,27 @@ def fusionar(persona: dict, contacto: dict, protegidos: set[str] = frozenset()) 
 
 def institucion_por_nombre(texto: str, instituciones: list[dict]) -> dict | None:
     """La institución del directorio cuyo nombre o siglas es exactamente ese texto (sin tildes ni
-    mayúsculas). Si hay varias con el mismo nombre, no se adivina."""
+    mayúsculas). Si hay varias con el mismo nombre, no se adivina; si varias comparten las siglas porque unas son oficinas
+    de otra («SUNAT» y su Intendencia de Ayacucho), es la entidad."""
     t = plano(texto)
     if not t:
         return None
     hallados = [i for i in instituciones if t in (plano(i.get("nombre", "")), plano(i.get("siglas", "")))]
     activos = [i for i in hallados if i.get("activo", True)] or hallados
-    return activos[0] if len(activos) == 1 else None
+    if len(activos) > 1:
+        padres = {i["id"]: i.get("parent_id") for i in instituciones}
+
+        def cuelga_de(i: int, de: int) -> bool:
+            vistos: set[int] = set()
+            while (i := padres.get(i)) and i not in vistos:
+                if i == de:
+                    return True
+                vistos.add(i)
+            return False
+
+        arriba = [a for a in activos if all(b is a or cuelga_de(b["id"], a["id"]) for b in activos)]
+        return arriba[0] if arriba else None
+    return activos[0] if activos else None
 
 
 # --- exportar a vCard 3.0 -------------------------------------------------------------------------

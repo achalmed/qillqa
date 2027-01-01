@@ -54,16 +54,18 @@ export function relacionados(p: Persona, personas: readonly Persona[], porId: Re
            lista: inst ? otros.filter((x) => x.institucion_id === inst.id).sort(orden) : [] }
 }
 
+/** Un teléfono o un correo que se copia al tocarlo (Edison 2026-12-24: «basta con hacer clic en el número o correo»). */
 function Copiable({ valor, copia }: { valor: string; copia: string }) {
   const [copiado, setCopiado] = useState(false)
   return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, minWidth: 0 }}>
-      <Typography sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>{valor}</Typography>
-      <Button size="small" sx={{ minWidth: 0, px: 0.75, fontSize: 13, color: copiado ? PALETA.exito : 'primary.main' }}
-        onClick={() => void copiarTexto(copia).then(() => { setCopiado(true); window.setTimeout(() => setCopiado(false), 1600) }).catch(() => {})}>
-        {copiado ? 'Copiado' : 'Copiar'}
-      </Button>
-    </Box>
+    <Tooltip title={copiado ? 'Copiado' : 'Copiar'}>
+      <ButtonBase
+        onClick={() => void copiarTexto(copia).then(() => { setCopiado(true); window.setTimeout(() => setCopiado(false), 1600) }).catch(() => {})}
+        sx={{ minHeight: { xs: 44, sm: 28 }, minWidth: 0, px: 0.75, mx: -0.75, borderRadius: 1, fontFamily: 'inherit', fontSize: 14, textAlign: 'left',
+          overflowWrap: 'anywhere', color: copiado ? PALETA.exito : 'text.primary', '&:hover': { bgcolor: 'action.hover' } }}>
+        {copiado ? 'Copiado' : valor}
+      </ButtonBase>
+    </Tooltip>
   )
 }
 
@@ -128,7 +130,7 @@ export default function Relacionados({ persona, personas, porId, alVer, alEditar
                   )}
                 </Box>
                 {(p.celular || correo) && (
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, mt: 0.25 }}>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 2.5, mt: 0.25 }}>
                     {p.celular && <Copiable valor={telefonoLegible(p.celular)} copia={p.celular} />}
                     {correo && <Copiable valor={correo} copia={correo} />}
                   </Box>

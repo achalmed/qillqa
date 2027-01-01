@@ -446,6 +446,26 @@ def test_reparar_yaml_no_toca_textos_en_bloque_ni_lo_ya_entrecomillado():
     assert n == 1 and 'd: "libre: sí"' in reparado and 'a: "x: y"' in reparado and "b: |" in reparado
 
 
+def test_comillas_rectas_dentro_de_un_texto():
+    """2026-12-28: la cita de una norma traía el nombre de la directiva entre comillas rectas y el bloque no se leía."""
+    t = ('tipo: documento-recibido\nversion: 18\nasunto: "Remite la "Directiva N.° 1: pedidos""\n'
+         'resumen: "Directiva" aprobada en 2025\nobservaciones:\n  - "Dice "a la brevedad" y no da fecha"\n')
+    le = pegado.interpretar(t, ("documento-recibido",))
+    assert le.valido, le.errores
+    assert le.crudo["asunto"] == 'Remite la "Directiva N.° 1: pedidos"'
+    assert le.crudo["resumen"] == '"Directiva" aprobada en 2025'
+    assert le.crudo["observaciones"] == ['Dice "a la brevedad" y no da fecha']
+    assert any("3 valor(es)" in a for a in le.avisos)
+
+
+def test_reparar_comillas_no_toca_lo_que_esta_bien_ni_da_por_bueno_lo_cortado():
+    bien = 'a: "x \\"y\\" z"\nb: |\n  cita: "la "otra" cosa"\n\n  - "un "dos" tres"\nc: ["uno", "dos"]\nd: "x" # "nota"'
+    assert pegado.lector.reparar_yaml(bien) == (bien, 0)
+    for cortado in ('resumen: "se aprobó la Directiva', 'resumen: "se aprobó la "Directiva', 'resumen: "la "Directiva" de'):
+        le = pegado.interpretar("tipo: documento-recibido\nasunto: Algo\n" + cortado, ("documento-recibido",))
+        assert not le.valido and "línea 3, «resumen:" in le.errores[0], cortado
+
+
 def test_un_envio_con_varios_documentos_distintos():
     """documento-recibido v8 (2026-11-03): el bloque es el primer documento y `documentos` trae los otros, con todas sus
     claves (`@campos`); uno incompleto no tumba el pegado. La clase `memorando` y la categoría `proyecto_ley`."""

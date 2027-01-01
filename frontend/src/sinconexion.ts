@@ -32,6 +32,8 @@
 const CLAVE_COLA = 'qillqa_cola_sin_conexion'
 
 import { enTelegram } from './miniAppTelegram.ts'
+import { conexionActual, redParaCopia } from './red.ts'
+import { anotarSalto, conVersionAlDia, leerSaltos, sumarCambios, type Escritura } from './copia/escrituras.ts'
 import { guardarApartado, type ContenidoApartado } from './apartados.ts'
 export { claveApartadosAnteriores, claveConflicto, escribirApartadosAnteriores, guardarApartado, leerApartadosAnteriores, type ContenidoApartado } from './apartados.ts'
 
@@ -49,7 +51,7 @@ function apartarConflicto(ruta: string, cuerpo: string): boolean {
 
 /** Qué es cada escritura de la cola (para los «En espera» de cada pantalla). Sin dato = documento
  * (PUT) o mensaje del chat (POST), como en las colas de antes de 2026-10-18. */
-export type TipoCambio = 'documento' | 'mensaje' | 'comentario' | 'observacion' | 'tarea' | 'actuacion'
+export type TipoCambio = 'documento' | 'mensaje' | 'comentario' | 'observacion' | 'tarea' | 'actuacion' | 'cambio'
 
 export interface CambioPendiente {
   id: string
@@ -57,7 +59,7 @@ export interface CambioPendiente {
   /** Ruta de la API a reintentar (PUT de documentos o POST de mensajes del chat). */
   ruta: string
   /** Sin dato = PUT (las colas de antes de 2026-10-13 solo tenían documentos). */
-  metodo?: 'PUT' | 'POST'
+  metodo?: 'PUT' | 'POST' | 'PATCH'
   /** De quién es (2026-10-13): solo se envía con la sesión de esa misma cuenta. Un mensaje del
    * chat escrito por una persona jamás sale firmado por quien entre después en el equipo. */
   cuenta?: string
@@ -115,6 +117,29 @@ export function encolarEscritura(ruta: string, cuerpo: string, rotulo: string, t
   const cola = leerCola()
   cola.push({ id: `${ruta}-${Date.now()}-${cola.length}`, ruta, metodo: 'POST', tipo, cuerpo, rotulo, creado_en: Date.now(), cuenta: cuentaActual() })
   escribirCola(cola)
+  avisar()
+}
+
+/**
+ * Encola lo que `api()` no pudo enviar y sí puede esperar (2026-12-25, copia/escrituras.ts). Si ya esperaba uno de la misma
+ * ruta, se suman o se reemplaza, en su sitio. Lleva un `id` NUEVO: si justo se estaba enviando el anterior, al quitarlo
+ * por su id este se queda en la cola y no se pierde.
+ */
+export function encolarCambio(ruta: string, cuerpo: Record<string, unknown>, e: Escritura): void {
+  const cuenta = cuentaActual()
+  const cola = leerCola()
+  const i = e.juntar === 'aparte' ? -1 : cola.findIndex((c) => c.ruta === ruta && c.metodo === e.metodo && esDeLaCuenta(c, cuenta))
+  const antes = i >= 0 ? cuerpoDe(cola[i]) : null
+  const junto = !antes ? cuerpo : e.juntar === 'sumar' ? sumarCambios(antes, cuerpo, e.version)
+    : { ...cuerpo, ...(e.version && antes[e.version] != null ? { [e.version]: antes[e.version] } : {}) }
+  const cambio: CambioPendiente = {
+    id: `${ruta}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, ruta, metodo: e.metodo, tipo: 'cambio', cuerpo: JSON.stringify(junto),
+    rotulo: e.rotulo, creado_en: Date.now(), cuenta,
+  }
+  if (i >= 0) cola[i] = cambio
+  else cola.push(cambio)
+  escribirCola(cola)
+  if (!leerCola().some((c) => c.id === cambio.id)) throw new Error('No hay sitio en este equipo para guardar el cambio.')
   avisar()
 }
 
@@ -201,6 +226,17 @@ export function descartarNoEnviado(id: string): void {
 /** Pura: el texto legible de un cambio (lo que la persona escribió), para copiarlo. */
 export function textoLegible(c: Pick<CambioPendiente, 'cuerpo'>): string {
   const o = cuerpoDe(c)
+  // Una hoja: el texto de su contenido, párrafo por párrafo.
+  if (o.cuerpo && typeof o.cuerpo === 'object') {
+    const lineas: string[] = []
+    const recorrer = (n: { type?: string; text?: string; content?: unknown[] }): string => {
+      const t = (n.text ?? '') + (n.content ?? []).map((h) => recorrer(h as typeof n)).join('')
+      if (['paragraph', 'heading'].includes(n.type ?? '')) { if (t) lineas.push(t); return '' }
+      return t
+    }
+    recorrer(o.cuerpo)
+    if (lineas.length) return [o.titulo, ...lineas].filter((x) => typeof x === 'string' && x).join('\n')
+  }
   for (const k of ['texto', 'titulo']) if (typeof o[k] === 'string' && o[k]) return o[k] as string
   const campos = o.campos as Record<string, unknown> | undefined
   if (campos && typeof campos === 'object') {
@@ -211,7 +247,7 @@ export function textoLegible(c: Pick<CambioPendiente, 'cuerpo'>): string {
 
 /** Pura: qué hacer con la respuesta del servidor a un cambio de la cola. */
 export type Destino = 'subido' | 'apartar' | 'no_enviado' | 'esperar' | 'detener'
-export function destinoDe(estado: number, metodo: 'PUT' | 'POST'): Destino {
+export function destinoDe(estado: number, metodo: 'PUT' | 'POST' | 'PATCH'): Destino {
   if (estado >= 200 && estado < 300) return 'subido'
   // Sesión vencida o clave temporal: el cambio es bueno, falta la sesión. Se conserva y se para.
   if (estado === 401 || estado === 428) return 'detener'
@@ -259,12 +295,16 @@ async function subirCola(): Promise<Resultado> {
   const conflictos: string[] = []
   for (const cambio of pendientes()) {
     const metodo = cambio.metodo ?? 'PUT'
+    let cuerpo = cambio.cuerpo
+    if (cambio.tipo === 'cambio') cuerpo = JSON.stringify(conVersionAlDia(cuerpoDe(cambio), leerSaltos()[cambio.ruta]))
     let r: Response
     try {
       r = await fetch(cambio.ruta, {
         method: metodo,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: cambio.cuerpo,
+        // El mismo cambio, con el mismo nombre si hay que repetirlo: si la respuesta se perdió en el camino, el servidor
+        // devuelve la de la primera vez en vez de crear otro (backend/app/cambios_repetidos.py).
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Qillqa-Cambio': cambio.id.slice(-120) },
+        body: cuerpo,
       })
     } catch {
       // Sigue sin haber red: se conserva y se reintenta más tarde.
@@ -278,6 +318,11 @@ async function subirCola(): Promise<Resultado> {
     if (destino === 'subido') {
       subidos += 1
       if (metodo === 'PUT') await conciliarRespaldo(cambio, r)
+      if (cambio.tipo === 'cambio') {
+        const enviado = JSON.parse(cuerpo) as Record<string, unknown>
+        const nuevo = (await r.clone().json().catch(() => null)) as { version?: unknown } | null
+        anotarSalto(cambio.ruta, enviado.version ?? enviado.version_base, nuevo?.version)
+      }
     } else if (destino === 'apartar' && apartarConflicto(cambio.ruta, cambio.cuerpo)) {
       conflictos.push(cambio.rotulo)
     } else {
@@ -353,9 +398,8 @@ export function alCambiarCola(fn: () => void): () => void {
 export type Conexion = { saveData?: boolean; effectiveType?: string }
 
 /**
- * ¿Hay red para bajar lo que todavía no hace falta? (red lenta, 2026-11-20). No con «ahorro de datos» ni con una red
- * que el navegador estima en 2G o 3G; sin esa información (Firefox, Safari), sí, que el service worker baja de a poco.
- * public/sw.js aplica la MISMA regla (`redHolgada`), por si la red empeora mientras completa.
+ * ¿La red responde pronto? (red lenta, 2026-11-20). No con «ahorro de datos» ni con una red que el navegador estima en
+ * 2G o 3G. Decide el RITMO de los sondeos (ritmo.ts); lo que se guarda en el equipo tiene su propia regla (red.ts).
  */
 export function redHolgada(conexion: Conexion | null | undefined): boolean {
   if (!conexion) return true
@@ -364,7 +408,7 @@ export function redHolgada(conexion: Conexion | null | undefined): boolean {
 }
 
 /** Lo que se espera, con la aplicación ya abierta, antes de completar el modo sin conexión: que lo primero sea de ella. */
-const ESPERA_COMPLETAR_MS = 60_000
+const ESPERA_COMPLETAR_MS = 15_000
 
 /**
  * Registra el service worker (solo en el build; ver public/sw.js).
@@ -374,7 +418,7 @@ const ESPERA_COMPLETAR_MS = 60_000
  * volver a ella (cada 30 min como mucho).
  *
  * Al instalarse, el worker guarda solo lo justo para abrir. El resto (para abrir cualquier página sin conexión) se le
- * pide completar un minuto después de abrir, de una versión nueva o de volver a la aplicación, si la pantalla está a la
+ * pide completar unos segundos después de abrir, de una versión nueva o de volver a la aplicación, si la pantalla está a la
  * vista y la red es holgada: con señal débil, la red queda para lo que la persona está haciendo.
  */
 export function registrarServiceWorker(): void {
@@ -405,8 +449,7 @@ export function registrarServiceWorker(): void {
         const completarLuego = () => {
           window.clearTimeout(plazo)
           plazo = window.setTimeout(() => {
-            const conexion = (navigator as Navigator & { connection?: Conexion }).connection
-            if (document.visibilityState !== 'visible' || !redHolgada(conexion)) return
+            if (document.visibilityState !== 'visible' || !redParaCopia(conexionActual())) return
             registro.active?.postMessage('qillqa:completar')
           }, ESPERA_COMPLETAR_MS)
         }
@@ -414,16 +457,33 @@ export function registrarServiceWorker(): void {
         navigator.serviceWorker.addEventListener('controllerchange', completarLuego)
         let ultima = Date.now()
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState !== 'visible' || Date.now() - ultima < 30 * 60_000) return
+          if (document.visibilityState !== 'visible') return
+          completarLuego() // salta lo que ya está: si la vez anterior quedó a medias, sigue donde iba
+          if (Date.now() - ultima < 30 * 60_000) return
           ultima = Date.now()
           registro.update().catch(() => undefined)
-          completarLuego()
         })
       })
       .catch(() => {
         /* sin service worker el sistema funciona igual, solo que sin abrir sin red */
       })
   })
+}
+
+/** Cuánto de la aplicación está guardado en este equipo; null si no hay worker que lo diga. */
+export async function codigoGuardado(): Promise<{ total: number; guardados: number } | null> {
+  const activo = (await navigator.serviceWorker?.getRegistration().catch(() => undefined))?.active
+  if (!activo) return null
+  return new Promise((resolver) => {
+    const canal = new MessageChannel()
+    const plazo = window.setTimeout(() => resolver(null), 3000)
+    canal.port1.onmessage = (e) => { window.clearTimeout(plazo); resolver(e.data as { total: number; guardados: number }) }
+    activo.postMessage('qillqa:cuanto-falta', [canal.port2])
+  })
+}
+/** «Guardar todo ahora»: que el worker complete la aplicación ya, sin esperar. */
+export const completarCodigo = async (): Promise<void> => {
+  (await navigator.serviceWorker?.getRegistration().catch(() => undefined))?.active?.postMessage('qillqa:completar')
 }
 
 /** Al volver la conexión, subir lo pendiente sin que nadie lo pida. */

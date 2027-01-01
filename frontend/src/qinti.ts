@@ -34,7 +34,7 @@ export interface Preferencias {
   /** Sin actividad, hace de las suyas (se come letras, las deja caer…); con la primera acción todo vuelve. */
   travesuras: boolean
   /** 2: ya conoce las personalidades (antes, «nada» era lo de fábrica y no una elección). */
-  version: 2
+  version: 3
   /** Día (AAAA-MM-DD) en que se pidió concentración: dura ese día. */
   concentracion: string
   lado: Lado
@@ -48,7 +48,7 @@ export interface Preferencias {
 }
 
 export const OMISION: Preferencias = {
-  lugar: 'siempre', nivel: 'atenta', plumaje: 'salvia', accesorio: 'segun', personalidad: 'segun', tamano: 'mediana', sonido: false, textos: 'qinti', travesuras: true, version: 2, concentracion: '', lado: 'izq', altura: 0, sigue: true, punto: null,
+  lugar: 'siempre', nivel: 'atenta', plumaje: 'salvia', accesorio: 'ninguno', personalidad: 'segun', tamano: 'mediana', sonido: false, textos: 'qinti', travesuras: true, version: 3, concentracion: '', lado: 'izq', altura: 0, sigue: true, punto: null,
 }
 
 export const LUGARES: [Lugar, string][] = [['siempre', 'En todo Qillqa'], ['inicio', 'Solo en el Inicio'], ['oculta', 'Oculta']]
@@ -58,7 +58,7 @@ export const NIVELES: [Nivel, string, string][] = [
   ['ayudante', 'Ayudante', 'Además, se lo dice en una línea.'],
 ]
 export const PLUMAJES: [Plumaje, string][] = [['salvia', 'Salvia'], ['arena', 'Arena'], ['pizarra', 'Pizarra'], ['vino', 'Vino']]
-export const ACCESORIOS: [Accesorio, string][] = [['segun', 'Según su ánimo'], ['ninguno', 'Nada'], ['lentes', 'Lentes'], ['chalina', 'Chalina'], ['lupa', 'Lupa'], ['boina', 'Boina'], ['gorro', 'Gorro']]
+export const ACCESORIOS: [Accesorio, string][] = [['ninguno', 'Nada'], ['segun', 'Según su ánimo'], ['lentes', 'Lentes'], ['chalina', 'Chalina'], ['lupa', 'Lupa'], ['boina', 'Boina'], ['gorro', 'Gorro'], ['chullo', 'Chullo'], ['poncho', 'Poncho'], ['gala', 'Chullo y poncho'], ['sombrero', 'Sombrero'], ['corbata', 'Corbata']]
 export const TAMANOS: [Tamano, string][] = [['chica', 'Chica'], ['mediana', 'Mediana'], ['grande', 'Grande']]
 export const TEXTOS: [Textos, string][] = [['qinti', 'Los dice Qinti'], ['cursor', 'Junto al cursor']]
 export const PX: Record<Tamano, number> = { chica: 38, mediana: 46, grande: 60 }
@@ -72,8 +72,10 @@ export function sanear(g: unknown): Preferencias {
   const p = (g && typeof g === 'object' ? g : {}) as Partial<Record<keyof Preferencias, unknown>>
   return {
     lugar: de(p.lugar, LUGARES, OMISION.lugar), nivel: de(p.nivel, NIVELES, OMISION.nivel), plumaje: de(p.plumaje, PLUMAJES, OMISION.plumaje),
-    accesorio: p.version !== 2 && p.accesorio === 'ninguno' ? 'segun' : de(p.accesorio, ACCESORIOS, OMISION.accesorio),
-    personalidad: ORDEN.includes(p.personalidad as Personalidad) ? (p.personalidad as Personalidad) : 'segun', version: 2, tamano: de(p.tamano, TAMANOS, OMISION.tamano), sonido: p.sonido === true, textos: p.textos === 'cursor' ? 'cursor' : 'qinti', travesuras: p.travesuras !== false,
+    // De fábrica va sin prendas (2026-12-24, Edison: «se ve feo… a decisión del usuario después puede poner prendas»): el
+    // «según su ánimo» de antes, que nadie eligió, se quita una vez; quien eligió una prenda la conserva.
+    accesorio: p.version !== 3 && p.accesorio === 'segun' ? 'ninguno' : de(p.accesorio, ACCESORIOS, OMISION.accesorio),
+    personalidad: ORDEN.includes(p.personalidad as Personalidad) ? (p.personalidad as Personalidad) : 'segun', version: 3, tamano: de(p.tamano, TAMANOS, OMISION.tamano), sonido: p.sonido === true, textos: p.textos === 'cursor' ? 'cursor' : 'qinti', travesuras: p.travesuras !== false,
     concentracion: typeof p.concentracion === 'string' ? p.concentracion : '', lado: p.lado === 'der' ? 'der' : 'izq',
     altura: typeof p.altura === 'number' && p.altura >= 0 && p.altura <= 1 ? p.altura : 0, sigue: p.sigue !== false, punto: puntoSano(p.punto),
   }
@@ -354,4 +356,36 @@ export function sitioDePunto(p: { x: number; y: number }, ancho: number, alto: n
 export function alSoltar(x: number, y: number, ancho: number, alto: number, arriba = 70, abajo = 60): { lado: Lado; altura: number } {
   const util = Math.max(1, alto - arriba - abajo)
   return { lado: x < ancho / 2 ? 'izq' : 'der', altura: Math.min(1, Math.max(0, (alto - abajo - y) / util)) }
+}
+
+// --- no tapar (2026-12-24, Edison: «acaba de tapar información; que vuele a un lugar donde no tape, de forma automática») -----
+//
+// Si donde está hay algo que leer o que tocar, se aparta sola al sitio libre más cercano, y vuelve cuando su sitio se despeja.
+// Aquí lo puro: qué sitios prueba y cuál elige. Qué es «información» lo mira Qinti.tsx en la pantalla.
+
+export interface Punto { x: number; y: number }
+/** Los sitios donde puede posarse: los dos bordes de arriba abajo y el pie, sin meterse bajo la barra de arriba. Pura. */
+export function sitiosPosibles(ancho: number, alto: number, w: number, h: number, arriba = 56, abajo = 12, borde = 8): Punto[] {
+  const salida: Punto[] = []
+  const maxY = alto - h - abajo
+  const paso = Math.max(24, Math.round(h * 0.8))
+  for (let y = maxY; y >= arriba; y -= paso) for (const x of [borde, ancho - w - borde]) salida.push({ x: Math.round(x), y: Math.round(y) })
+  const pasoX = Math.max(40, Math.round(w * 1.2))
+  for (let x = borde + pasoX; x < ancho - w - borde; x += pasoX) salida.push({ x: Math.round(x), y: Math.round(maxY) })
+  return salida.filter((p) => p.x >= 0 && p.y >= arriba)
+}
+/** Adónde va: se queda en `casa` si ahí no tapa; si tapa, al sitio libre más cercano; si todos tapan, se queda (null). Pura. */
+export function sitioLibre(casa: Punto, sitios: readonly Punto[], tapa: (p: Punto) => boolean): Punto | null {
+  if (!tapa(casa)) return casa
+  const d = (p: Punto) => Math.hypot(p.x - casa.x, p.y - casa.y)
+  return [...sitios].sort((a, b) => d(a) - d(b)).find((p) => !tapa(p)) ?? null
+}
+/** En el celular, cuando ningún sitio queda libre: arrimada a un borde, asomando medio cuerpo, a la altura más cercana
+ *  a `casa` donde esa mitad no tapa nada; si a toda altura tapa, al borde más cercano sin cambiar de altura. Pura. */
+export function sitioArrimada(casa: Punto, sitios: readonly Punto[], ancho: number, w: number, tapa: (p: Punto) => boolean): Punto {
+  const bordes = [Math.round(-w / 2), Math.round(ancho - w / 2)]
+  const alturas = [...new Set([casa.y, ...sitios.map((p) => p.y)])]
+  const d = (p: Punto) => Math.hypot(p.x - casa.x, p.y - casa.y)
+  const todos = alturas.flatMap((y) => bordes.map((x) => ({ x, y }))).sort((a, b) => d(a) - d(b))
+  return todos.find((p) => !tapa(p)) ?? { x: casa.x + w / 2 < ancho / 2 ? bordes[0] : bordes[1], y: casa.y }
 }

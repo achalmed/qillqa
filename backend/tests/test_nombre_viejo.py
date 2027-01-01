@@ -83,6 +83,11 @@ def _repos() -> list[Path]:
     return [QILLQA] + [QILLQA.parent / r for r in HERMANOS if (QILLQA.parent / r / ".git").exists()]
 
 
+def _nombre(repo: Path) -> str:
+    """Este repo es «qillqa» aunque su carpeta se llame de otro modo (un árbol de trabajo: `.claude/worktrees/<tema>`)."""
+    return "qillqa" if repo == QILLQA else repo.name
+
+
 def _menciones() -> dict[str, int]:
     salida = {}
     for repo in _repos():
@@ -99,7 +104,7 @@ def _menciones() -> dict[str, int]:
             except UnicodeDecodeError:
                 continue
             if n:
-                salida[f"{repo.name}/{f}"] = n
+                salida[f"{_nombre(repo)}/{f}"] = n
     return salida
 
 
@@ -115,7 +120,7 @@ def test_la_lista_solo_se_achica():
     if not (QILLQA / ".git").exists():
         pytest.skip("sin git (el árbol de la demo)")
     hay = _menciones()
-    presentes = {r.name for r in _repos()}
+    presentes = {_nombre(r) for r in _repos()}
     sobran = [f"{f}: permitido {n}, hay {hay.get(f, 0)}" for f, (n, _) in sorted(PERMITIDO.items())
               if f.split("/", 1)[0] in presentes and hay.get(f, 0) < n]
     assert not sobran, "Bajó: achicar PERMITIDO:\n" + "\n".join(sobran)

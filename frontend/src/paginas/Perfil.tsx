@@ -42,10 +42,13 @@ import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined'
+import AutorenewIcon from '@mui/icons-material/Autorenew'
 import AndroidIcon from '@mui/icons-material/Android'
 import AlternateEmailIcon from '@mui/icons-material/AlternateEmail'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
+import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import CloudDoneOutlinedIcon from '@mui/icons-material/CloudDoneOutlined'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import LockResetIcon from '@mui/icons-material/LockReset'
 import SdStorageOutlinedIcon from '@mui/icons-material/SdStorageOutlined'
@@ -62,7 +65,11 @@ import WorkOutlineIcon from '@mui/icons-material/WorkOutline'
 import { agendaEnElTelefono, contactosEnElTelefono, llamadasEnElTelefono, widgetEnElTelefono } from '../abrirTelefono'
 import { api, borrarDatosDeEsteEquipo, subirArchivo } from '../api'
 import Marco from '../componentes/Marco'
+import { alCambiarCopia, avanceCopia, copiarEquipo, elegirModulo, leerAvanceGuardado, modulosApagados, pedirPermanencia } from '../copia/copiaEquipo'
+import { MODULOS_COPIA } from '../copia/modulos'
+import { codigoGuardado, completarCodigo } from '../sinconexion'
 import { FranjaTitulo } from '@qillqa/tiqsi'
+import { useCompilacionAutomatica } from '@qillqa/tiqsi/compilacion'
 import AvatarPersona from '../componentes/perfil/AvatarPersona'
 import AvisosYSonidos from '../componentes/perfil/AvisosYSonidos'
 import Huella from '../componentes/perfil/Huella'
@@ -104,6 +111,71 @@ function Fila({ icono, etiqueta, valor, ayuda, alPulsar }: { icono: React.ReactN
   )
 }
 
+/** Cuándo se guardó: «hoy a las 11:40» o «el 24/12 a las 18:05». */
+function cuando(en: number): string {
+  const d = new Date(en)
+  const hora = d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toDateString() === new Date().toDateString() ? `hoy a las ${hora}` : `el ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} a las ${hora}`
+}
+
+/** Lo que este equipo tiene para trabajar sin servidor (2026-12-25, copia/copiaEquipo.ts). Se guarda solo; aquí se ve
+ *  cómo va y se puede pedir ya, también con los datos del celular y con los PDF. */
+function SinConexion() {
+  const [a, setA] = useState(avanceCopia)
+  const [codigo, setCodigo] = useState<{ total: number; guardados: number } | null>(null)
+  const [fuera, setFuera] = useState(modulosApagados)
+  const [eligiendo, setEligiendo] = useState(false)
+  useEffect(() => {
+    const quitar = alCambiarCopia(() => { setA(avanceCopia()); setFuera(modulosApagados()) })
+    void leerAvanceGuardado()
+    void pedirPermanencia()
+    const mirar = () => void codigoGuardado().then(setCodigo)
+    mirar()
+    const id = window.setInterval(mirar, 5000)
+    return () => { quitar(); window.clearInterval(id) }
+  }, [])
+  const codigoListo = !codigo || codigo.guardados >= codigo.total
+  const trabajando = a.fase !== ''
+  const valor = a.fase === 'datos' ? 'Guardando los datos' : a.fase === 'archivos' ? 'Guardando los PDF'
+    : !codigoListo ? 'Guardando la aplicación' : a.completa_en ? 'Este equipo está listo' : 'Guardar todo ahora'
+  const ayuda = trabajando && a.total ? `${a.hechos} de ${a.total}`
+    : !codigoListo ? `${codigo!.guardados} de ${codigo!.total} partes`
+      : a.completa_en ? [`Guardado ${cuando(a.completa_en)}.`, a.archivos_faltan ? `Faltan ${a.archivos_faltan} PDF: se guardan con wifi o tocando aquí.` : 'Toque para actualizarlo.'].join(' ')
+        : 'Para abrir y trabajar aunque no haya servidor.'
+  return (
+    <>
+      <Fila icono={<CloudDoneOutlinedIcon />} etiqueta="Trabajar sin conexión" valor={valor}
+        ayuda={a.permanente === false && !trabajando ? `${ayuda} Instale la aplicación para que el equipo no lo borre si falta espacio.` : ayuda}
+        alPulsar={trabajando ? undefined : () => { void completarCodigo(); void copiarEquipo(true) }} />
+      {trabajando && <LinearProgress variant={a.total ? 'determinate' : 'indeterminate'} value={a.total ? Math.min(100, (100 * a.hechos) / a.total) : undefined} aria-label={valor} sx={{ mx: 2, mb: 1, height: 3, borderRadius: 2 }} />}
+      <Fila icono={<ChecklistOutlinedIcon />} etiqueta="Qué se guarda sin conexión" alPulsar={() => setEligiendo(true)}
+        valor={fuera.size === 0 ? 'Todos los módulos' : `${MODULOS_COPIA.length - fuera.size} de ${MODULOS_COPIA.length}`} />
+      <Dialog open={eligiendo} onClose={() => setEligiendo(false)} maxWidth="xs" fullWidth aria-labelledby="que-se-guarda">
+        <Box sx={{ px: 2.5, pt: 2.5, pb: 1 }}>
+          <Typography id="que-se-guarda" sx={{ fontSize: 17, fontWeight: 600 }}>Qué se guarda en este equipo</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            Se actualiza solo mientras Qillqa está abierta. Al apagar un módulo, su copia se borra de este equipo; en el servidor no cambia nada.
+          </Typography>
+        </Box>
+        <Box sx={{ overflowY: 'auto', px: 1 }}>
+          {MODULOS_COPIA.map((m) => (
+            <Box component="label" key={m.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 1.5, py: 0.75, minHeight: 48, cursor: 'pointer', borderRadius: 2, '&:hover': { bgcolor: PALETA.superficieTenue } }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ fontSize: 15.5 }}>{m.nombre}</Typography>
+                {'ayuda' in m && <Typography variant="caption" sx={{ color: PALETA.textoTenue, display: 'block', lineHeight: 1.3 }}>{m.ayuda}</Typography>}
+              </Box>
+              <Switch checked={!fuera.has(m.id)} onChange={(_, v) => void elegirModulo(m.id, v)} />
+            </Box>
+          ))}
+        </Box>
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', px: 2.5, py: 1.5 }}>
+          <Button onClick={() => setEligiendo(false)}>Listo</Button>
+        </Box>
+      </Dialog>
+    </>
+  )
+}
+
 /** «Mostrar mi estado en línea a los demás» (2026-10-19): apagado, el equipo me ve desconectado; el
  *  administrador sigue viendo el estado real (Administración → Uso). */
 /** Los datos guardados en este equipo (2026-11-13): cuánto ocupan y el borrado explícito, para un equipo prestado.
@@ -134,7 +206,7 @@ function DatosDelEquipo({ alAviso }: { alAviso: (t: string) => void }) {
         <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Typography sx={{ fontSize: 17, fontWeight: 600 }}>¿Borrar los datos de este equipo?</Typography>
           <Typography variant="body2" color="text.secondary">
-            Qillqa guarda en este equipo lo que ya abrió (documentos, contactos, chat, agenda) para abrir al instante y seguir viéndolo sin señal. Bórrelo solo si el equipo es prestado o lo usará otra persona. En el servidor no se borra nada y la sesión sigue abierta.
+            Qillqa guarda en este equipo sus documentos, contactos, chat y agenda para abrir al instante y seguir trabajando sin señal. Bórrelo solo si el equipo es prestado o lo usará otra persona. En el servidor no se borra nada y la sesión sigue abierta.
           </Typography>
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 0.5 }}>
             <Button onClick={() => setConfirmar(false)} disabled={borrando}>Cancelar</Button>
@@ -198,6 +270,7 @@ function MostrarPresencia({ alAviso }: { alAviso: (t: string) => void }) {
 function ComoAbrir({ alAviso }: { alAviso: (t: string) => void }) {
   const [pref, setPref] = useState<Preferencias | null>(null)
   useEffect(() => { void leerPreferencias().then(setPref) }, [])
+  const [compilaSola, ponerCompilaSola] = useCompilacionAutomatica()
   const fila = (clave: keyof Preferencias, etiqueta: string) => (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1.25, minHeight: 60, '& + &': { borderTop: '1px solid', borderColor: 'divider' } }}>
       <Box sx={{ color: 'text.secondary', display: 'flex', flexShrink: 0 }}><TuneOutlinedIcon /></Box>
@@ -212,6 +285,15 @@ function ComoAbrir({ alAviso }: { alAviso: (t: string) => void }) {
       <Typography variant="overline" sx={{ display: 'block', px: 2, pt: 1.5, color: 'text.secondary', lineHeight: 1.6 }}>Cómo abrir</Typography>
       {fila('modalidad_proyectos', 'Un proyecto de ley')}
       {fila('modalidad_documentos', 'Un documento (borrador)')}
+      <Typography variant="overline" sx={{ display: 'block', px: 2, pt: 1.5, color: 'text.secondary', lineHeight: 1.6, borderTop: '1px solid', borderColor: 'divider' }}>PDF</Typography>
+      <Box component="label" sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1.25, minHeight: 60, cursor: 'pointer' }}>
+        <Box sx={{ color: 'text.secondary', display: 'flex', flexShrink: 0 }}><AutorenewIcon /></Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="body2">Compilación automática</Typography>
+          <Typography variant="caption" color="text.secondary">El PDF se actualiza solo al dejar de escribir. Apagada, con un botón.</Typography>
+        </Box>
+        <Switch checked={compilaSola} onChange={(_, v) => ponerCompilaSola(v)} inputProps={{ 'aria-label': 'Compilación automática' }} />
+      </Box>
     </>
   )
 }
@@ -519,6 +601,7 @@ export default function Perfil() {
           </Tarjeta>
 
           <Tarjeta>
+            <SinConexion />
             <DatosDelEquipo alAviso={setAviso} />
           </Tarjeta>
         </Box>

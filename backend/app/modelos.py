@@ -185,39 +185,6 @@ class ConsultaGuardada(Base):
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class PromptFavorito(Base):
-    """Los FAVORITOS de cada cuenta en el Generador de prompts (2026-11-10; fase 6 del plan de los filtros; api/pegar.py), como
-    la estrella del directorio (`contactos_favoritos`): `clave` es la de la entrada del catálogo («analisis-documental:pedido»).
-    Cada persona tiene los suyos; un favorito cuyo prompt ya no está en el catálogo simplemente no se ve."""
-
-    __tablename__ = "prompts_favoritos"
-
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
-    clave: Mapped[str] = mapped_column(String(120), primary_key=True)
-    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
-class PromptPropio(Base):
-    """Un PROMPT DEL EQUIPO agregado desde el Generador de prompts (2026-11-10; fase 6 del plan de los filtros; api/pegar.py).
-    Edison eligió guardarlo en la base de Qillqa y no en el repositorio de prompts: entra al catálogo como «Del equipo»
-    (clave `propio:<id>`) con su categoría, su finalidad y la pantalla donde se usa (`ruta`), y se copia como los demás.
-    `version` sube cada vez que se cambia el texto. Lo cambia o lo quita quien lo agregó o un administrador."""
-
-    __tablename__ = "prompts_propios"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    categoria: Mapped[str] = mapped_column(String(40))
-    nombre: Mapped[str] = mapped_column(String(200))
-    finalidad: Mapped[str] = mapped_column(Text, default="")
-    texto: Mapped[str] = mapped_column(Text)
-    ruta: Mapped[str] = mapped_column(String(200), default="")
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    creado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    actualizado_por: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-
-
 class Credencial(Base):
     """Usuario y clave de una cuenta (mesas de partes y otros sitios; módulo Contraseñas, 2026-10-08): la clave va CIFRADA
     (servicios/boveda.py) y solo se descifra a pedido, con registro en AccesoCredencial."""
@@ -238,6 +205,9 @@ class Credencial(Base):
     # clave_cifrada (api/contrasenas.py, `sincronizar`).
     ingresos: Mapped[list] = mapped_column(JSONB, default=list)
     favorita: Mapped[bool] = mapped_column(default=False)
+    # «Solo para mí» (2026-12-29): de quién es la cuenta que nadie más ve, ni el administrador; NULL, la ve el equipo.
+    privada_de: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    creado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     ultimo_uso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     actualizado_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
@@ -286,9 +256,12 @@ class Institucion(Base):
     )
     # Clasificación del órgano en el ROF (organigrama): alta_direccion |
     # organo_linea | organo_apoyo | organo_asesoramiento | organo_control |
-    # organo_resolutivo | organo_desconcentrado | unidad_organica | programa |
+    # organo_resolutivo | organo_especializado | organo_desconcentrado | unidad_organica | programa |
     # proyecto | adscrito | comision | "" (entidad raíz).
     categoria: Mapped[str] = mapped_column(String(40), default="")
+    # La clase jurídica según su norma (2026-12-25, servicios/clasificacion_estado.py): legislativo | ejecutivo | judicial |
+    # ejecutor | tecnico | "" (los reguladores son `tipo='regulador'`).
+    clase: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Orden del nodo entre sus hermanos (según el organigrama oficial).
     orden: Mapped[int] = mapped_column(Integer, default=0)
     # Procedencia del dato (actualización periódica del organigrama):

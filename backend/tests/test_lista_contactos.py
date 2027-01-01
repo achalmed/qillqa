@@ -86,3 +86,13 @@ def test_el_prompt_lleva_la_lista_dentro():
     assert lc.MARCA_LISTA in lc.prompt()
     p = lc.prompt("Pedro Condori, INIA Canaán")
     assert lc.MARCA_LISTA not in p and p.rstrip().endswith("Pedro Condori, INIA Canaán")
+
+
+def test_lo_ya_leido_se_vuelve_a_leer_igual_y_admite_lo_corregido():
+    """La revisión devuelve las filas con lo corregido a mano (2026-12-31): releerlas no cambia lo que no se tocó."""
+    from app.api.directorio import ListaTexto
+
+    filas = lc.leer(YAML)
+    assert [lc.leer_ficha(f) for f in filas] == filas
+    corregida = ListaTexto(contactos=[{**filas[0], "cargo": "Directora"}]).contactos
+    assert corregida is not None and lc.leer_ficha(corregida[0]) == {**filas[0], "cargo": "Directora"}

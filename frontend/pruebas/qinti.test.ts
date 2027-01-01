@@ -115,10 +115,12 @@ test('cada una tiene todo lo suyo, habla corto, no repite y no apura a nadie', (
     }
   }
 })
-test('quien ya usaba a Qinti la ve cambiar; quien elige «nada», se le respeta', () => {
-  assert.equal(sanear({ accesorio: 'ninguno' }).accesorio, 'segun')
-  assert.equal(sanear({ accesorio: 'ninguno', version: 2 }).accesorio, 'ninguno')
-  assert.equal(sanear({ accesorio: 'lentes' }).accesorio, 'lentes')
+test('de fábrica va sin prendas; quien eligió una, la conserva', () => {
+  assert.equal(sanear({}).accesorio, 'ninguno')
+  assert.equal(sanear({ accesorio: 'segun', version: 2 }).accesorio, 'ninguno')
+  assert.equal(sanear({ accesorio: 'segun', version: 3 }).accesorio, 'segun')
+  assert.equal(sanear({ accesorio: 'lentes', version: 2 }).accesorio, 'lentes')
+  assert.equal(sanear({ accesorio: 'gala' }).accesorio, 'gala')
 })
 
 test('con el dedo: un toque, una caricia, arrimarla a su borde o nada', () => {

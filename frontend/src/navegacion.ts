@@ -15,6 +15,8 @@ import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined'
 import MicNoneOutlinedIcon from '@mui/icons-material/MicNoneOutlined'
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined'
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined'
+import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined'
+import EngineeringOutlinedIcon from '@mui/icons-material/EngineeringOutlined'
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined'
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined'
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
@@ -23,18 +25,25 @@ import type { SvgIconComponent } from '@mui/icons-material'
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
 import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined'
 import AccountBalanceOutlinedIcon from '@mui/icons-material/AccountBalanceOutlined'
+import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined'
+import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined'
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined'
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined'
 import SpellcheckOutlinedIcon from '@mui/icons-material/SpellcheckOutlined'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
+import EventRepeatOutlinedIcon from '@mui/icons-material/EventRepeatOutlined'
+import DonutLargeOutlinedIcon from '@mui/icons-material/DonutLargeOutlined'
 import LanOutlinedIcon from '@mui/icons-material/LanOutlined'
 import WallpaperOutlinedIcon from '@mui/icons-material/WallpaperOutlined'
+import MemoryOutlinedIcon from '@mui/icons-material/MemoryOutlined'
 import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined'
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined'
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
 import HandymanOutlinedIcon from '@mui/icons-material/HandymanOutlined'
+import TravelExploreOutlinedIcon from '@mui/icons-material/TravelExploreOutlined'
+import LocalLibraryOutlinedIcon from '@mui/icons-material/LocalLibraryOutlined'
 import SpaceDashboardOutlinedIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
@@ -50,6 +59,8 @@ import type { ModuloWeb } from '@qillqa/tiqsi'
 import { MEDIATECA } from '@qillqa/rikchay/modulo'
 import { RENDICION } from '@qillqa/yupay/modulo'
 import { MINKA } from '@qillqa/minka/modulo'
+import { MARCADORES } from '@qillqa/marcadores/modulo'
+import { PROMPTLAB } from '@qillqa/promptlab/modulo'
 import { RIMAY } from '@qillqa/rimay/modulo'
 import { PUNKU } from '@qillqa/punku/modulo'
 import { DOCUMENTOS, HOJAS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/modulo'
@@ -64,7 +75,7 @@ import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { veEspacioPersonal } from './contextoEmisor.ts'
 
-export type IdModulo = 'inicio' | 'documentos' | 'hojas' | 'recibidos' | 'proyectos' | 'representacion' | 'rendicion' | 'fototeca' | 'prensa' | 'mapa' | 'observatorio' | 'obs' | 'raphi' | 'inteligencia' | 'directorio' | 'contrasenas' | 'reuniones' | 'admin' | 'tareas' | 'chat' | 'drive' | 'cuenta'
+export type IdModulo = 'inicio' | 'documentos' | 'hojas' | 'recibidos' | 'proyectos' | 'representacion' | 'rendicion' | 'fototeca' | 'prensa' | 'mapa' | 'observatorio' | 'obs' | 'raphi' | 'inteligencia' | 'directorio' | 'contrasenas' | 'reuniones' | 'admin' | 'tareas' | 'chat' | 'drive' | 'marcadores' | 'promptlab' | 'cuenta'
 
 export interface Opcion {
   etiqueta: string
@@ -133,11 +144,29 @@ const SECCIONES_TALLER: Opcion[] = [
   // y se llega desde el camino, como herramienta de su paso. Sus direcciones van en `tambien` para que cualquiera de
   // esas pantallas se muestre bajo el Taller, sin pestañas que elegir.
   { etiqueta: 'Taller', ruta: '/inteligencia/taller', icono: HandymanOutlinedIcon, ayuda: 'El camino de cada trabajo, de principio a fin: en qué va, qué falta y con qué se hace',
-    tambien: ['/inteligencia', '/inteligencia/*', '/proyectos', '/proyectos/:id', '/proyectos/:id/*', '/observatorio'] },
+    // El Observatorio solo es del Taller cuando se abre como herramienta suya (`?taller=1`); por su propia entrada conserva
+    // su menú (2026-12-24, Edison: «desaparecen las opciones del Observatorio»).
+    tambien: ['/inteligencia', '/inteligencia/*', '/proyectos', '/proyectos/:id', '/proyectos/:id/*', '/observatorio?taller=1'] },
   // «Nuevo trabajo» (2026-12-21, Edison: «en el Taller no solo hacemos proyectos de ley, sino también presentaciones,
   // monografías, tesis»): la ventana del Taller pregunta qué se hace y cómo empieza (a mano, con la IA o desde Word).
   { etiqueta: 'Nuevo trabajo', ruta: '/inteligencia/taller?nuevo=1', icono: AddOutlinedIcon, accion: true, ayuda: 'Un proyecto de ley, una monografía, una tesis, un informe, una presentación o un post: a mano, con la IA o desde Word' },
-  { etiqueta: 'Gestión de datos', ruta: '/observatorio?vista=gestion', icono: StorageOutlinedIcon, soloAdmin: true, accion: true, ayuda: 'Adquirir, procesar, versionar y revisar los datos: fuentes, catálogo, fases, paquetes y calidad' },
+  // Accesos directos (2026-12-22; Edison, ante la cabecera del Taller: «aquí debe estar acceso a ideas de proyectos, normas
+  // y otros accesos directos; solo hay dos»). No son secciones: son atajos a lo que se abre a cada rato.
+  { etiqueta: 'Diagnósticos', ruta: '/inteligencia/ideas', icono: LightbulbOutlinedIcon, accion: true, ayuda: 'El estudio completo de un tema antes de empezar una ley, una tesis, un libro o una clase' },
+  // «Biblioteca» (2026-12-24, Edison: «Normas y Buscar deberían estar en un solo lugar; debe decir Biblioteca, porque me
+  // permite acceder a toda mi biblioteca, no solo normas»): abre la lista de normas con sus filtros; sus vistas llevan a los
+  // textos, los libros, la colección y el panorama.
+  { etiqueta: 'Biblioteca', ruta: '/inteligencia/explorador', icono: LocalLibraryOutlinedIcon, accion: true, ayuda: 'Las normas con sus filtros, lo que dicen los textos, los libros y la colección de la entidad' },
+  { etiqueta: 'Estudiado', ruta: '/inteligencia/estudios', icono: ScienceOutlinedIcon, accion: true, ayuda: 'Las normas, los documentos y los temas que ya se estudiaron, con sus miradas y sus notas' },
+  // Los espacios de investigación (2026-12-25): 22 materias, cada una con sus datos, sus modelos, sus normas y sus libros.
+  { etiqueta: 'Espacios', ruta: '/inteligencia/espacios', icono: TravelExploreOutlinedIcon, accion: true, ayuda: 'Investigar una materia: economía, tributación, salud, territorio y otras, con sus datos, sus modelos y sus fuentes' },
+  // Abre en «Categorías» (Edison 2026-12-24): lo que se busca primero son las series; adquirir y procesar queda a un toque,
+  // en «Fuentes y método» del propio Observatorio.
+  { etiqueta: 'Gestión de datos', ruta: '/observatorio', icono: StorageOutlinedIcon, accion: true, ayuda: 'Las categorías con sus series y sus análisis; las fuentes, el catálogo y los paquetes, en «Fuentes y método»' },
+  // Políticas (2026-12-25, Edison, ante la pantalla ya hecha: «debe haber un acceso directo para este submódulo, ¿o cómo accedo?»).
+  { etiqueta: 'Políticas', ruta: '/inteligencia/politicas', icono: AccountTreeOutlinedIcon, accion: true, ayuda: 'Las políticas de Estado y los planes: cómo se articulan, su texto oficial, su matriz y su cronología' },
+  // Inversiones (2026-12-25, `yachay/docs/inversiones.md`): la cartera del departamento y la historia de cada CUI.
+  { etiqueta: 'Inversiones', ruta: '/inteligencia/inversiones', icono: EngineeringOutlinedIcon, accion: true, ayuda: 'Las inversiones públicas del departamento en lista y mapa, y la historia de cada una por su CUI' },
 ]
 
 export const MODULOS: Modulo[] = [
@@ -149,10 +178,6 @@ export const MODULOS: Modulo[] = [
     icono: HomeOutlinedIcon,
     descripcion: 'El menú principal: todos los módulos y lo que le toca hoy.',
     opciones: [
-      // El generador de prompts (2026-11-07): el catálogo de todos los prompts de la entidad, por categoría; se copia y se usa con la IA externa.
-      // Desde el 2026-11-16, solo para su dueño (Edison: «esta sección debe ser visible solo para mí»); los prompts siguen
-      // abiertos en los demás módulos.
-      { etiqueta: 'Generador de prompts', ruta: '/prompts', icono: AutoFixHighOutlinedIcon, ayuda: 'Los prompts de recepción, de la Mesa de Partes y de Yachay', soloDuenoPrompts: true },
       // El motor de consolidados (2026-11-08): tablas, gráficos, indicadores e informes de lo que los módulos sistematizaron; predefinidos y guardados.
       { etiqueta: 'Consolidados', ruta: '/consolidados', icono: TableChartOutlinedIcon, ayuda: 'Tablas, gráficos e informes de lo registrado, para filtrar, guardar y exportar' },
     ],
@@ -260,9 +285,11 @@ export const MODULOS: Modulo[] = [
     // Contactos primero (2026-10-13, Edison: «como Google Contacts y mucho mejor todavía»).
     opciones: [
       { etiqueta: 'Contactos', ruta: '/directorio', icono: BadgeOutlinedIcon, ayuda: 'Personas y autoridades: llamar, escribir, etiquetas' },
-      { etiqueta: 'Nuevo contacto', ruta: '/directorio?nuevo=1', icono: PersonAddAltOutlinedIcon, accion: true, ayuda: 'Nombre, celular, correo, institución y cargo' },
+      { etiqueta: 'Nuevo contacto', ruta: '/directorio?nuevo=1', icono: PersonAddAltOutlinedIcon, accion: true, ayuda: 'Con formulario, con ayuda de la IA o desde un archivo' },
       { etiqueta: 'Instituciones', ruta: '/directorio?pestana=instituciones', icono: ApartmentOutlinedIcon },
       { etiqueta: 'Jerarquía', ruta: '/directorio?pestana=jerarquia', icono: LanOutlinedIcon, ayuda: 'Organigrama: quién depende de quién' },
+      { etiqueta: 'Avance', ruta: '/directorio?pestana=avance', icono: DonutLargeOutlinedIcon, ayuda: 'Qué está implementado de cada entidad y qué falta' },
+      { etiqueta: 'Vigencias', ruta: '/directorio?pestana=vigencias', icono: EventRepeatOutlinedIcon, ayuda: 'Qué tan al día está cada dato y qué actualizar primero' },
       { etiqueta: 'Distritos', ruta: '/directorio?pestana=distritos', icono: CakeOutlinedIcon, ayuda: 'Distritos con su ley de creación y aniversario' },
       { etiqueta: 'Mesas de partes', ruta: '/mesas-de-partes', icono: InboxOutlinedIcon, ayuda: 'Datos del titular y accesos para enviar documentos' },
     ],
@@ -279,6 +306,7 @@ export const MODULOS: Modulo[] = [
     opciones: [
       { etiqueta: 'Reuniones grabadas', ruta: '/reuniones', icono: MicNoneOutlinedIcon },
       { etiqueta: 'Grabar una reunión', ruta: '/reuniones?grabar=1', icono: AddOutlinedIcon, accion: true, ayuda: 'Con el celular en la mesa; se transcribe sola' },
+      { etiqueta: 'Subir un audio', ruta: '/reuniones?subir=1', icono: UploadFileOutlinedIcon, accion: true, ayuda: 'Un audio o un video ya grabado; se transcribe igual' },
     ],
   },
   {
@@ -294,6 +322,7 @@ export const MODULOS: Modulo[] = [
     opciones: [
       { etiqueta: 'Todas las cuentas', ruta: '/contrasenas', icono: KeyOutlinedIcon },
       { etiqueta: 'Agregar cuenta', ruta: '/contrasenas?nueva=1', icono: AddOutlinedIcon, accion: true },
+      { etiqueta: 'Subir con ayuda de IA', ruta: '/contrasenas?yaml=1', icono: UploadFileOutlinedIcon, soloAdmin: true },
       { etiqueta: 'Importar (Google, KeePassXC)', ruta: '/contrasenas?importar=1', icono: UploadFileOutlinedIcon, soloAdmin: true },
     ],
   },
@@ -318,6 +347,7 @@ export const MODULOS: Modulo[] = [
       { etiqueta: 'Integraciones', ruta: '/admin?seccion=integraciones', icono: ExtensionOutlinedIcon, ayuda: 'Trámite documentario del Congreso y OpenProject' },
       { etiqueta: 'Bot de Telegram', ruta: '/admin?seccion=bot', icono: SmartToyOutlinedIcon, ayuda: 'Estado, avisos, horarios, permisos y temas del bot' },
       { etiqueta: 'Uso', ruta: '/admin?seccion=uso', icono: InsightsOutlinedIcon, ayuda: 'Módulos más usados, aparatos, errores y el estado real de cada cuenta' },
+      { etiqueta: 'Motores', ruta: '/admin?seccion=motores', icono: MemoryOutlinedIcon, ayuda: 'Los programas y modelos que usa Qillqa: probarlos, apagarlos y ver qué falta' },
       { etiqueta: 'Datos y almacenamiento', ruta: '/admin?seccion=almacenamiento', icono: StorageOutlinedIcon, ayuda: 'Cuánto ocupa cada cosa y limpiar lo que sobra, con vista previa' },
       // En prueba: solo su dueño (src/fondo.ts). Al abrirlo a todos, quitar `soloDuenoPrompts`.
       { etiqueta: 'Fondo', ruta: '/admin?seccion=fondo', icono: WallpaperOutlinedIcon, soloDuenoPrompts: true, ayuda: 'El fondo de Qillqa' },
@@ -341,6 +371,11 @@ export const MODULOS: Modulo[] = [
       { etiqueta: 'Papelera', ruta: '/drive?parte=papelera', icono: DeleteOutlineIcon, ayuda: 'Lo que apartó; se puede restaurar' },
     ],
   },
+  // Marcadores (2026-12-24, Edison: el gestor de marcadores como «un nuevo módulo que sea solo para mí»): entra por su
+  // manifiesto (bookmarks: @qillqa/marcadores/modulo) y, como el Drive, solo lo tiene su dueño.
+  { ...desdeManifiesto(MARCADORES), soloDuenoPersonal: true },
+  // PromptLab (2026-12-31): la biblioteca personal de prompts sobre sus archivos; igual, solo de su dueño.
+  { ...desdeManifiesto(PROMPTLAB), soloDuenoPersonal: true },
   // Mi perfil (2026-10-12): de la cuenta, no un módulo; se llega desde el menú de la cuenta y el chat.
   {
     id: 'cuenta',
@@ -358,7 +393,7 @@ export const modulo = (id: IdModulo): Modulo => MODULOS.find((m) => m.id === id)
 
 export const esAdmin = () => localStorage.getItem('qillqa_rol') === 'administrador'
 
-/** ¿La cuenta ve la página «Generador de prompts»? Lo dice el servidor al entrar y al abrir la app (`/api/pegar/generador`). */
+/** ¿Es la cuenta del dueño? (la señal nació con el generador de prompts, que PromptLab reemplazó; hoy la usa el Fondo). Lo dice el servidor al entrar y al abrir la app (`/api/pegar/generador`). */
 export const veGeneradorPrompts = () => localStorage.getItem('qillqa_generador_prompts') === 'si'
 
 /** Las opciones de un módulo que la cuenta puede usar. */

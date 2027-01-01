@@ -12,6 +12,7 @@ from sqlalchemy import text
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from app import plataforma
+from app.cambios_repetidos import CambiosRepetidos
 from app.config import config, secreto_de_fabrica
 
 # Los `log.info` de la aplicación («Documento N compilado en 4,9 s», avisos de la escalera de
@@ -28,6 +29,7 @@ from app.modelos import Base
 from app.semillas import sembrar
 from app.servicios import modulos
 from app.servicios.acerca import VERSION
+from app.servicios.conocimiento.almacen import INDICE_DE_TEXTO
 
 
 @asynccontextmanager
@@ -56,6 +58,7 @@ async def ciclo_de_vida(app: FastAPI):
             "ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS recepcion_canal varchar(20) NOT NULL DEFAULT ''",
             "ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS recepcion_dato varchar(300) NOT NULL DEFAULT ''",
             "ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS recepcion_nota text NOT NULL DEFAULT ''",
+            "ALTER TABLE instituciones ADD COLUMN IF NOT EXISTS clase varchar(20) NOT NULL DEFAULT ''",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS persona_id integer REFERENCES personas(id) ON DELETE SET NULL",
             # Diccionario compartido (2026-11-28): de qué lengua es cada palabra; vacío, de cualquiera.
             "ALTER TABLE palabras ADD COLUMN IF NOT EXISTS idioma varchar(5) NOT NULL DEFAULT ''",
@@ -77,6 +80,8 @@ async def ciclo_de_vida(app: FastAPI):
             "ultimo_uso timestamptz",
             "creado_en timestamptz NOT NULL DEFAULT now()",
             "ingresos jsonb NOT NULL DEFAULT '[]'::jsonb",
+            "privada_de integer REFERENCES usuarios(id)",   # «Solo para mí» (2026-12-29)
+            "creado_por integer REFERENCES usuarios(id)",
         ):
             await conexion.execute(text(f"ALTER TABLE credenciales ADD COLUMN IF NOT EXISTS {columna}"))
         # Organigramas del directorio institucional (categoría de órgano, orden entre hermanos y procedencia del dato).
@@ -179,6 +184,9 @@ async def ciclo_de_vida(app: FastAPI):
             "ALTER TABLE eventos_sistema ADD COLUMN IF NOT EXISTS intentos_reparto integer NOT NULL DEFAULT 0",
             "ALTER TABLE eventos_sistema ADD COLUMN IF NOT EXISTS error_reparto text NOT NULL DEFAULT ''",
             "CREATE INDEX IF NOT EXISTS ix_eventos_sistema_por_repartir ON eventos_sistema (id) WHERE repartido_en IS NULL",
+            # Los momentos que se marcan mientras se graba una reunión (2026-12-24).
+            "ALTER TABLE reuniones ADD COLUMN IF NOT EXISTS marcas json NOT NULL DEFAULT '[]'",
+            *INDICE_DE_TEXTO,
         ):
             await conexion.execute(text(indice))
     async with SesionAsincrona() as sesion:
@@ -221,6 +229,9 @@ app = FastAPI(
 
 # Módulos apagados desde Administración (2026-10-18): su API responde 403 `modulo_apagado`.
 app.add_middleware(modulos.GuardianModulos)
+
+# Lo que un equipo sube al volver el servidor, una sola vez aunque lo repita (2026-12-25).
+app.add_middleware(CambiosRepetidos)
 
 # Respuestas comprimidas (2026-11-07): `vite preview` comprime sus archivos pero no lo que pasa por su proxy, y el
 # directorio completo (≈ 5 MB de JSON) viajaba entero por el enlace en cada guardado. Las respuestas parciales (206)

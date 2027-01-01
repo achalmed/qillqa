@@ -404,6 +404,11 @@ async def usuario_o_carga(
     return await usuario_actual(await usuario_con_clave_propia(await usuario_autenticado(peticion, credenciales, sesion)), sesion)
 
 
+def es_de_carga(credenciales: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer)) -> bool:
+    """Si la petición la hace un programa con un token de carga, y no una persona con su sesión."""
+    return credenciales is not None and leer_token_carga(credenciales.credentials) is not None
+
+
 async def administrador_o_carga(usuario: Usuario = Depends(usuario_o_carga)) -> Usuario:
     """`solo_administrador` del Directorio: con un token de carga, vale lo que su dueño puede HOY (si dejó
     de ser administrador, sus tokens ya no desactivan ni importan)."""

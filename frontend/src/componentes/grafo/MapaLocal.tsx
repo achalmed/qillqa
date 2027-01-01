@@ -34,7 +34,9 @@ import { MODO } from '../../paleta'
 import {
   ARCHIVOS,
   LIENZO,
-  MODOS_MAPA,
+  MODOS_LOCALES,
+  clavarEnPuestos,
+  puestosDe,
   atraccionAlCentro,
   coloresDe,
   dibujarColumnas,
@@ -47,6 +49,8 @@ import {
   modoGuardado,
   soltar,
   zonaNodo,
+  curvaDe,
+  dibujarTrama,
   idDe,
   type Arista,
   type Columna,
@@ -114,7 +118,8 @@ export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaci
   const ajustado = useRef(false)
   const { ver, verNodo, descargar, aviso } = useArchivos()
   // Recorrido (ordenado, por defecto) o Libre (como Obsidian), recordado en este navegador (2026-11-08).
-  const [modo, setModo] = useState<ModoMapa>(modoGuardado)
+  // La ventanita ofrece tres modos; si en el mapa grande quedó otro (columnas, tiempo…), aquí se abre en el recorrido.
+  const [modo, setModo] = useState<ModoMapa>(() => { const m = modoGuardado(); return MODOS_LOCALES.some((x) => x.v === m) ? m : 'recorrido' })
   const elegirModo = (m: ModoMapa) => {
     setModo(m)
     guardarModo(m)
@@ -229,6 +234,9 @@ export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaci
       enlaces = enlacesDelRecorrido(nodos, aristas)
     } else {
       for (const n of nodos) if (n.dispuesto) soltar(n)
+      // «Anillos»: el documento al centro y lo suyo alrededor, un círculo por tipo (las disposiciones comunes de Tiqsi).
+      const puestos = puestosDe(modo, nodos, aristas, foco)
+      if (puestos) clavarEnPuestos(nodos, puestos)
     }
     return { nodes: nodos, links: enlaces, columnas, originales: aristas } as { nodes: NodeObject<Nodo>[]; links: LinkObject<Nodo, Arista>[]; columnas: Columna[]; originales: Arista[] }
   }, [datos, pendientes, foco, modo])
@@ -252,7 +260,11 @@ export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaci
   }
   const reordenar = () => {
     if (modo === 'recorrido') disponerRecorrido(grafoDatos.nodes as Nodo[], grafoDatos.originales)
-    else grafoDatos.nodes.forEach((n) => soltar(n as Nodo))
+    else {
+      grafoDatos.nodes.forEach((n) => soltar(n as Nodo))
+      const puestos = puestosDe(modo, grafoDatos.nodes as Nodo[], grafoDatos.originales, foco)
+      if (puestos) clavarEnPuestos(grafoDatos.nodes as Nodo[], puestos)
+    }
     setFijados(0)
     ajustado.current = false   // al asentarse, la vista se vuelve a encajar
     grafo.current?.d3ReheatSimulation()
@@ -317,7 +329,7 @@ export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaci
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
         {datos && vecinos > 1 && (
-          <Segmentado valor={modo} alElegir={elegirModo} etiqueta="Cómo ver el mapa" opciones={MODOS_MAPA} />
+          <Segmentado valor={modo} alElegir={elegirModo} etiqueta="Cómo ver el mapa" opciones={MODOS_LOCALES} />
         )}
         {fijados > 0 && (
           <Tooltip title={`Soltar ${fijados === 1 ? 'el punto fijado' : `los ${fijados} puntos fijados`} y reacomodar`}>
@@ -386,9 +398,14 @@ export default function MapaLocal({ foco, alto: altoBase = 220, titulo = 'Relaci
             nodePointerAreaPaint={(n, color, ctx) => zonaNodo(n as Nodo, color, ctx)}
             nodeLabel={() => ''}
             linkColor={() => L.linea}
+            linkCurvature={curvaDe(modo, grafoDatos.links.length)}
+            onRenderFramePre={(ctx, escala) => {
+              const g = grafo.current
+              if (g) dibujarTrama(ctx, escala, g.screen2GraphCoords(0, 0), g.screen2GraphCoords(ancho, alto), L)
+            }}
             linkWidth={(l) => ((l as Arista).fiable ? 1 : 0.7)}
             linkLineDash={(l) => ((l as Arista).tipo === 'pendiente' ? [1.5, 2.5] : (l as Arista).fiable ? null : [3, 3])}
-            cooldownTicks={modo === 'recorrido' ? 2 : 120}
+            cooldownTicks={modo === 'libre' ? 120 : 2}
             onEngineStop={() => {
               // Encajar la primera vez, sin acercar de más cuando hay pocos
               // puntos; después de un arrastre la vista se queda donde está.

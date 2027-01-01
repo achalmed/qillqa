@@ -11,7 +11,7 @@
  * Cada hecho dice su fecha en palabras y lleva a su documento. Los datos salen de la misma API de siempre
  * (`…/personas/{id}/documentos` y `…/personas/{id}/visitas`); la unión es pura (`historial.ts`).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import VistazoDocumento from './VistazoDocumento'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
@@ -58,7 +58,9 @@ const ICONO = { enviado: CallMadeIcon, recibido: CallReceivedIcon, visita: HowTo
 // El ancho de la columna del icono: la línea vertical pasa por su centro.
 const COLUMNA = 28
 
-export default function HistorialDeTrato({ personaId, version, conDocumentos, alAvisar }: {
+export default function HistorialDeTrato({ personaId, version, conDocumentos, alAvisar, acciones }: {
+  /** Lo que se hace con el contacto (registrar una visita, crear una tarea): a la derecha del título. */
+  acciones?: ReactNode
   personaId: number
   /** Cambia tras registrar una visita: se vuelve a leer. */
   version: number
@@ -135,8 +137,13 @@ export default function HistorialDeTrato({ personaId, version, conDocumentos, al
 
   let mesAnterior = ''
   return (
-    <Box component="section" aria-label="Historial de trato" sx={{ mt: 2.5 }}>
-      <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>Historial de trato</Typography>
+    // En su ficha, con las acciones en el encabezado (2026-12-24): antes el título, el vacío y los botones eran tres
+    // textos sueltos al pie.
+    <Box component="section" aria-label="Historial de trato" sx={{ mt: 2, p: { xs: 1.5, sm: 2 }, border: '1px solid', borderColor: 'divider', borderRadius: 3, bgcolor: 'background.paper' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, mb: 0.75 }}>
+        <Typography component="h3" sx={{ m: 0, flex: 1, minWidth: 120, fontSize: 14, fontWeight: 600 }}>Historial de trato</Typography>
+        {acciones}
+      </Box>
       {/* Las cifras: una celda por clase, del mismo ancho; la elegida, sobre un velo de la tinta. Sin nada que contar, sobran. */}
       {(cargando || hechos.length > 0) && <Box role="group" aria-label="Resumen del trato" sx={{ display: 'grid', gridTemplateColumns: `repeat(${clases.length}, minmax(0, 1fr))`, border: '1px solid', borderColor: 'divider', borderRadius: 3, bgcolor: 'background.paper', overflow: 'hidden' }}>
         {clases.map((c, i) => {
@@ -166,8 +173,8 @@ export default function HistorialDeTrato({ personaId, version, conDocumentos, al
       {cargando && <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 1 }}>Buscando lo que hay con este contacto…</Typography>}
       {errorDocs && <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 1 }}>No se pudieron leer sus documentos.</Typography>}
       {!cargando && hechos.length === 0 && !errorDocs && (
-        <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 1 }}>
-          {pideDocs ? 'Aún no hay documentos ni visitas con este contacto.' : 'Aún no hay visitas de este contacto.'}
+        <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+          {pideDocs ? 'Sin documentos ni visitas todavía.' : 'Sin visitas todavía.'}
         </Typography>
       )}
 

@@ -7,6 +7,10 @@ import { marcarApagado, moduloApagadoDe } from './modulos'
 import { ErrorApi } from '@qillqa/tiqsi'
 import { erroresEnPalabras } from './erroresEnPalabras'
 import { leerConReanudacion, seguirDescarga } from './descargaReanudable.ts'
+import { agregarEvento, conVersionAlDia, escrituraQueEspera, leerSaltos, muestraDe, parchar } from './copia/escrituras.ts'
+import { encolarCambio } from './sinconexion.ts'
+import { avisoBreve } from './avisoBreve.ts'
+import { marcarAusencia, sesionVencida } from './sesion.ts'
 
 /**
  * Error de la API que CONSERVA el detalle estructurado del servidor.
@@ -84,6 +88,17 @@ export function cerrarSesion(): void {
   if (window.location.pathname !== '/login') window.location.href = '/login'
 }
 
+/** La sesión venció: se ingresa otra vez y se vuelve a la misma pantalla (la clave es la de paginas/Ir.tsx). */
+function pedirIngreso(): void {
+  const { pathname, search } = window.location
+  cerrarSesion()
+  try {
+    if (!/^\/(login|clave|bienvenida)/.test(pathname)) sessionStorage.setItem('qillqa_ir_despues', pathname + search)
+  } catch {
+    /* sin almacenamiento: tras entrar, la portada */
+  }
+}
+
 /** «Borrar los datos de este equipo» (Mi perfil): la copia local de todas las cuentas, la del service worker y la
  *  de esta pestaña. Para un equipo prestado o compartido; no cierra la sesión. */
 export async function borrarDatosDeEsteEquipo(): Promise<void> {
@@ -91,6 +106,7 @@ export async function borrarDatosDeEsteEquipo(): Promise<void> {
   navigator.serviceWorker?.controller?.postMessage('sgdp:limpiar-api')   // un worker de antes del 2026-10-22 aún activo
   recientes.clear()
   await cache.limpiar()
+  await import('./copia/copiaEquipo.ts').then((c) => c.olvidarCopia()).catch(() => undefined)
   try {
     sessionStorage.clear()
   } catch {
@@ -127,6 +143,7 @@ export function hayServidor(): boolean {
 }
 
 function marcarCache(deCache: boolean, guardadoEn?: number): void {
+  marcarAusencia(deCache)
   const momento = deCache ? (guardadoEn ?? guardadoDeLaCopia) : null
   if (deCache === sirviendoDeCache && momento === guardadoDeLaCopia) return
   sirviendoDeCache = deCache
@@ -137,6 +154,9 @@ function marcarCache(deCache: boolean, guardadoEn?: number): void {
 /** El servidor volvió a contestar (lo comprueba la franja de «sin conexión» con /api/health). */
 export function confirmarServidor(): void {
   marcarCache(false)
+  // Se entró sin servidor con la sesión ya vencida (sesion.ts): ahora hay que ingresar. Lo escrito sigue en la cola,
+  // a nombre de su cuenta, y sube al entrar.
+  if (sesionVencida()) pedirIngreso()
 }
 
 function marcarOrigen(respuesta: Response): void {
@@ -210,6 +230,15 @@ const RECIENTE_MS = 5000
 const VIGENTE_MS = 30_000
 const recientes = new Map<string, { en: number; datos: unknown }>()
 const revalidando = new Set<string>()
+// Un editor abierto (la mesa LaTeX) no puede leer una copia: ni la reciente ni la del equipo. Mientras alguno lo pida,
+// toda lectura va al servidor (2026-12-27: un borrador abría su código con la lista vacía de un rato antes).
+let enVivo = 0
+/** Mientras no se suelte, ninguna lectura sale de una copia guardada. → cómo soltarlo. */
+export function lecturasEnVivo(): () => void {
+  enVivo += 1
+  let suelto = false
+  return () => { if (!suelto) { suelto = true; enVivo -= 1 } }
+}
 
 /** Una lectura mostrada desde lo guardado acaba de llegar del servidor y es distinta: `detail.ruta`. */
 export const EVENTO_LECTURA = 'qillqa:lectura-nueva'
@@ -230,7 +259,7 @@ const ESPERA_MAXIMA_MS = 45_000
 
 export async function api<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
   const esLectura = (opciones.method ?? 'GET').toUpperCase() === 'GET'
-  if (!esLectura || !cache.cacheable(ruta) || opciones.signal) return pedir<T>(ruta, opciones, esLectura)
+  if (!esLectura || enVivo > 0 || !cache.cacheable(ruta) || opciones.signal) return pedir<T>(ruta, opciones, esLectura)
   const clave = cache.rutaEstable(ruta)
   const reciente = recientes.get(clave)
   if (reciente && Date.now() - reciente.en < RECIENTE_MS) return reciente.datos as T
@@ -298,7 +327,46 @@ export async function api<T>(ruta: string, opciones: RequestInit = {}): Promise<
   }
 }
 
+let avisadoEn = 0
+/**
+ * Sin servidor, lo que puede esperar queda en la cola y se ve hecho (2026-12-25, copia/escrituras.ts). Devuelve lo que
+ * habría contestado el servidor: el elemento ya cambiado. Null si esta escritura necesita al servidor.
+ */
+async function dejarEnEspera(ruta: string, opciones: RequestInit): Promise<unknown | null> {
+  // «Componer el PDF de la hoja si hace falta»: sin servidor no se puede, y se ve el último que quedó guardado.
+  if (/^\/api\/hojas\/\d+\/pdf\?.*si_hace_falta=1/.test(ruta)) return { ok: true, marca: 0 }
+  if (typeof opciones.body !== 'string') return null
+  try {
+    const cuerpo = JSON.parse(opciones.body) as Record<string, unknown>
+    const e = escrituraQueEspera(ruta, (opciones.method ?? '').toUpperCase(), cuerpo, window.location.pathname)
+    if (!e) return null
+    encolarCambio(ruta, cuerpo, e)
+    let quedo: Record<string, unknown> | null = null
+    let muestra: Record<string, unknown> | null = null
+    if (e.juntar === 'aparte') await cache.modificar(e.donde, (datos) => { muestra ??= muestraDe(datos); return null }).catch(() => undefined)
+    await cache.modificar(e.donde, (datos, clave) => {
+      if (e.juntar === 'aparte') return agregarEvento(datos, clave, e.id, cuerpo, muestra)
+      return parchar(datos, e.id, (previo) => {
+        const nuevo = e.parche(previo)
+        if (!quedo || clave === ruta) quedo = nuevo
+        return nuevo
+      })
+    }).catch(() => undefined)
+    recientes.clear()
+    // Una hoja se guarda sola cada pocos segundos: se dice una vez, no en cada guardado.
+    if (Date.now() - avisadoEn > 5 * 60_000) window.setTimeout(() => avisoBreve('Sin servidor: su cambio quedó en este equipo y se enviará solo.'), 1500)
+    avisadoEn = Date.now()
+    return quedo ?? { ...cuerpo, id: e.id, version: cuerpo.version ?? cuerpo.version_base ?? 1 }
+  } catch {
+    return null // sin sitio para la cola: que la pantalla diga que no se pudo
+  }
+}
+
 async function pedir<T>(ruta: string, opciones: RequestInit, esLectura: boolean): Promise<T> {
+  if (!esLectura && typeof opciones.body === 'string' && leerSaltos()[ruta]) {
+    // Un cambio propio de esta ruta ya subió desde la cola: la pantalla puede traer la versión de antes.
+    opciones = { ...opciones, body: JSON.stringify(conVersionAlDia(JSON.parse(opciones.body) as Record<string, unknown>, leerSaltos()[ruta])) }
+  }
   let respuesta: Response
   try {
     respuesta = await fetch(ruta, {
@@ -320,6 +388,8 @@ async function pedir<T>(ruta: string, opciones: RequestInit, esLectura: boolean)
       }
     }
     marcarCache(true)
+    const enEspera = esLectura ? null : await dejarEnEspera(ruta, opciones)
+    if (enEspera) return enEspera as T
     // «Failed to fetch» es el texto crudo del navegador y ha costado horas al
     // despacho dos veces: al verlo bajo el campo de contraseña se lee como
     // «clave incorrecta» y se pide restablecerla, cuando lo que pasa es que no
@@ -351,6 +421,8 @@ async function pedir<T>(ruta: string, opciones: RequestInit, esLectura: boolean)
   // quien la hizo puede encolarla (el chat, el editor) en vez de mostrar «error inesperado (500)».
   if (!esLectura && servidorCaido(respuesta.status, respuesta)) {
     marcarCache(true)
+    const enEspera = await dejarEnEspera(ruta, opciones)
+    if (enEspera) return enEspera as T
     throw new ErrorApi(
       'No se pudo conectar con el servidor: la computadora que hace de servidor puede estar ' +
         'apagada o sin internet. Inténtelo de nuevo cuando vuelva.',
@@ -360,7 +432,7 @@ async function pedir<T>(ruta: string, opciones: RequestInit, esLectura: boolean)
   }
   marcarOrigen(respuesta)
   if (respuesta.status === 401 && !ruta.includes('/auth/')) {
-    cerrarSesion()
+    pedirIngreso()
     throw new Error('Sesión vencida')
   }
   if (respuesta.status === 428) {

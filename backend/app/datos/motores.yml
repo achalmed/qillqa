@@ -1,0 +1,134 @@
+# backend/app/datos/motores.yml — los motores que mueven Qillqa (Administración › Motores; servicios/motores.py).
+#
+# UNA ficha por motor. Aquí va solo lo que no se puede medir (qué hace, su licencia, quién lo usa); si está, su versión,
+# si funciona y cuánto consume lo averigua el servicio cada vez. Nada se declara «instalado» en este archivo.
+#
+#   sonda      cómo se encuentra: {programa, version} · {paquete} (Python de la API) · {entorno, paquete} (otro
+#              entorno) · {modelo} (archivo en $MEDIATECA_DIR/modelos) · {web} (paquete de la interfaz) · {puerto: colab}
+#   requisito  su nombre en Raphi (`requiere`). Con él se sabe qué herramientas lo usan y se puede apagar en Raphi.
+#   prueba     lo que se corre de verdad con una muestra inventada: {operacion, muestra, params} de Raphi, o {propia}.
+#   esencial   sin él no arranca o no se emiten documentos: no se puede apagar.
+
+motores:
+  # --- Documentos ----------------------------------------------------------------------------------------------
+  - {id: lualatex, nombre: LuaLaTeX, grupo: Documentos, esencial: true, que: "Compone los documentos oficiales, los informes y los anexos.",
+     licencia: GPL-2.0, sitio: "https://www.luatex.org", modulos: [Gestión documental, Proyectos de ley, Viáticos],
+     sonda: {programa: lualatex, version: [--version]}, prueba: {propia: latex}}
+  - {id: pymupdf, nombre: PyMuPDF, grupo: Documentos, esencial: true, que: "Lee, numera, sella y dibuja páginas de PDF.",
+     licencia: AGPL-3.0, sitio: "https://github.com/pymupdf/PyMuPDF", modulos: [Raphi, Mesa de Partes, Gestión documental, Consolidados],
+     sonda: {paquete: pymupdf}, requisito: "py:pymupdf", prueba: {operacion: numerar, muestra: pdf}}
+  - {id: pikepdf, nombre: pikepdf, grupo: Documentos, esencial: true, que: "Une, divide, protege y repara PDF sin tocar su contenido.",
+     licencia: MPL-2.0, sitio: "https://github.com/pikepdf/pikepdf", modulos: [Raphi],
+     sonda: {paquete: pikepdf}, prueba: {operacion: rotar, muestra: pdf}}
+  - {id: pyhanko, nombre: pyHanko, grupo: Documentos, que: "Verifica las firmas digitales de un PDF y su cadena de certificados.",
+     licencia: MIT, sitio: "https://github.com/MatthiasValvekens/pyHanko", modulos: [Raphi],
+     sonda: {paquete: pyhanko}, requisito: "py:pyhanko", prueba: {operacion: firmas, muestra: pdf}}
+  - {id: ghostscript, nombre: Ghostscript, grupo: Documentos, que: "Comprime PDF y los pasa a PDF/A para archivo.",
+     licencia: AGPL-3.0, sitio: "https://www.ghostscript.com", modulos: [Raphi],
+     sonda: {programa: gs, version: [--version]}, requisito: gs, prueba: {operacion: pdfa, muestra: pdf}}
+  - {id: poppler, nombre: Poppler, grupo: Documentos, que: "Saca el texto, las imágenes y las páginas de un PDF.",
+     licencia: GPL-2.0, sitio: "https://poppler.freedesktop.org", modulos: [Todo Qillqa],
+     sonda: {programa: pdftotext, version: [-v]}, requisito: pdftotext, prueba: {operacion: pdf_a_texto, muestra: pdf}}
+  - {id: libreoffice, nombre: LibreOffice, grupo: Documentos, que: "Convierte Word, Excel y PowerPoint a PDF y entre sí.",
+     licencia: MPL-2.0, sitio: "https://www.libreoffice.org", modulos: [Raphi, Mesa de Partes],
+     sonda: {programa: soffice, version: [--version]}, requisito: soffice, prueba: {operacion: a_pdf, muestra: docx},
+     nota: "Es el que más tarda en despertar: su primera conversión del día es lenta."}
+  - {id: pandoc, nombre: Pandoc, grupo: Documentos, que: "Pasa documentos a Markdown y entre formatos de texto.",
+     licencia: GPL-2.0, sitio: "https://pandoc.org", modulos: [Raphi],
+     sonda: {programa: pandoc, version: [--version]}, requisito: pandoc, prueba: {operacion: a_markdown, muestra: docx}}
+  - {id: python-pptx, nombre: python-pptx, grupo: Documentos, que: "Arma presentaciones de PowerPoint desde un PDF.",
+     licencia: MIT, sitio: "https://github.com/scanny/python-pptx", modulos: [Raphi],
+     sonda: {paquete: python-pptx}, requisito: "py:pptx", prueba: {operacion: pdf_a_powerpoint, muestra: pdf, params: {ppp: 72}}}
+  - {id: openpyxl, nombre: openpyxl, grupo: Documentos, que: "Lee y escribe hojas de Excel.",
+     licencia: MIT, sitio: "https://foss.heptapod.net/openpyxl/openpyxl", modulos: [Viáticos, Mesa de Partes, Consolidados, Raphi],
+     sonda: {paquete: openpyxl}, requisito: "py:openpyxl", prueba: {operacion: inventario_paginas, muestra: pdf}}
+
+  # --- Reconocimiento -------------------------------------------------------------------------------------------
+  - {id: tesseract, nombre: Tesseract, grupo: Reconocimiento, que: "Lee el texto de un escaneo, en español.",
+     licencia: Apache-2.0, sitio: "https://github.com/tesseract-ocr/tesseract", modulos: [Mesa de Partes, Investigación y escritura, Raphi],
+     sonda: {programa: tesseract, version: [--version]}, prueba: {propia: tesseract}}
+  - {id: ocrmypdf, nombre: OCRmyPDF, grupo: Reconocimiento, que: "Deja un PDF escaneado con texto que se puede buscar y copiar.",
+     licencia: MPL-2.0, sitio: "https://github.com/ocrmypdf/OCRmyPDF", modulos: [Mesa de Partes, Investigación y escritura, Raphi],
+     sonda: {programa: ocrmypdf, version: [--version]}, requisito: ocrmypdf, prueba: {operacion: ocr, muestra: escaneo}}
+  - {id: whisper, nombre: faster-whisper, grupo: Reconocimiento, que: "Pasa a texto un audio o un video, sin que salga de la computadora.",
+     licencia: MIT, sitio: "https://github.com/SYSTRAN/faster-whisper", modulos: [Raphi, Editor de videos],
+     sonda: {entorno: whisper, paquete: faster-whisper}, requisito: whisper,
+     nota: "Vive en su propio entorno. El modelo «small» toma cerca de 1 GB mientras transcribe y lo suelta al terminar."}
+  - {id: yunet, nombre: YuNet, grupo: Reconocimiento, que: "Encuentra caras en las fotos de la Mediateca.",
+     licencia: MIT, sitio: "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", modulos: [Mediateca],
+     sonda: {modelo: face_detection_yunet_2023mar.onnx},
+     descarga: {url: "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+                sha256: 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4, bytes: 232589}}
+
+  # --- Imagen ---------------------------------------------------------------------------------------------------
+  - {id: pillow, nombre: Pillow, grupo: Imagen, esencial: true, que: "Abre, recorta y guarda fotos; también las HEIC del iPhone.",
+     licencia: MIT-CMU, sitio: "https://github.com/python-pillow/Pillow", modulos: [Mediateca, Raphi, Editor de piezas],
+     sonda: {paquete: pillow}, requisito: "py:PIL", prueba: {operacion: convertir_imagen, muestra: foto, params: {formato: webp}}}
+  - {id: isnet, nombre: ISNet, grupo: Imagen, que: "Separa a la persona o el objeto del fondo de una foto.",
+     licencia: Apache-2.0, sitio: "https://github.com/xuebinqin/DIS", modulos: [Editor de piezas, Raphi],
+     sonda: {modelo: isnet-general-use.onnx}, requisito: fondo-ia, prueba: {propia: fondo},
+     descarga: {url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+                sha256: 60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a, bytes: 178648008},
+     nota: "Apagarlo lo retira de Raphi; el editor de piezas lo sigue teniendo.", alternativa: "Sin él, Raphi quita solo fondos lisos."}
+  - {id: vtracer, nombre: VTracer, grupo: Imagen, que: "Convierte un logotipo, un sello o una firma en trazos (SVG).",
+     licencia: MIT, sitio: "https://github.com/visioncortex/vtracer", modulos: [Raphi],
+     sonda: {paquete: vtracer}, requisito: "py:vtracer", prueba: {operacion: vectorizar, muestra: foto}}
+  - {id: imagemagick, nombre: ImageMagick, grupo: Imagen, que: "Dibuja los SVG y rescata formatos raros de imagen.",
+     licencia: ImageMagick, sitio: "https://imagemagick.org", modulos: [Raphi, Mediateca, Gestión documental],
+     sonda: {programa: magick, version: [-version]}}
+  - {id: exiftool, nombre: ExifTool, grupo: Imagen, que: "Lee y quita los datos ocultos de fotos y archivos (lugar, fecha, equipo).",
+     licencia: "Artistic o GPL", sitio: "https://exiftool.org", modulos: [Raphi],
+     sonda: {programa: exiftool, version: [-ver]}, requisito: exiftool, prueba: {operacion: ver_metadatos, muestra: foto}}
+
+  # --- Audio y video --------------------------------------------------------------------------------------------
+  - {id: ffmpeg, nombre: FFmpeg, grupo: Audio y video, que: "Corta, une, convierte y exporta audio y video.",
+     licencia: GPL-2.0, sitio: "https://ffmpeg.org", modulos: [Editor de videos, Mediateca, Raphi, Chat, Observatorio],
+     sonda: {programa: ffmpeg, version: [-version]}, requisito: ffmpeg, prueba: {operacion: convertir_audio, muestra: audio, params: {formato: mp3}},
+     nota: "Apagarlo lo retira de Raphi; los editores de Prensa lo siguen teniendo."}
+  - {id: yt-dlp, nombre: yt-dlp, grupo: Audio y video, que: "Descarga un video o su audio desde su dirección.",
+     licencia: Unlicense, sitio: "https://github.com/yt-dlp/yt-dlp", modulos: [Raphi],
+     sonda: {programa: yt-dlp, version: [--version]}, requisito: yt-dlp,
+     nota: "Sale a internet. Envejece en semanas: si una descarga falla, lo primero es actualizarlo."}
+  - {id: pysrt, nombre: pysrt, grupo: Audio y video, que: "Acorta y corrige los tiempos de los subtítulos.",
+     licencia: GPL-3.0, sitio: "https://github.com/byroot/pysrt", modulos: [Raphi],
+     sonda: {paquete: pysrt}, requisito: "py:pysrt", prueba: {operacion: ajustar_subtitulos, muestra: srt}}
+
+  # --- Datos y conocimiento --------------------------------------------------------------------------------------
+  - {id: postgres, nombre: PostgreSQL, grupo: Datos y conocimiento, esencial: true, que: "Guarda todo Qillqa y busca en el texto completo de las normas.",
+     licencia: PostgreSQL, sitio: "https://www.postgresql.org", modulos: [Todo Qillqa], sonda: {propia: postgres}, prueba: {propia: postgres}}
+  - {id: networkx, nombre: NetworkX, grupo: Datos y conocimiento, que: "Mide la red de las normas: cuáles pesan más y qué grupos forman.",
+     licencia: BSD-3-Clause, sitio: "https://github.com/networkx/networkx", modulos: [Investigación y escritura], sonda: {paquete: networkx},
+     prueba: {propia: red}}
+  - {id: statsmodels, nombre: statsmodels, grupo: Datos y conocimiento, que: "Regresiones y series de tiempo de los estudios.",
+     licencia: BSD-3-Clause, sitio: "https://github.com/statsmodels/statsmodels", modulos: [Estudios con datafw],
+     sonda: {entorno: datafw, paquete: statsmodels}}
+  - {id: pyfixest, nombre: pyfixest, grupo: Datos y conocimiento, que: "Efectos fijos y evaluación del impacto de una política.",
+     licencia: MIT, sitio: "https://github.com/py-econometrics/pyfixest", modulos: [Estudios con datafw],
+     sonda: {entorno: datafw, paquete: pyfixest}}
+  - {id: duckdb, nombre: DuckDB, grupo: Datos y conocimiento, que: "Consulta archivos de datos grandes sin cargarlos en memoria.",
+     licencia: MIT, sitio: "https://github.com/duckdb/duckdb", modulos: [Estudios con datafw], sonda: {entorno: datafw, paquete: duckdb}}
+
+  # --- Escribir y ver -------------------------------------------------------------------------------------------
+  - {id: colab, nombre: Hocuspocus y Yjs, grupo: Escribir y ver, esencial: true, que: "Permite que varias personas escriban a la vez en el mismo texto.",
+     licencia: MIT, sitio: "https://github.com/ueberdosis/hocuspocus", modulos: [Gestión documental, Proyectos de ley, Hojas],
+     sonda: {puerto: colab}, prueba: {propia: colab}}
+  - {id: tiptap, nombre: Tiptap, grupo: Escribir y ver, esencial: true, que: "El editor de texto de los documentos.", licencia: MIT,
+     sitio: "https://github.com/ueberdosis/tiptap", modulos: [Gestión documental, Proyectos de ley, Hojas, Investigación y escritura], sonda: {web: "@tiptap/core"}}
+  - {id: pdfjs, nombre: PDF.js, grupo: Escribir y ver, esencial: true, que: "Muestra los PDF dentro de Qillqa.", licencia: Apache-2.0,
+     sitio: "https://github.com/mozilla/pdf.js", modulos: [Todo Qillqa], sonda: {web: pdfjs-dist}}
+  - {id: echarts, nombre: Apache ECharts, grupo: Escribir y ver, esencial: true, que: "Los gráficos interactivos.", licencia: Apache-2.0,
+     sitio: "https://github.com/apache/echarts", modulos: [Investigación y escritura], sonda: {web: echarts}}
+  - {id: leaflet, nombre: Leaflet, grupo: Escribir y ver, esencial: true, que: "Los mapas.", licencia: BSD-2-Clause,
+     sitio: "https://github.com/Leaflet/Leaflet", modulos: [Mediateca], sonda: {web: leaflet}}
+  - {id: reactflow, nombre: React Flow, grupo: Escribir y ver, esencial: true, que: "Los diagramas y mapas de relaciones.", licencia: MIT,
+     sitio: "https://github.com/xyflow/xyflow", modulos: [Investigación y escritura], sonda: {web: "@xyflow/react"}}
+
+# Lo evaluado que vale la pena y espera algo concreto (docs/plataforma/motores-e-integraciones.md).
+pendientes:
+  - {nombre: Real-ESRGAN, para: "Ampliar una foto pequeña con detalle", falta: "Probar su versión ligera sin tarjeta gráfica; hoy se amplía con Lanczos"}
+  - {nombre: trafilatura, para: "Guardar una noticia o página web como texto limpio", falta: "Decidir en qué módulo se archiva lo capturado"}
+  - {nombre: pgvector, para: "Buscar normas por significado, no solo por palabras", falta: "Cambiar la imagen de PostgreSQL y un modelo de texto local"}
+  - {nombre: Docling, para: "Leer tablas complejas de PDF escaneados", falta: "Más de 2 GB libres para sus modelos y PyTorch"}
+  - {nombre: pyannote, para: "Decir quién habla en cada parte de una grabación", falta: "PyTorch y aceptar los términos del modelo"}
+  - {nombre: PostGIS, para: "Cruzar proyectos y pedidos por distancia o territorio", falta: "Cambiar la imagen de PostgreSQL"}
+  - {nombre: Ollama, para: "Un modelo de lenguaje local", falta: "Unos 8 GB libres y revisar la decisión de no usar IA en el sistema"}

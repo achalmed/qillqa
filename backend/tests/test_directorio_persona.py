@@ -96,6 +96,11 @@ def bitacora(monkeypatch):
 
     for modulo in (api, eventos_bandeja):
         monkeypatch.setattr(modulo, "anotar_bitacora", anotar)
+
+    async def salida(sesion, tipo, datos):   # «directorio.relevo» al cambiar el nombre (test_relevo_directorio.py)
+        return None
+
+    monkeypatch.setattr(eventos_bandeja, "salida", salida)
     return anotadas
 
 

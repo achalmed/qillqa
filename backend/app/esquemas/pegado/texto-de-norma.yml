@@ -25,8 +25,55 @@ campos:
     etiqueta: Dudas del modelo
     tipo: lista
     destino: null
-    ayuda: lo que no se pudo leer, los rótulos quitados, [FALTA] o [UNIDOS], con su localizador
+    ayuda: lo que no se pudo leer, lo quitado, [FALTA] o [UNIDOS], con su localizador
+  # La estructura y el cierre de la norma (2026-12-24, Edison: «debería reconocer todos los datos posibles… títulos,
+  # fechas, tablas»): opcionales; Yachay los guarda aparte (`normas_estructura`) y los muestra en el lector. Sin ellos,
+  # el lector muestra lo que se lee del OCR.
+  estructura:
+    etiqueta: Estructura de la norma
+    tipo: lista_bloques
+    esquema: rotulo
+    destino: null
+    ayuda: los rótulos de libro, sección, título, capítulo o subcapítulo, cada uno ante el artículo que encabeza
+  aprobacion:
+    etiqueta: Fórmula de aprobación
+    tipo: texto
+    destino: null
+    ayuda: "«En Lima, a los … días del mes de … de …», tal como está en el diario; null si no la trae"
+  promulgacion:
+    etiqueta: Fórmula de promulgación
+    tipo: texto
+    destino: null
+    ayuda: "«Dado en la Casa de Gobierno, en Lima, a los …», tal como está en el diario; null si no la trae"
+  firmas:
+    etiqueta: Firmas
+    tipo: lista
+    destino: null
+    ayuda: "quienes firman, en su orden: «NOMBRE | cargo»"
 bloques:
+  rotulo:
+    antes_de:
+      etiqueta: Antes de
+      tipo: texto
+      destino: null
+      ayuda: el localizador del primer artículo que el rótulo encabeza («art. 4»)
+    nivel:
+      etiqueta: Nivel
+      tipo: texto
+      obligatorio: true
+      destino: null
+      ayuda: libro, seccion, titulo, capitulo o subcapitulo
+    rotulo:
+      etiqueta: Rótulo
+      tipo: texto
+      obligatorio: true
+      destino: null
+      ayuda: "«TÍTULO II», «CAPÍTULO I», como en el diario"
+    nombre:
+      etiqueta: Nombre
+      tipo: texto
+      destino: null
+      ayuda: "«COMPETENCIA Y FUNCIONES»; null si el rótulo no lleva nombre"
   articulo:
     localizador:
       etiqueta: Artículo

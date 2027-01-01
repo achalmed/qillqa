@@ -119,6 +119,9 @@ PUBLICAS_CONOCIDAS = {
     # una llave registrada sobre un desafío de un solo uso; las otras dos dicen si está disponible y dan el desafío.
     "/api/auth/llaves", "/api/auth/llaves/opciones", "/api/auth/llaves/entrar",
     "/api/fototeca/{foto_id}/video", "/api/agenda.ics",
+    # La biblioteca gráfica de Qillqa Studio (Wayra, 2026-12-26): lo que lee la página de OBS, que no tiene sesión, como el
+    # resto del kit (`/api/obs/video/...`): las familias de identidad, una composición y sus textos al aire. Solo lectura.
+    "/api/obs/biblioteca/familias", "/api/obs/biblioteca/c/{id_}", "/api/obs/biblioteca/c/{id_}/aire",
     # «Mis tareas» en JSON (Minka, 2026-10-26): la suite del autor que las lleva a Super Productivity no tiene sesión;
     # la protege la misma dirección secreta del calendario, en la cabecera X-Minka-Token, y solo lee.
     "/api/tareas/mias.json",

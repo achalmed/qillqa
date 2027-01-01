@@ -4,9 +4,8 @@
 Lo que es de todos los módulos vive aquí: qué formatos existen (`GET /formatos`), interpretar
 un texto sin cruces con la base (`POST /interpretar`, para formularios que no tienen un
 endpoint propio), dejar constancia de lo pegado y aplicado (`POST /registrar`, tabla
-`pegados`) y leer esa constancia (`GET /historial?entidad=`). El catálogo de prompts (`GET /catalogo`) y los favoritos
-de cada cuenta en él (`PUT /favoritos/{clave}`, tabla `prompts_favoritos`, 2026-11-10); los prompts del equipo que se
-agregan desde la pantalla (`/propios`, tabla `prompts_propios`, 2026-11-10). Lo que exige cruzar con la
+`pegados`) y leer esa constancia (`GET /historial?entidad=`). El catálogo de los prompts que los formatos declaran (`GET /catalogo`), para copiarlos
+desde cada módulo; la biblioteca entera se administra en PromptLab, que es solo de su dueño (2026-12-31). Lo que exige cruzar con la
 base de un módulo (directorio, duplicados, agenda) vive en el módulo: `POST
 /api/entradas/pegar`, `POST /api/agenda/pegar`, `POST /api/documentos/{id}/pegar-seguimiento`.
 Nada de aquí escribe en las entidades: el guardado es del endpoint de cada módulo, con una excepción declarada
@@ -18,13 +17,13 @@ from __future__ import annotations
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import ve_generador_prompts
 from app.db import obtener_sesion
-from app.modelos import Pegado, PromptFavorito, PromptPropio, Usuario
+from app.modelos import Pegado, Usuario
 from app.seguridad import CABECERA_EMISOR, CABECERA_ESPACIO, usuario_actual
 from app.servicios import pegado as svc
 from app.servicios.pegado import catalogo as cat
@@ -76,13 +75,6 @@ def _espacio_personal(peticion: Request, usuario: Usuario) -> bool:
 def _puede_escribir(u: Usuario) -> None:
     if u.rol == "invitado":
         raise HTTPException(403, "La cuenta de invitado solo puede consultar.")
-
-
-def _dueno_del_generador(u: Usuario) -> None:
-    """Agregar, cambiar o quitar prompts es de la página «Generador de prompts», que solo ve su dueño (2026-11-16). Leer
-    el catálogo y los prompts sigue abierto: la Mesa de Partes y los demás módulos los usan sin restricción."""
-    if not ve_generador_prompts(u.nombre_usuario):
-        raise HTTPException(403, "El generador de prompts es solo de su dueño.")
 
 
 def _campos_solicitud_personal(campos: dict) -> None:
@@ -302,7 +294,8 @@ async def prompt_de(tipo: str, peticion: Request, variante: str = Query("", max_
 
 @router.get("/generador")
 async def generador_visible(usuario: Usuario = Depends(usuario_actual)) -> dict:
-    """¿La cuenta ve la página «Generador de prompts»? (2026-11-16: solo su dueño; el catálogo sigue abierto)."""
+    """¿Es la cuenta del dueño? (2026-11-16). La página ya no está (PromptLab la reemplazó el 2026-12-31): la señal la siguen
+    usando el Fondo en prueba y las pestañas abiertas desde antes."""
     return {"visible": ve_generador_prompts(usuario.nombre_usuario)}
 
 
@@ -310,202 +303,14 @@ async def generador_visible(usuario: Usuario = Depends(usuario_actual)) -> dict:
 async def catalogo_de_prompts(objeto: str = Query("", max_length=40), categoria: str = Query("", max_length=40),
                               tipo_documental: str = Query("", max_length=60), q: str = Query("", max_length=120),
                               formato: str = Query("", max_length=60), identificadores: str = Query("", max_length=200),
-                              perfil: str = Query("", max_length=60), usuario: Usuario = Depends(usuario_actual),
-                              sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+                              perfil: str = Query("", max_length=60), usuario: Usuario = Depends(usuario_actual)) -> dict:
     """EL CATÁLOGO DE PROMPTS (2026-11-07; servicios/pegado/catalogo.py): todos los prompts que Qillqa y sus módulos
     conocen, por categoría, con su finalidad, su objeto, los tipos documentales que atienden, lo que necesitan del
     contexto, la ficha que alimentan, su versión y si están en este equipo. Lo que aporta cada módulo sale de su
     capacidad (`prompts()`); sin el módulo, de las variantes del esquema. `identificadores`: los tipos de código que trae
-    el documento («cui,norma»), para recomendar; `perfil`: el perfil sugerido por la tipología, que va primero.
-    `favoritos`: las claves que la cuenta marcó con su estrella (las que siguen en el catálogo)."""
+    el documento («cui,norma»), para recomendar; `perfil`: el perfil sugerido por la tipología, que va primero."""
     from app.plataforma import anfitrion
 
     ids = tuple(x.strip() for x in identificadores.split(",") if x.strip())
-    salida = await cat.catalogo(anfitrion.capacidades, objeto=objeto, categoria=categoria, tipo_documental=tipo_documental,
-                                q=q, formato=formato, identificadores=ids, perfil_sugerido=perfil,
-                                propias=await _propias(sesion, usuario))
-    marcadas = (await sesion.execute(select(PromptFavorito.clave).where(PromptFavorito.usuario_id == usuario.id))).scalars().all()
-    hay = {e["clave"] for c in salida["categorias"] for e in c["entradas"]}
-    return {**salida, "favoritos": sorted(set(marcadas) & hay)}
-
-
-class Favorito(BaseModel):
-    favorito: bool
-
-
-@router.put("/favoritos/{clave}")
-async def poner_favorito(clave: str, datos: Favorito, usuario: Usuario = Depends(usuario_actual),
-                         sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """La estrella de un prompt (2026-11-10; fase 6 del plan de los filtros): cada cuenta tiene sus favoritos, como en el
-    directorio. Es una preferencia de quien mira, así que también la tiene la cuenta de invitado. Solo se marca lo que está
-    en el catálogo; quitar vale siempre (un prompt que ya no está se suelta igual)."""
-    if not cat.clave_valida(clave):
-        raise HTTPException(422, "La clave no tiene la forma de una entrada del catálogo.")
-    fila = await sesion.get(PromptFavorito, {"usuario_id": usuario.id, "clave": clave})
-    if datos.favorito and fila is None:
-        from app.plataforma import anfitrion
-
-        todas = await cat.catalogo(anfitrion.capacidades, propias=await _propias(sesion, usuario))
-        if clave not in {e["clave"] for c in todas["categorias"] for e in c["entradas"]}:
-            raise HTTPException(404, "Ese prompt no está en el catálogo.")
-        sesion.add(PromptFavorito(usuario_id=usuario.id, clave=clave))
-    elif not datos.favorito and fila is not None:
-        await sesion.delete(fila)
-    await sesion.commit()
-    return {"clave": clave, "favorito": datos.favorito}
-
-
-# --- Los prompts DEL EQUIPO (2026-11-10; fase 6 del plan de los filtros). Edison eligió guardarlos en la base de Qillqa
-# (tabla `prompts_propios`), no en el repositorio de prompts: se agregan desde la pantalla con su categoría, su finalidad,
-# su texto y la pantalla donde se usan; antes de guardar, `parecidos` avisa si ya hay uno que se le parece.
-
-_RUTA = __import__("re").compile(r"^/[A-Za-z0-9_\-/?=&.%]{0,199}$")
-
-
-async def _filas_propias(sesion: AsyncSession) -> list[PromptPropio]:
-    return list((await sesion.execute(select(PromptPropio).order_by(PromptPropio.nombre))).scalars().all())
-
-
-async def _propias(sesion: AsyncSession, usuario: Usuario, filas: list[PromptPropio] | None = None) -> list[dict]:
-    filas = filas if filas is not None else await _filas_propias(sesion)
-    ids = {f.creado_por for f in filas if f.creado_por}
-    nombres = dict((await sesion.execute(select(Usuario.id, Usuario.nombre_completo).where(Usuario.id.in_(ids)))).all()) if ids else {}
-    return [cat.entrada_propia({"id": f.id, "nombre": f.nombre, "categoria": f.categoria, "finalidad": f.finalidad,
-                                "ruta": f.ruta, "version": f.version, "autor": nombres.get(f.creado_por or 0, ""),
-                                "puede_cambiar": _puede_cambiar(f, usuario)}) for f in filas]
-
-
-def _puede_cambiar(f: PromptPropio, u: Usuario) -> bool:
-    return u.rol != "invitado" and (f.creado_por == u.id or u.rol == "administrador")
-
-
-class Borrador(BaseModel):
-    """Lo que se escribe al agregar o cambiar un prompt del equipo."""
-    categoria: str = Field(min_length=1, max_length=40)
-    nombre: str = Field(min_length=1, max_length=200)
-    finalidad: str = Field("", max_length=1000)
-    texto: str = Field(min_length=1, max_length=60000)
-    ruta: str = Field("", max_length=200)
-    # Guardar aunque haya uno parecido (después de ver el aviso).
-    aun_asi: bool = False
-
-    @field_validator("nombre", "finalidad", "categoria", "ruta")
-    @classmethod
-    def _una_linea(cls, v: str) -> str:
-        return " ".join((v or "").split())
-
-    @field_validator("texto")
-    @classmethod
-    def _texto(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("El prompt necesita su texto.")
-        return v.strip("\n")
-
-    @field_validator("categoria")
-    @classmethod
-    def _categoria(cls, v: str) -> str:
-        if v not in cat.definicion()["categorias"]:
-            raise ValueError(f"La categoría «{v}» no existe.")
-        return v
-
-    @field_validator("ruta")
-    @classmethod
-    def _ruta(cls, v: str) -> str:
-        if v and not _RUTA.match(v):
-            raise ValueError("La pantalla donde se usa es una ruta de Qillqa («/recibidos»).")
-        return v
-
-
-class Parecidos(BaseModel):
-    nombre: str = Field("", max_length=200)
-    finalidad: str = Field("", max_length=1000)
-    texto: str = Field("", max_length=60000)
-    excepto: str = Field("", max_length=120)
-
-
-async def _parecidos(sesion: AsyncSession, usuario: Usuario, borrador: dict, excepto: str = "") -> list[dict]:
-    from app.plataforma import anfitrion
-
-    filas = await _filas_propias(sesion)
-    todas = await cat.catalogo(anfitrion.capacidades, propias=await _propias(sesion, usuario, filas))
-    entradas = [e for c in todas["categorias"] for e in c["entradas"]]
-    return cat.parecidos(borrador, entradas, {f"propio:{f.id}": f.texto for f in filas}, excepto=excepto)
-
-
-@router.post("/propios/parecidos")
-async def propios_parecidos(datos: Parecidos, usuario: Usuario = Depends(usuario_actual),
-                            sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """Los prompts del catálogo que se parecen a lo que se está escribiendo (para avisar mientras se escribe)."""
-    if not (datos.nombre.strip() or datos.finalidad.strip() or datos.texto.strip()):
-        return {"parecidos": []}
-    return {"parecidos": await _parecidos(sesion, usuario, datos.model_dump(), datos.excepto)}
-
-
-async def _propio(sesion: AsyncSession, pid: int) -> PromptPropio:
-    f = await sesion.get(PromptPropio, pid)
-    if f is None:
-        raise HTTPException(404, "Ese prompt del equipo no existe.")
-    return f
-
-
-@router.get("/propios/{pid}")
-async def propio(pid: int, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """Un prompt del equipo con su texto (para copiarlo, descargarlo o cambiarlo); la misma forma que `GET /prompt/{tipo}`."""
-    f = await _propio(sesion, pid)
-    return {"id": f.id, "tipo": "propio", "titulo": f.nombre, "nombre": f"{f.nombre}.md", "ruta": f.ruta, "texto": f.texto,
-            "disponible": True, "categoria": f.categoria, "finalidad": f.finalidad, "version": f.version,
-            "puede_cambiar": _puede_cambiar(f, usuario)}
-
-
-def _conflicto_parecidos(lista: list[dict]) -> HTTPException:
-    return HTTPException(409, {"codigo": "parecidos", "mensaje": "Ya hay un prompt parecido.", "parecidos": lista})
-
-
-@router.post("/propios", status_code=201)
-async def agregar_propio(datos: Borrador, usuario: Usuario = Depends(usuario_actual),
-                         sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """Agrega un prompt del equipo. Si se parece a otro y no viene `aun_asi`, 409 `parecidos` con la lista: la pantalla la
-    muestra y la persona decide si lo guarda igual."""
-    _puede_escribir(usuario)
-    _dueno_del_generador(usuario)
-    if not datos.aun_asi and (lista := await _parecidos(sesion, usuario, datos.model_dump())):
-        raise _conflicto_parecidos(lista)
-    f = PromptPropio(categoria=datos.categoria, nombre=datos.nombre, finalidad=datos.finalidad, texto=datos.texto,
-                     ruta=datos.ruta, version=1, creado_por=usuario.id, actualizado_por=usuario.id)
-    sesion.add(f)
-    await sesion.commit()
-    await sesion.refresh(f)
-    return {"id": f.id, "clave": f"propio:{f.id}", "version": f.version}
-
-
-@router.put("/propios/{pid}")
-async def cambiar_propio(pid: int, datos: Borrador, usuario: Usuario = Depends(usuario_actual),
-                         sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """Cambia un prompt del equipo (quien lo agregó o un administrador). La versión sube si cambia el texto."""
-    _puede_escribir(usuario)
-    _dueno_del_generador(usuario)
-    f = await _propio(sesion, pid)
-    if not _puede_cambiar(f, usuario):
-        raise HTTPException(403, "Solo quien lo agregó (o un administrador) puede cambiarlo.")
-    if not datos.aun_asi and (lista := await _parecidos(sesion, usuario, datos.model_dump(), excepto=f"propio:{pid}")):
-        raise _conflicto_parecidos(lista)
-    if datos.texto != f.texto:
-        f.version = (f.version or 1) + 1
-    f.categoria, f.nombre, f.finalidad, f.texto, f.ruta, f.actualizado_por = (
-        datos.categoria, datos.nombre, datos.finalidad, datos.texto, datos.ruta, usuario.id)
-    await sesion.commit()
-    return {"id": f.id, "clave": f"propio:{f.id}", "version": f.version}
-
-
-@router.delete("/propios/{pid}")
-async def quitar_propio(pid: int, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    """Quita un prompt del equipo (quien lo agregó o un administrador); sus favoritos se sueltan con él."""
-    _puede_escribir(usuario)
-    _dueno_del_generador(usuario)
-    f = await _propio(sesion, pid)
-    if not _puede_cambiar(f, usuario):
-        raise HTTPException(403, "Solo quien lo agregó (o un administrador) puede quitarlo.")
-    await sesion.execute(PromptFavorito.__table__.delete().where(PromptFavorito.clave == f"propio:{pid}"))
-    await sesion.delete(f)
-    await sesion.commit()
-    return {"ok": True}
+    return await cat.catalogo(anfitrion.capacidades, objeto=objeto, categoria=categoria, tipo_documental=tipo_documental,
+                              q=q, formato=formato, identificadores=ids, perfil_sugerido=perfil)

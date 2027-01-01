@@ -36,6 +36,7 @@ class Reunion(Base):
     cerrada: Mapped[bool] = mapped_column(Boolean, default=False)
     faltantes: Mapped[list] = mapped_column(JSON, default=list)       # trozos que no llegaron o no se pudieron leer
     cortes: Mapped[list] = mapped_column(JSON, default=list)          # [{desde, hasta, en_ms}]: ratos en que el teléfono no grabó
+    marcas: Mapped[list] = mapped_column(JSON, default=list)          # [{en_ms, nota}]: momentos que se marcaron al grabar
     audio: Mapped[str] = mapped_column(String(80), default="")        # el archivo unido, dentro de su carpeta
     audio_bytes: Mapped[int] = mapped_column(Integer, default=0)
     audio_borrado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

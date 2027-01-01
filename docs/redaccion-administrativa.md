@@ -59,7 +59,9 @@ fuente. El orden:
    de La Mar».
 4. **Destinatario.** El titular de la organización o la entidad, nunca su
    asesor ni quien solo coordina. Nombre y cargo cotejados con una fuente
-   oficial con fecha; si no hay, va solo el cargo y se dice.
+   oficial con fecha; si no hay, va solo el cargo y se dice. Que el asunto sea
+   de su competencia se mira en «Quién ve este asunto», en el editor: se lee el
+   artículo; el panel compara palabras y no decide (2026-12-24).
 5. **Funciones.** Lo que se pide está en las funciones de la entidad (su ROF
    o su norma de creación); si no, va a la entidad competente.
 6. **Datos.** Cifras, CUI, fechas y estados, de la fuente más reciente (en

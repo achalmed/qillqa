@@ -1,0 +1,72 @@
+# backend/app/esquemas/pegado/revision-informe-semana.yml — contrato de pegado: la revisión con IA del informe de la Semana
+# (Semana de representación → el informe → «Revisar con IA», 2026-12-28). Lo produce prompts/06 legislativo/prompt_38 con el
+# texto que arma `GET /api/semanas/{id}/revision-ia/texto`. Lo lee `POST …/revision-ia/leer`: cada cita se busca en su parte;
+# lo que la persona acepta lo pone el editor. Nada se aplica solo (qillqasqa/qillqasqa/servicios/semana_revision.py).
+tipo: revision-informe-semana
+version: 1
+titulo: Revisión del informe de la Semana con IA
+modulo: semanas_sr
+prompt: "prompts/06 legislativo/prompt_38_revision_informe_semana.md"
+campos:
+  informe:
+    etiqueta: Informe
+    tipo: texto
+    destino: informe
+    ayuda: el código del informe, como en el texto copiado («SR-00»)
+  resumen:
+    etiqueta: Diagnóstico
+    tipo: texto_largo
+    destino: resumen
+    ayuda: tres a cinco líneas, lo más grave primero
+  hallazgos:
+    etiqueta: Hallazgos
+    tipo: lista_bloques
+    esquema: hallazgo
+    obligatorio: true
+  observaciones:
+    etiqueta: Observaciones
+    tipo: lista
+    destino: observaciones
+    ayuda: lo que no se puede verificar sin un dato o lo que abarca el informe entero
+bloques:
+  hallazgo:
+    parte:
+      etiqueta: Parte
+      tipo: texto
+      obligatorio: true
+      destino: parte
+      ayuda: la clave de la línea «=== clave · título ===» del texto copiado («presentacion», «dia:2026-01-12:relato»)
+    linea:
+      etiqueta: Línea
+      tipo: entero
+      destino: linea
+      ayuda: el número de la izquierda en el texto copiado
+    dimension:
+      etiqueta: Dimensión
+      tipo: opcion
+      valores: [notas, hechos, analisis, voz, coherencia, redaccion]
+      sinonimos: {notas: [nota, marcas, modo revisión, notas y marcas], hechos: [hecho, cifras, datos, sustento, fuentes], analisis: [análisis, causa, crítica], voz: [tono, posición, voz del diputado], coherencia: [repetición, contradicción], redaccion: [redacción, ortografía, estilo, forma, gramática]}
+      obligatorio: true
+      destino: dimension
+    prioridad:
+      etiqueta: Prioridad
+      tipo: opcion
+      valores: [fondo, forma]
+      sinonimos: {fondo: [alta, crítica, critica, grave], forma: [media, baja, menor, leve]}
+      destino: prioridad
+    cita:
+      etiqueta: Cita
+      tipo: texto_largo
+      destino: cita
+      ayuda: copiada literal de esa línea, sin el número; con las notas que contenga
+    problema:
+      etiqueta: Problema
+      tipo: texto_largo
+      obligatorio: true
+      destino: problema
+      ayuda: qué está mal o qué pide la nota del equipo
+    correccion:
+      etiqueta: Corrección sugerida
+      tipo: texto_largo
+      destino: correccion
+      ayuda: el mismo fragmento de la cita como debe quedar; vacía si no cabe en un fragmento (entonces el problema dice qué hacer)

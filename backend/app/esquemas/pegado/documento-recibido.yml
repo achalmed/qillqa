@@ -69,9 +69,13 @@
 # los leyera, sino porque el contrato no los pedía y el validador los descartaba. Un anexo que el bloque reportaba en
 # `documentos` sí traía los quince (`entradas.ficha_de_documento`): eran dos caminos con distinta riqueza para el mismo
 # dato (menos `categoria`, que es del envío). La 16 se lee sin aviso: un `fichas_anexos` de seis claves sigue valiendo, solo que las otras faltan.
+# version 18 (2026-12-31, Edison: «cuando se suba un nuevo documento debemos aprovechar en actualizar el directorio, el
+# organigrama, fechas clave»): cada elemento de `personas` dice además lo que el Directorio necesita: su tratamiento, su
+# unidad (`area`) y de cuál depende (`depende_de`), el correo y el teléfono INSTITUCIONALES, el documento donde consta y desde
+# cuándo ejerce. Punku lo propone (`POST /api/entradas/directorio/revisar`) y una persona lo confirma. La 17 se lee sin aviso.
 tipo: documento-recibido
-version: 17
-compatibles: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+version: 18
+compatibles: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
 titulo: Documento recibido
 modulo: entradas
 prompt: "prompts/06 legislativo/prompt_13_registro_de_recibido.md"
@@ -707,6 +711,30 @@ bloques:
     rol:
       etiqueta: Rol
       tipo: texto
+    apellidos:
+      etiqueta: Apellidos
+      tipo: texto
+    tratamiento:
+      etiqueta: Tratamiento
+      tipo: texto
+    area:
+      etiqueta: Unidad
+      tipo: texto
+    depende_de:
+      etiqueta: De qué unidad depende
+      tipo: texto
+    correo:
+      etiqueta: Correo institucional
+      tipo: texto
+    telefono:
+      etiqueta: Teléfono de la entidad
+      tipo: texto
+    documento:
+      etiqueta: Documento donde consta
+      tipo: texto
+    desde:
+      etiqueta: En el cargo desde
+      tipo: fecha
   compromiso:
     descripcion:
       etiqueta: Compromiso

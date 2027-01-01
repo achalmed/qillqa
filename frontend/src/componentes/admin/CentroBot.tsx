@@ -56,7 +56,9 @@ interface Ventana { desde: number; hasta: number; origen: string; de_fabrica: { 
 interface OrdenBot { nombre: string; modulo: string; descripcion: string; escribe: boolean; de_fabrica: string; nivel: string; permitidos: string[]; negados: string[]; intocable: boolean }
 interface CuentaQ { usuario: string; nombre: string; rol: string }
 interface RespPermisos { disponible: boolean; motivo: string; ordenes: OrdenBot[]; cuentas: { telegram: string; usuario: string }[]; usuarios: CuentaQ[] }
-interface Tema { clave: string; nombre: string; seccion: string; descripcion: string; archivado: boolean; en_telegram: boolean; vinculado: boolean; avisos: number; en_uso: boolean; ultimo_mensaje_en: string | null }
+interface Tema { clave: string; nombre: string; seccion: string; descripcion: string; archivado: boolean; en_telegram: boolean; vinculado: boolean; avisos: number; en_uso: boolean; ultimo_mensaje_en: string | null; citas?: { usuario: string; nombre: string }[] }
+interface Persona { usuario: string; nombre: string; con_telegram: boolean }
+interface RespTemas { disponible: boolean; motivo: string; temas: Tema[]; personas?: Persona[]; puede_citar?: boolean }
 
 const SECCIONES = [
   { id: 'estado', titulo: 'Estado' },
@@ -529,8 +531,9 @@ function Permisos({ alAvisar }: { alAvisar: Avisar }) {
 }
 
 function Temas({ alAvisar }: { alAvisar: Avisar }) {
-  const [datos, setDatos] = useState<{ disponible: boolean; motivo: string; temas: Tema[] } | null>(null)
-  useEffect(() => { leer<{ disponible: boolean; motivo: string; temas: Tema[] }>('/api/admin/bot/temas').then(setDatos).catch((e) => alAvisar('error', mensaje(e, 'No se pudieron leer los temas.'))) }, [alAvisar])
+  const [datos, setDatos] = useState<RespTemas | null>(null)
+  const [citando, setCitando] = useState<Tema | null>(null)
+  useEffect(() => { leer<RespTemas>('/api/admin/bot/temas').then(setDatos).catch((e) => alAvisar('error', mensaje(e, 'No se pudieron leer los temas.'))) }, [alAvisar])
   if (!datos) return <Falta texto="Leyendo…" />
   if (!datos.disponible) return <Falta texto={datos.motivo} />
   const secciones = [...new Set(datos.temas.map((t) => (t.archivado ? 'Archivados' : t.seccion || 'Sin sección')))]
@@ -541,7 +544,15 @@ function Temas({ alAvisar }: { alAvisar: Avisar }) {
           <Rotulo>{s}</Rotulo>
           {datos.temas.filter((t) => (t.archivado ? 'Archivados' : t.seccion || 'Sin sección') === s).map((t) => (
             <Fila key={t.clave || t.nombre} tenue={!t.en_uso} etiqueta={t.nombre}
-              detalle={[t.descripcion || 'Sin propósito escrito', t.clave].filter(Boolean).join(' · ')}
+              detalle={<>
+                {[t.descripcion || 'Sin propósito escrito', t.clave].filter(Boolean).join(' · ')}
+                {datos.puede_citar && t.clave && t.en_telegram && !t.archivado && (
+                  <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1 }}>
+                    <span>{t.citas?.length ? `Cita a ${t.citas.map((c) => c.nombre).join(', ')}` : 'No cita a nadie'}</span>
+                    <Button size="small" onClick={() => setCitando(t)} aria-label={`Cambiar a quién cita «${t.nombre}»`} sx={{ minHeight: { xs: OBJETIVO.tactil, sm: 28 }, px: 0.75 }}>Cambiar</Button>
+                  </Box>
+                )}
+              </>}
               control={<Box sx={{ width: { xs: 96, sm: 180 }, textAlign: 'right' }}>
                 <Typography sx={{ fontSize: ESCALA.pequeno, fontWeight: PESO.destacado, color: t.en_uso ? PALETA.texto : PALETA.textoSecundario }}>{t.en_uso ? 'En uso' : 'Sin uso'}</Typography>
                 <Typography sx={{ fontSize: ESCALA.pequeno, color: PALETA.textoSecundario }}>
@@ -551,7 +562,54 @@ function Temas({ alAvisar }: { alAvisar: Avisar }) {
           ))}
         </Box>
       ))}
+      {citando && (
+        <CitasTema tema={citando} personas={datos.personas ?? []} alCerrar={() => setCitando(null)}
+          alGuardar={(citas) => {
+            setDatos({ ...datos, temas: datos.temas.map((t) => (t.clave === citando.clave ? { ...t, citas } : t)) })
+            alAvisar('success', citas.length ? `«${citando.nombre}» cita a ${citas.map((c) => c.nombre).join(', ')}.` : `«${citando.nombre}» ya no cita a nadie.`)
+            setCitando(null)
+          }} />
+      )}
     </>
+  )
+}
+
+/** A quién cita el aviso de un tema (2026-12-31, Edison: una persona que ya no trabaja en el despacho seguía citada). */
+function CitasTema({ tema, personas, alCerrar, alGuardar }: { tema: Tema; personas: Persona[]; alCerrar: () => void; alGuardar: (citas: { usuario: string; nombre: string }[]) => void }) {
+  const [elegidas, setElegidas] = useState<string[]>(() => (tema.citas ?? []).map((c) => c.usuario).filter((u) => personas.some((p) => p.usuario === u && p.con_telegram)))
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState('')
+  const guardar = async () => {
+    setOcupado(true)
+    setError('')
+    try {
+      const r = await api<{ citas: { usuario: string; nombre: string }[] }>(`/api/admin/bot/temas/${encodeURIComponent(tema.clave)}/citas`, { method: 'PUT', body: JSON.stringify({ usuarios: elegidas }) })
+      alGuardar(r.citas)
+    } catch (e) {
+      setError(mensaje(e, 'No se pudo guardar.'))
+      setOcupado(false)
+    }
+  }
+  return (
+    <Dialog open onClose={ocupado ? undefined : alCerrar} maxWidth="xs" fullWidth>
+      <DialogTitle>A quién cita «{tema.nombre}»</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: ESCALA.nota, color: PALETA.textoSecundario, mb: 1 }}>
+          Telegram le avisa cada vez que sale un mensaje en este tema. Vale desde el siguiente; los ya enviados no cambian.
+        </Typography>
+        {personas.map((p) => (
+          <Fila key={p.usuario} tenue={!p.con_telegram} etiqueta={p.nombre} detalle={p.con_telegram ? undefined : 'Sin Telegram vinculado'}
+            control={<Switch checked={elegidas.includes(p.usuario)} disabled={!p.con_telegram || ocupado}
+              onChange={(e) => setElegidas((v) => (e.target.checked ? [...v, p.usuario] : v.filter((u) => u !== p.usuario)))}
+              inputProps={{ 'aria-label': `Citar a ${p.nombre}` }} />} />
+        ))}
+        {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={alCerrar} disabled={ocupado}>Cancelar</Button>
+        <Button variant="contained" disableElevation onClick={() => void guardar()} disabled={ocupado}>Guardar</Button>
+      </DialogActions>
+    </Dialog>
   )
 }
 

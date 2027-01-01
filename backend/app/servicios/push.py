@@ -261,7 +261,12 @@ async def enviar(usuario_ids: set[int] | list[int], datos: dict) -> int:
         return 0
     enviados = 0
     async with SesionAsincrona() as sesion:
-        subs = (await sesion.execute(select(SuscripcionPush).where(SuscripcionPush.usuario_id.in_(ids)))).scalars().all()
+        # Solo a cuentas activas (2026-12-24): a quien cesó no le llega al celular ni el plazo de una tarea que quedó a su
+        # nombre ni el texto de un mensaje directo.
+        from app.modelos import Usuario
+
+        subs = (await sesion.execute(select(SuscripcionPush).join(Usuario, Usuario.id == SuscripcionPush.usuario_id)
+                                     .where(SuscripcionPush.usuario_id.in_(ids), Usuario.activo.is_(True)))).scalars().all()
         if not subs:
             return 0
         quieren = await clases_aviso.los_que_quieren(sesion, {s.usuario_id for s in subs}, str(datos.get("clase") or ""))

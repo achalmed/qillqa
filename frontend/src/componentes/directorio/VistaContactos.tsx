@@ -2,7 +2,7 @@
  * CONTACTOS — la vista principal del Directorio (2026-10-13), «como Google Contacts y mucho mejor
  * todavía» (Edison, con capturas de los Contactos de Android). Fácil, nada abrumador:
  *
- *   · arriba, «Nuevo contacto», la búsqueda y «⋮» (importar, exportar, etiquetas);
+ *   · arriba, «Nuevo contacto» (formulario, ayuda de la IA o un archivo), la búsqueda y «⋮» (exportar, etiquetas);
  *   · una fila de etiquetas para filtrar: Todos, Favoritos y los grupos del equipo;
  *   · la lista: avatar redondo (foto o inicial de color), nombre grande y una línea discreta
  *     (cargo · institución), con «Favoritos» arriba y encabezados por letra;
@@ -63,8 +63,6 @@ import CallReceivedIcon from '@mui/icons-material/CallReceived'
 import DoneAllIcon from '@mui/icons-material/DoneAll'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import { rotuloDeTrato, type TratoDeContacto } from './historial'
-import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
-import PlaylistAddOutlinedIcon from '@mui/icons-material/PlaylistAddOutlined'
 import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import TableViewOutlinedIcon from '@mui/icons-material/TableViewOutlined'
@@ -79,6 +77,7 @@ import { usarAltoVisible } from './altoVisible'
 import FormularioContacto from './FormularioContacto'
 import ImportarContactos from './ImportarContactos'
 import CargarLista from './CargarLista'
+import ElegirEntrada from '../ElegirEntrada'
 import DescargarContactos from './DescargarContactos'
 import EditarEnMasa from './EditarEnMasa'
 import { PAPEL_LISTA } from './estilos'
@@ -566,11 +565,17 @@ export default function VistaContactos({
   // `?nuevo=1` (desde el botón del módulo o Inicio): abre el alta y limpia la dirección. Una sola vez por visita: si el
   // efecto vuelve a correr antes de que la dirección cambie, no reabre el alta (borraría lo ya escrito; 2026-10-27).
   const nuevoAbierto = useRef(false)
+  const nombresInst = useMemo(() => [...new Set([...porId.values()].map((i) => i.nombre))], [porId])
+  // «Nuevo contacto» es un solo botón (2026-12-31): formulario, ayuda de la IA o un archivo.
+  const refNuevo = useRef<HTMLButtonElement>(null)
+  const [anclaNuevo, setAnclaNuevo] = useState<HTMLElement | null>(null)
   useEffect(() => {
     if (consulta.get('nuevo') !== '1') { nuevoAbierto.current = false; return }
     if (invitado || nuevoAbierto.current) return
     nuevoAbierto.current = true
-    setEditar({ ...PERS_VACIA })
+    const boton = refNuevo.current
+    if (boton?.offsetParent) setAnclaNuevo(boton)
+    else setEditar({ ...PERS_VACIA })
     const c = new URLSearchParams(consulta)
     c.delete('nuevo')
     setConsulta(c, { replace: true })
@@ -877,7 +882,7 @@ export default function VistaContactos({
         {!invitado && (
           <>
             {/* Con una ficha abierta al lado, «Nuevo contacto» se delinea: la ficha manda (Von Restorff, 2026-11-14). */}
-            <Button variant={abierto ? 'outlined' : 'contained'} disableElevation startIcon={<PersonAddAltOutlinedIcon />} onClick={() => setEditar({ ...PERS_VACIA })} sx={{ order: 2, whiteSpace: 'nowrap', borderRadius: '22px', height: 44, px: 2 }}>
+            <Button ref={refNuevo} variant={abierto ? 'outlined' : 'contained'} disableElevation startIcon={<PersonAddAltOutlinedIcon />} aria-haspopup="dialog" aria-expanded={Boolean(anclaNuevo)} onClick={(e) => setAnclaNuevo(e.currentTarget)} sx={{ order: 2, whiteSpace: 'nowrap', borderRadius: '22px', height: 44, px: 2 }}>
               Nuevo contacto
             </Button>
             {/* El alta rápida de quien vino a la entidad: el contacto con su visita, en una sola ventana. */}
@@ -893,8 +898,6 @@ export default function VistaContactos({
           mb={0}
           alActualizar={alRecargar}
           mas={[
-            !invitado && { etiqueta: 'Cargar una lista de contactos…', icono: <PlaylistAddOutlinedIcon fontSize="small" />, alPulsar: () => setCargarLista(true) },
-            !invitado && { etiqueta: 'Importar contactos (.vcf, .csv)', icono: <UploadFileOutlinedIcon fontSize="small" />, alPulsar: () => setImportar(true) },
             !invitado && { etiqueta: 'Descargar contactos (Excel, Markdown, vCard, imagen, PDF)…', icono: <FileDownloadOutlinedIcon fontSize="small" />, alPulsar: () => setDescargar(true) },
             !invitado && { etiqueta: nRepetidos ? `Revisar repetidos (${nRepetidos})` : 'Revisar repetidos', icono: <ContentCopyOutlinedIcon fontSize="small" />, alPulsar: () => setVerRepetidos(true) },
             esAdmin && { etiqueta: 'Ordenar instituciones', icono: <AccountTreeOutlinedIcon fontSize="small" />, alPulsar: () => setVerOrdenar(true) },
@@ -1140,11 +1143,7 @@ export default function VistaContactos({
               {lista.length === 0 && (
                 <VacioFicha icono={<SearchIcon />} titulo={filtrando ? 'Nadie coincide con la búsqueda o el filtro.' : 'Aún no hay contactos.'}
                   accion={!filtrando && !invitado ? (
-                    <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center', flexWrap: 'wrap' }}>
-                      <Button variant="outlined" onClick={() => setEditar({ ...PERS_VACIA })}>Nuevo contacto</Button>
-                      <Button variant="outlined" onClick={() => setCargarLista(true)}>Cargar una lista</Button>
-                      <Button variant="outlined" onClick={() => setImportar(true)}>Importar contactos</Button>
-                    </Box>
+                    <Button variant="outlined" onClick={(e) => setAnclaNuevo(e.currentTarget)}>Nuevo contacto</Button>
                   ) : undefined} />
               )}
               {pintadas < totalFilas && (
@@ -1202,8 +1201,18 @@ export default function VistaContactos({
       <PropuestasTelefono abierto={verPropuestas} alCerrar={() => setVerPropuestas(false)} alCambio={alRecargar}
         alAvisar={(t, x) => alAvisar(t, x)} />
       <OrdenarInstituciones abierto={verOrdenar} alCerrar={() => setVerOrdenar(false)} alCambio={alRecargar} alAvisar={(t, x) => alAvisar(t, x)} />
+      <ElegirEntrada
+        ancla={anclaNuevo}
+        alCerrar={() => setAnclaNuevo(null)}
+        iaDirecta
+        alManual={() => setEditar({ ...PERS_VACIA })}
+        ayudaManual="Usted escribe los datos de una persona."
+        alPrompt={() => setCargarLista(true)}
+        ayudaPrompt="Una persona o una lista entera, aunque esté incompleta; se revisa y se corrige antes de guardar."
+        otras={[{ titulo: 'Importar un archivo', ayuda: 'Los contactos del celular o de Google (.vcf, .csv).', alElegir: () => setImportar(true) }]}
+      />
       <ImportarContactos abierto={importar} alCerrar={() => setImportar(false)} alTerminar={(t) => { setImportar(false); alAvisar('success', t); alRecargar() }} />
-      <CargarLista abierto={cargarLista} alCerrar={() => setCargarLista(false)} alTerminar={(t) => { setCargarLista(false); alAvisar('success', t); alRecargar() }} />
+      <CargarLista abierto={cargarLista} instituciones={nombresInst} alCerrar={() => setCargarLista(false)} alTerminar={(t) => { setCargarLista(false); alAvisar('success', t); alRecargar() }} />
       <DialogoEtiquetas abierto={gestionar} etiquetas={etiquetas} alCerrar={() => setGestionar(false)} alCambiar={(t) => { alAvisar('success', t); alRecargar() }} />
     </Box>
   )

@@ -26,7 +26,7 @@ import { useTheme } from '@mui/material/styles'
 import { api } from '../../api'
 import { cargarUbigeos, conLugarPorDefecto, lugarDesdeNombre } from '../../ubigeo'
 import {
-  NIVELES, ORDEN_TIPOS, TIPO_INST, avisoCorreo, avisoRuc, avisoUrl, nivelPorTipo, parecidas, siglasPropuestas, tipoPropuesto, tipoUno,
+  CLASES_INST, NIVELES, ORDEN_TIPOS, TIPO_INST, avisoCorreo, avisoRuc, avisoUrl, nivelPorTipo, parecidas, siglasPropuestas, tipoPropuesto, tipoUno,
   type Institucion,
 } from '../../directorio'
 import { ETIQUETA_CATEGORIA } from '../DetalleInstitucion'
@@ -142,9 +142,15 @@ export default function FormularioInstitucion({ inicial, todas, instAll, alCerra
                 helperText={!edInst.id ? 'Con el nombre se proponen las siglas, el tipo, el nivel y el lugar; corrija lo que no cuadre' : undefined} />
               <TextField label="Siglas" value={edInst.siglas} onChange={(e) => setEdInst({ ...edInst, siglas: e.target.value })} placeholder="MINEDU" />
               <TextField select label="Tipo" value={edInst.tipo}
-                onChange={(e) => setEdInst({ ...edInst, tipo: e.target.value, ...(!edInst.nivel_gobierno || edInst.nivel_gobierno === autoInst.current.nivel ? { nivel_gobierno: (autoInst.current.nivel = nivelPorTipo(e.target.value)) } : {}) })}>
+                onChange={(e) => setEdInst({ ...edInst, tipo: e.target.value, clase: CLASES_INST[edInst.clase ?? '']?.tipo === e.target.value ? edInst.clase : '', ...(!edInst.nivel_gobierno || edInst.nivel_gobierno === autoInst.current.nivel ? { nivel_gobierno: (autoInst.current.nivel = nivelPorTipo(e.target.value)) } : {}) })}>
                 {ORDEN_TIPOS.map((t) => <MenuItem key={t} value={t}>{TIPO_INST[t].uno}</MenuItem>)}
               </TextField>
+              {(edInst.tipo === 'organismo' || edInst.tipo === 'poder') && (
+                <TextField select label="Clase" value={edInst.clase ?? ''} onChange={(e) => setEdInst({ ...edInst, clase: e.target.value })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} sx={{ gridColumn: '1 / -1' }}>
+                  <MenuItem value=""><em>Sin indicar</em></MenuItem>
+                  {Object.entries(CLASES_INST).filter(([, c]) => c.tipo === edInst.tipo).map(([v, c]) => <MenuItem key={v} value={v}>{c.uno}</MenuItem>)}
+                </TextField>
+              )}
               <Autocomplete
                 sx={{ gridColumn: '1 / -1' }}
                 options={todas.filter((t) => t.id !== edInst.id)}

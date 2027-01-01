@@ -14,6 +14,7 @@ seguridad.py::usuario_o_carga): vale solo aquí, con los permisos de quien lo ge
 import time
 import hashlib
 import re
+from datetime import date
 from contextlib import contextmanager
 from typing import Annotated, Literal
 from pathlib import Path
@@ -21,7 +22,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.archivos import enviar_archivo
@@ -30,9 +31,15 @@ from app.db import obtener_sesion
 from app.modelos import Ajuste, ContactoDestacado, ContactoFavorito, Credencial, Enlace, Institucion, Persona, Usuario, VisitaContacto
 from app.seguridad import administrador_o_carga, usuario_o_carga
 from app.servicios.eventos_bandeja import anotar_bitacora
+from app.servicios import clasificacion_estado as svc_clases
 from app.servicios import cargo_unico
+from app.servicios.conocimiento import almacen as svc_conocimiento
+from app.servicios.organigramas import carga as svc_carga
+from app.servicios.organigramas.carga import OrganigramaEntrada
 from app.servicios import contactos as svc_contactos
+from app.servicios import lista_aplicar
 from app.servicios import lista_contactos as svc_lista
+from app.servicios import lista_entidad as svc_entidad
 from app.servicios import directorio as svc
 from app.servicios import visitas as svc_visitas
 from app.servicios import repetidos as svc_repetidos
@@ -98,12 +105,14 @@ class InstitucionEntrada(BaseModel):
     email_mesa_partes: str | None = Field(default=None, max_length=200)
     procedencia: list[ProcedenciaDato] | None = Field(default=None, max_length=80)
     pendientes: PendientesInstitucion | None = None
+    # Qué clase de poder u organismo es (2026-12-25, servicios/clasificacion_estado.py); None no la toca y "" la quita.
+    clase: str | None = Field(default=None, max_length=20)
 
 
 # Los campos de lugar de la institución se aplican aparte (`svc_ubigeo.aplicar`), nunca con `model_dump` directo; los
 # del directorio completo, por `_aplicar_completos` (solo si vienen).
 _LUGAR_INST = {"departamento", "provincia", "distrito", "centro_poblado"}
-_COMPLETOS_INST = {"horario", "email_mesa_partes", "procedencia", "pendientes"}
+_COMPLETOS_INST = {"horario", "email_mesa_partes", "procedencia", "pendientes", "clase"}
 
 
 def _aplicar_completos(inst: Institucion, datos: InstitucionEntrada) -> None:
@@ -111,6 +120,10 @@ def _aplicar_completos(inst: Institucion, datos: InstitucionEntrada) -> None:
         inst.horario = _limpio(datos.horario, 200)
     if datos.email_mesa_partes is not None:
         inst.email_mesa_partes = _limpio(datos.email_mesa_partes, 200).lower()
+    if datos.clase is not None:
+        if datos.clase and datos.clase not in svc_clases.CLASES:
+            raise HTTPException(422, "Esa clase de entidad no existe.")
+        inst.clase = datos.clase
     if datos.procedencia is not None:
         inst.procedencia = [{"campo": _limpio(d.campo, 40), "url": d.url.strip(), "fecha": _limpio(d.fecha, 20), "confirmar": d.confirmar}
                             for d in datos.procedencia]
@@ -229,34 +242,6 @@ async def importar(
 
 # ------------------------------ organigramas -------------------------
 
-class NodoOrganigrama(BaseModel):
-    """Un órgano/unidad del organigrama oficial, con sus dependencias."""
-    nombre: str
-    siglas: str = ""
-    tipo: str = "organo"
-    # alta_direccion | organo_linea | organo_apoyo | organo_asesoramiento |
-    # organo_control | organo_resolutivo | organo_desconcentrado |
-    # unidad_organica | programa | proyecto | adscrito | comision
-    categoria: str = ""
-    hijos: list["NodoOrganigrama"] = Field(default_factory=list)
-
-
-NodoOrganigrama.model_rebuild()
-
-
-class OrganigramaEntrada(BaseModel):
-    """Carga del organigrama OFICIAL de una institución como árbol JSON, con
-    su procedencia (fuente/URL/fecha/norma). Idempotente: upsert por nombre
-    bajo cada padre; `reemplazar=True` desactiva los sub-órganos previos
-    (origen 'organigrama') que ya no figuren — actualización de estructura."""
-    fuente: str = ""
-    url_fuente: str = ""
-    fecha_consulta: str = ""
-    norma: str = ""
-    reemplazar: bool = False
-    nodos: list[NodoOrganigrama] = Field(default_factory=list)
-
-
 @router.post("/instituciones/{inst_id}/organigrama")
 async def cargar_organigrama(
     inst_id: int,
@@ -267,82 +252,15 @@ async def cargar_organigrama(
     raiz = await sesion.get(Institucion, inst_id)
     if raiz is None:
         raise HTTPException(404, "La institución no existe.")
-    res = {"creados": 0, "actualizados": 0, "desactivados": 0}
-
-    async def hijos_activos(padre_id: int) -> list[Institucion]:
-        return list(
-            (
-                await sesion.execute(
-                    select(Institucion).where(
-                        Institucion.parent_id == padre_id,
-                        Institucion.activo.is_(True),
-                    )
-                )
-            ).scalars().all()
-        )
-
-    async def desactivar_no_mencionados(padre_id: int, nombres: set[str]) -> None:
-        for h in await hijos_activos(padre_id):
-            # Solo se desactiva lo que NACIÓ de un organigrama: lo agregado a
-            # mano (import/manual) no se toca aunque no figure en el árbol.
-            if h.nombre.strip().lower() not in nombres and h.origen == "organigrama":
-                h.activo = False
-                res["desactivados"] += 1
-
-    async def upsert(nodo: NodoOrganigrama, padre_id: int, orden: int) -> None:
-        existente = (
-            await sesion.execute(
-                select(Institucion).where(
-                    Institucion.parent_id == padre_id,
-                    func.lower(Institucion.nombre) == nodo.nombre.strip().lower(),
-                )
-            )
-        ).scalars().first()
-        if existente is None:
-            existente = Institucion(
-                nombre=nodo.nombre.strip(),
-                parent_id=padre_id,
-                origen="organigrama",
-                nivel_gobierno=raiz.nivel_gobierno,
-                region=raiz.region,
-                departamento=raiz.departamento, provincia=raiz.provincia, distrito=raiz.distrito, ubigeo=raiz.ubigeo,
-            )
-            sesion.add(existente)
-            res["creados"] += 1
-        else:
-            res["actualizados"] += 1
-        existente.siglas = nodo.siglas or existente.siglas
-        existente.tipo = nodo.tipo or existente.tipo
-        existente.categoria = nodo.categoria or existente.categoria
-        existente.orden = orden
-        existente.activo = True
-        existente.fuente = datos.fuente or existente.fuente
-        existente.url_fuente = datos.url_fuente or existente.url_fuente
-        existente.fecha_consulta = datos.fecha_consulta or existente.fecha_consulta
-        existente.norma = datos.norma or existente.norma
-        await sesion.flush()
-        if datos.reemplazar:
-            await desactivar_no_mencionados(
-                existente.id, {h.nombre.strip().lower() for h in nodo.hijos}
-            )
-        for k, h in enumerate(nodo.hijos):
-            await upsert(h, existente.id, k)
-
-    if datos.reemplazar:
-        await desactivar_no_mencionados(
-            raiz.id, {n.nombre.strip().lower() for n in datos.nodos}
-        )
-    for k, n in enumerate(datos.nodos):
-        await upsert(n, raiz.id, k)
-    # La procedencia también queda registrada en la raíz.
-    raiz.fuente = datos.fuente or raiz.fuente
-    raiz.url_fuente = datos.url_fuente or raiz.url_fuente
-    raiz.fecha_consulta = datos.fecha_consulta or raiz.fecha_consulta
-    raiz.norma = datos.norma or raiz.norma
+    res = await svc_carga.cargar(sesion, raiz, datos)
+    if datos.simular:
+        await sesion.rollback()
+        return {**res, "simulado": True}
     await anotar_bitacora(
         sesion, usuario, "directorio",
         f"Organigrama de «{raiz.nombre}»: {res['creados']} nuevos, "
         f"{res['actualizados']} actualizados, {res['desactivados']} desactivados"
+        + (f", {res['trasladados']} trasladados, {res['absorbidos']} absorbidos" if res["trasladados"] or res["absorbidos"] else "")
         + (f" · fuente: {datos.fuente}" if datos.fuente else ""),
     )
     await sesion.commit()
@@ -508,6 +426,7 @@ async def unir_instituciones(
             urls.add(e.url)
     for c in credenciales:
         c.institucion_id = inst_id
+    await svc_conocimiento.pasar_a(sesion, ids, inst_id)
     for campo, valor in cambios.items():
         setattr(inst, campo, valor)
     for o in otras:
@@ -528,6 +447,35 @@ class OrdenarEntrada(BaseModel):
     simular: bool = True
     # Solo estas (las que la persona dejó marcadas en la simulación); vacío = todas las seguras. Lo dudoso nunca se aplica.
     ids: list[int] = Field(default_factory=list, max_length=200)
+
+
+class ClasificarEntrada(BaseModel):
+    simular: bool = True
+    ids: list[int] = Field(default_factory=list, max_length=500)
+
+
+@router.post("/instituciones/clasificar")
+async def clasificar_instituciones(datos: ClasificarEntrada, usuario: Usuario = Depends(administrador_o_carga),
+                                   sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """El tipo, la clase, el nombre y la adscripción de cada entidad según su norma (2026-12-25, servicios/clasificacion_estado.py).
+    Con `simular` (por omisión) solo dice qué cambiaría. Al aplicar exige las `ids` elegidas y recalcula la propuesta aquí."""
+    insts = {i.id: i for i in (await sesion.execute(select(Institucion).where(Institucion.activo.is_(True)))).scalars()}
+    campos = ("id", "nombre", "siglas", "tipo", "clase", "categoria", "parent_id", "activo")
+    prop = svc_clases.proponer([{c: getattr(i, c) for c in campos} for i in insts.values()])
+    if datos.simular:
+        return {**prop, "simulado": True}
+    elegidas = set(datos.ids)
+    if not elegidas:
+        raise HTTPException(422, "Elija al menos un cambio.")
+    hechos = [c for c in prop["cambios"] if c["id"] in elegidas]
+    for c in hechos:
+        for campo, valor in c["nuevo"].items():
+            setattr(insts[c["id"]], campo, valor)
+    if hechos:
+        detalle = "; ".join(f"#{c['id']} " + ", ".join(f"{d['campo'].lower()}: {d['antes'] or 'vacío'} → {d['despues']}" for d in c["detalle"]) for c in hechos)
+        await anotar_bitacora(sesion, usuario, "directorio", f"Clasificó entidades según su norma: {detalle}"[:4000])
+        await sesion.commit()
+    return {"cambios": hechos, "sin_nombre": prop["sin_nombre"], "simulado": False}
 
 
 @router.post("/instituciones/ordenar")
@@ -1314,9 +1262,6 @@ async def _personas_para_cruzar(sesion: AsyncSession) -> list[dict]:
     return [svc.resumen_persona(p) for p in filas]
 
 
-async def _instituciones_para_cruzar(sesion: AsyncSession) -> list[dict]:
-    filas = (await sesion.execute(select(Institucion.id, Institucion.nombre, Institucion.siglas, Institucion.activo))).all()
-    return [{"id": i, "nombre": n, "siglas": s, "activo": a} for i, n, s, a in filas]
 
 
 @router.post("/contactos/previa")
@@ -1336,7 +1281,7 @@ async def previa_importar(
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     filas = svc_contactos.previa(leidos, await _personas_para_cruzar(sesion))
-    instituciones = await _instituciones_para_cruzar(sesion)
+    instituciones = await lista_aplicar.instituciones_para_cruzar(sesion)
     for f in filas:
         inst = svc_contactos.institucion_por_nombre(f["institucion"], instituciones)
         f["institucion_id"] = inst["id"] if inst else None
@@ -1390,7 +1335,7 @@ async def importar_contactos(
     _sin_invitado(usuario)
     res: dict = {"creados": 0, "fusionados": 0, "omitidos": 0, "errores": []}
     extra = svc_contactos.limpiar_etiquetas([datos.etiqueta])
-    instituciones = {i["id"] for i in await _instituciones_para_cruzar(sesion)}
+    instituciones = {i["id"] for i in await lista_aplicar.instituciones_para_cruzar(sesion)}
     for c in datos.contactos:
         if c.accion == "omitir" or not c.nombre.strip():
             res["omitidos"] += 1
@@ -1446,6 +1391,10 @@ async def importar_contactos(
 
 class ListaTexto(BaseModel):
     texto: str = Field(default="", max_length=svc_lista.MAX_TEXTO)
+    # Las filas ya leídas, con lo que la persona corrigió en la revisión (2026-12-31): se vuelven a cotejar, en su orden.
+    contactos: list[dict] | None = Field(default=None, max_length=svc_lista.MAX_FILAS)
+    # La entidad desde cuya ficha se abrió (2026-12-25): sus órganos se reconocen por el id que llevaba el prompt.
+    institucion_id: int | None = None
 
 
 class FilaLista(BaseModel):
@@ -1461,38 +1410,34 @@ class FilaLista(BaseModel):
 class ListaAplicar(BaseModel):
     contactos: list[FilaLista] = Field(default_factory=list, max_length=svc_lista.MAX_FILAS)
     etiqueta: str = Field(default="", max_length=60)
+    institucion_id: int | None = None
+    # Los datos de contacto de esa entidad y cuáles de ellos eligió la persona.
+    entidad: dict | None = None
+    campos_entidad: list[str] = Field(default_factory=list, max_length=20)
 
 
-def _ficha_de_lista(f: dict, instituciones: list[dict]) -> tuple[dict, dict | None]:
-    """La ficha del contrato del Directorio que sale de una fila de la lista, y su institución si ya está registrada.
-    La entidad que no está en el directorio queda como organización de la ficha (no se crean instituciones a ciegas)."""
-    inst = svc_contactos.institucion_por_nombre(f.get("institucion", ""), instituciones) \
-        or svc_contactos.institucion_por_nombre(f.get("institucion_siglas", ""), instituciones)
-    d = {c: f.get(c, "") for c in ("tratamiento", "nombres", "apellidos", "cargo", "area", "departamento", "provincia", "distrito",
-                                    "direccion", "celular", "celular2", "telefono", "anexo", "email", "email_alterno", "organizacion",
-                                    "organizacion_siglas", "organizacion_cargo", "formacion", "dni")}
-    if inst is None and f.get("institucion") and not d["organizacion"]:
-        d["organizacion"], d["organizacion_siglas"] = f["institucion"][:200], f.get("institucion_siglas", "")
-    d = {k: v for k, v in d.items() if v}
-    d["nombre"] = f.get("nombre", "")
-    d["etiquetas"] = list(f.get("etiquetas") or [])
-    d["notas"] = svc_lista.nota_de(f)
-    if inst is not None:
-        d["institucion_id"] = inst["id"]
-    return d, inst
-
-
-async def _armar_de_lista(sesion: AsyncSession, usuario: Usuario, f: dict, instituciones: list[dict]) -> tuple[dict, dict | None, dict]:
-    """(ficha del contrato, institución hallada, ficha ya validada como quedaría). ValueError con el motivo si un dato
-    no pasa (un teléfono que no lo es, sin nombre)."""
-    d, inst = _ficha_de_lista(f, instituciones)
-    p = await svc.crear_persona(sesion, svc.entrada_nueva(dict(d)), usuario, guardar=False)
-    return d, inst, svc.resumen_persona(p)
+async def _dentro_de(sesion: AsyncSession, institucion_id: int | None) -> tuple[Institucion | None, dict[int, dict]]:
+    with _como_http():
+        return await lista_aplicar.dentro_de(sesion, institucion_id)
 
 
 @router.get("/lista/prompt")
-async def prompt_de_lista(usuario: Usuario = Depends(usuario_o_carga)) -> dict:
-    """El prompt para el asistente, con la marca donde la web pone la lista de la persona."""
+async def prompt_de_lista(
+    institucion_id: int | None = None,
+    que: Literal["funcionarios", "contacto"] = "funcionarios",
+    usuario: Usuario = Depends(usuario_o_carga),
+    sesion: AsyncSession = Depends(obtener_sesion),
+) -> dict:
+    """El prompt para el asistente, con la marca donde la web pone la lista de la persona. Con `institucion_id`, el de esa
+    entidad: ya lleva sus órganos, quién figura hoy en cada uno y lo que le falta."""
+    inst, dentro = await _dentro_de(sesion, institucion_id)
+    if inst is not None:
+        _sin_invitado(usuario)
+        figuran: dict[int, list[str]] = {}
+        for i, nombre, cargo in (await sesion.execute(select(Persona.institucion_id, Persona.nombre, Persona.cargo).where(
+                Persona.activo.is_(True), Persona.institucion_id.in_(list(dentro))).order_by(Persona.id))).all():
+            figuran.setdefault(i, []).append(f"{nombre}, {cargo}" if cargo else nombre)
+        return {"prompt": svc_entidad.armar(que, svc.resumen_inst(inst), dentro, figuran), "marca": svc_lista.MARCA_LISTA}
     return {"prompt": svc_lista.prompt(), "marca": svc_lista.MARCA_LISTA}
 
 
@@ -1505,56 +1450,18 @@ async def analizar_lista(
     """Lee el YAML pegado y devuelve cada contacto como quedaría, con su duplicado en el directorio, lo que cambia en
     esa ficha y la acción propuesta (crear, actualizar u omitir). No guarda nada."""
     _sin_invitado(usuario)
+    entidad, dentro = await _dentro_de(sesion, datos.institucion_id)
     try:
-        leidos = svc_lista.leer(datos.texto)
+        if datos.contactos is not None:
+            trae, leidos = None, [svc_lista.leer_ficha(x) for x in datos.contactos]
+        else:
+            trae, leidos = svc_entidad.leer_todo(datos.texto) if entidad is not None else (None, svc_lista.leer(datos.texto))
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
-    instituciones = await _instituciones_para_cruzar(sesion)
-    nombre_inst = {i["id"]: i["nombre"] for i in instituciones}
-    activas = [svc.resumen_persona(x) for x in (await sesion.execute(select(Persona).where(Persona.activo.is_(True)))).scalars()]
-    directorio, enlista = svc_contactos.Indice(activas), svc_contactos.Indice([])
-    filas = []
-    for i, f in enumerate(leidos):
-        item: dict = {"fila": i, "datos": f, "ficha": None, "institucion": None, "institucion_fuera": "", "avisos": [], "problema": "",
-                      "duplicado": None, "ocupantes": [], "diferencias": [], "repetido_de": None, "accion": "crear"}
-        try:
-            _, inst, ficha = await _armar_de_lista(sesion, usuario, f, instituciones)
-        except (ValueError, PermissionError) as e:
-            item["problema"], item["accion"] = str(e), "omitir"
-            item["ficha"] = {"nombre": f.get("nombre", ""), "cargo": f.get("cargo", "")}
-            filas.append(item)
-            continue
-        item["ficha"] = ficha
-        if inst is not None:
-            item["institucion"] = {"id": inst["id"], "nombre": inst["nombre"]}
-        elif f.get("institucion"):
-            item["institucion_fuera"] = f["institucion"]
-            item["avisos"].append("La entidad no está en el directorio: queda como organización de la ficha.")
-        if f.get("departamento") and not ficha.get("ubigeo"):
-            item["avisos"].append("El lugar no se reconoce en el catálogo: revise departamento, provincia y distrito.")
-        if f.get("por_confirmar"):
-            item["avisos"].append("Por confirmar: " + ", ".join(f["por_confirmar"]) + ".")
-        hallado = directorio.buscar(ficha)
-        if hallado:
-            actual = directorio.personas[hallado[0]]
-            difs = svc_lista.diferencias(actual, ficha)
-            if inst is not None and actual.get("institucion_id") != inst["id"]:
-                antes = nombre_inst.get(actual.get("institucion_id"), "")
-                difs.insert(0, {"campo": "institucion_id", "rotulo": "Institución", "antes": antes, "despues": inst["nombre"],
-                                "tipo": "cambia" if antes else "nuevo"})
-            item["duplicado"] = {"persona_id": actual["id"], "nombre": actual.get("nombre", ""), "cargo": actual.get("cargo", ""),
-                                 "motivo": svc_contactos.MOTIVO[hallado[1]]}
-            item["diferencias"] = difs
-            item["accion"] = "actualizar" if difs else "omitir"
-        elif (rep := enlista.buscar(ficha)):
-            item["repetido_de"], item["accion"] = rep[0], "omitir"
-        if not hallado and item["accion"] == "crear" and (ocupan := cargo_unico.ocupantes(ficha, activas)):
-            # El cargo ya lo ocupa alguien: la persona elige si es un relevo; de entrada no se guarda.
-            item["ocupantes"] = [{"id": x["id"], "nombre": x["nombre"]} for x in ocupan]
-            item["accion"] = "omitir"
-        enlista.agregar(ficha, i)
-        filas.append(item)
-    return {"contactos": filas, "total": len(filas),
+    filas = await lista_aplicar.analizar(sesion, usuario, leidos, dentro, datos.institucion_id)
+    return {"entidad": {"id": entidad.id, "nombre": entidad.nombre, "datos": trae,
+                        "diferencias": svc_entidad.diferencias(svc.resumen_inst(entidad), trae)} if entidad is not None and trae else None,
+            "contactos": filas, "total": len(filas),
             "nuevos": sum(1 for x in filas if x["accion"] == "crear"),
             "con_cambios": sum(1 for x in filas if x["accion"] == "actualizar"),
             "iguales": sum(1 for x in filas if x["duplicado"] and not x["diferencias"]),
@@ -1571,37 +1478,20 @@ async def aplicar_lista(
     rellena lo vacío; `reemplazar` también cambia lo distinto). Cada ficha pasa por la validación de siempre; la que
     no pasa se devuelve en `errores` y las demás se guardan. Una sola transacción."""
     _sin_invitado(usuario)
-    res: dict = {"creados": 0, "actualizados": 0, "omitidos": 0, "errores": []}
-    extra = svc_contactos.limpiar_etiquetas([datos.etiqueta])
-    instituciones = await _instituciones_para_cruzar(sesion)
-    for c in datos.contactos:
-        if c.accion == "omitir":
-            res["omitidos"] += 1
-            continue
-        nombre = str(c.datos.get("nombre", ""))[:200]
-        try:
-            f = svc_lista.leer_ficha(c.datos)
-            f["etiquetas"] = svc_contactos.limpiar_etiquetas([*f["etiquetas"], *extra])
-            d, inst, ficha = await _armar_de_lista(sesion, usuario, f, instituciones)
-            if c.accion == "actualizar" and c.persona_id:
-                p = await sesion.get(Persona, c.persona_id)
-                if p is None:
-                    raise LookupError("La ficha ya no existe.")
-                actual = svc.resumen_persona(p)
-                camb = svc_lista.cambios(actual, {**ficha, "notas": d["notas"], "etiquetas": d["etiquetas"]}, c.modo)
-                if inst is not None and p.institucion_id != inst["id"] and (c.modo == "reemplazar" or not p.institucion_id):
-                    camb["institucion_id"] = inst["id"]
-                if not camb:
-                    res["omitidos"] += 1
-                    continue
-                await svc.editar_persona(sesion, p.id, svc.entrada_parcial(p, camb), usuario, releva=c.releva, otro_puesto=c.otro_puesto)
-                res["actualizados"] += 1
-            else:
-                p = await svc.crear_persona(sesion, svc.entrada_nueva(dict(d)), usuario, releva=c.releva, otro_puesto=c.otro_puesto)
-                p.origen = "importado"
-                res["creados"] += 1
-        except (ValueError, PermissionError, LookupError) as e:
-            res["errores"].append({"nombre": nombre, "motivo": str(e)})
+    res: dict = {"datos_entidad": 0}
+    entidad, dentro = await _dentro_de(sesion, datos.institucion_id)
+    if entidad is not None and datos.entidad and datos.campos_entidad:
+        # Se vuelve a leer y a comparar aquí: solo entra lo elegido que tenga la forma de su dato.
+        trae = svc_entidad.leer_entidad({"entidad": {**datos.entidad, "fuente": datos.entidad.get("fuentes")}})
+        puestos = [d for d in svc_entidad.diferencias(svc.resumen_inst(entidad), trae or {}) if d["campo"] in datos.campos_entidad and not d["problema"]]
+        for d in puestos:
+            setattr(entidad, d["campo"], d["despues"])
+        if puestos:
+            entidad.procedencia = svc_entidad.con_procedencia(entidad.procedencia or [], puestos, date.today().isoformat())
+            await anotar_bitacora(sesion, usuario, "directorio", f"Completó «{entidad.nombre}»: " + ", ".join(d["rotulo"].lower() for d in puestos))
+        res["datos_entidad"] = len(puestos)
+    res |= await lista_aplicar.aplicar(sesion, usuario, datos.contactos, dentro, datos.institucion_id, datos.etiqueta)
+    res.pop("personas")
     await sesion.commit()
     return res
 

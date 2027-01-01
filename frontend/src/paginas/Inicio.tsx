@@ -15,9 +15,9 @@
 import { PerchaQinti } from '../componentes/qinti/Qinti'
 import FechasProximas from '../componentes/FechasProximas'
 import { ResumenRecibidos, desdeNuevas, type ResumenEntradas } from '@qillqa/punku/publico'
-import { PanelHoy } from '@qillqa/minka/publico'
+import { MESES_CORTOS, PanelHoy } from '@qillqa/minka/publico'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Anillo, Cuenta, FICHA, FranjaTitulo, TINTA, TarjetaTinta, entrada } from '@qillqa/tiqsi'
+import { Anillo, Cuenta, FICHA, FilaLateral, FranjaTitulo, MasLateral, Sello, TINTA, TarjetaLateral, TarjetaTinta, entrada } from '@qillqa/tiqsi'
 import InputBase from '@mui/material/InputBase'
 import SearchIcon from '@mui/icons-material/Search'
 import { useNavigate } from 'react-router'
@@ -25,11 +25,9 @@ import Typography from '@mui/material/Typography'
 import Box from '@mui/material/Box'
 import Container from '@mui/material/Container'
 import ButtonBase from '@mui/material/ButtonBase'
-import ChecklistOutlinedIcon from '@mui/icons-material/ChecklistOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined'
 import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined'
-import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { api } from '../api'
 import Marco from '../componentes/Marco'
 import { AgendaYTareasOP } from '../componentes/OpenProject'
@@ -37,7 +35,7 @@ import { configOP } from '../openproject'
 import { DESDE_MENU, SISTEMAS_EXTERNOS, modulosVisibles, type IdModulo, type Modulo } from '../navegacion'
 import { moduloActivo } from '../modulos'
 import { useModulos } from '../componentes/usarModulos'
-import { PALETA } from '../paleta'
+import { PALETA, TEMA, paletaDe } from '../paleta'
 
 /** Accesos directos de cada módulo en el menú principal (las rutas existen en navegacion.ts). */
 const ACCESOS: Partial<Record<IdModulo, string[]>> = {
@@ -65,6 +63,8 @@ const QUIETO = '@media (prefers-reduced-motion: reduce)'
 function TarjetaModulo({ m, dato, orden = 0 }: { m: Modulo; dato?: string; orden?: number }) {
   const navegar = useNavigate()
   const Icono = m.icono
+  // En el tema de color cada ficha presenta el color de su módulo (color.ts): el mismo que se verá al entrar.
+  const conColor = TEMA === 'color'
   const accesos = (ACCESOS[m.id] ?? []).map((r) => m.opciones.find((o) => o.ruta === r)).filter(Boolean) as Modulo['opciones']
   return (
     <Box
@@ -76,8 +76,9 @@ function TarjetaModulo({ m, dato, orden = 0 }: { m: Modulo; dato?: string; orden
         '& .ficha-nota': { transition: 'color .2s' },
         '@media (hover: hover)': {
           '& .ficha-accesos': { opacity: 0, transform: 'translateY(4px)', transition: 'opacity .18s, transform .18s' },
-          '&:hover, &:focus-within': { bgcolor: 'text.primary', color: 'background.paper', borderColor: 'transparent', boxShadow: PALETA.sombraFlotante, transform: 'translateY(-3px)' },
-          '&:hover .ficha-icono, &:focus-within .ficha-icono': { bgcolor: 'background.paper', color: 'text.primary' },
+          '&:hover, &:focus-within': { bgcolor: conColor ? paletaDe(m.id).texto : 'text.primary', color: 'background.paper', borderColor: 'transparent', boxShadow: PALETA.sombraFlotante, transform: 'translateY(-3px)' },
+          '&:hover .ficha-icono, &:focus-within .ficha-icono': // Una pieza, una tinta: la ficha toma la tinta honda de SU módulo y el icono, su acento sobre papel.
+          conColor ? { bgcolor: 'background.paper', color: paletaDe(m.id).primario } : { bgcolor: 'background.paper', color: 'text.primary' },
           '&:hover .ficha-nota, &:focus-within .ficha-nota': { color: 'inherit', opacity: 0.72 },
           '&:hover .ficha-accesos, &:focus-within .ficha-accesos': { opacity: 1, transform: 'none' },
           '&:hover .ficha-acceso, &:focus-within .ficha-acceso': { borderColor: 'currentColor' },
@@ -88,7 +89,7 @@ function TarjetaModulo({ m, dato, orden = 0 }: { m: Modulo; dato?: string; orden
       {/* `data-ruta`: el módulo se arrastra a otro panel de la vista dividida (src/entrePaneles.ts). */}
       <ButtonBase data-ruta={m.ruta} title={m.descripcion} onClick={() => navegar(m.ruta, DESDE_MENU)}
         sx={{ flex: 1, minWidth: 0, borderRadius: 'inherit', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'space-between', textAlign: 'left', gap: 1.5, p: 2, color: 'inherit' }}>
-        <Box className="ficha-icono" sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: PALETA.superficieMedia, color: 'text.primary' }}>
+        <Box className="ficha-icono" sx={{ width: 40, height: 40, borderRadius: '12px', display: 'grid', placeItems: 'center', bgcolor: conColor ? paletaDe(m.id).primarioSuave : PALETA.superficieMedia, color: conColor ? paletaDe(m.id).primario : 'text.primary' }}>
           <Icono sx={{ fontSize: 22 }} />
         </Box>
         <Box sx={{ minWidth: 0, width: '100%' }}>
@@ -138,40 +139,25 @@ function MisTareas({ tareas, partes }: { tareas: MiTarea[]; partes: MiTarea[] })
     ...partes.map((p) => ({ ...p, tipo: 'Parte a su cargo' })),
   ]
   if (filas.length === 0) return null
-  const unaLinea = { minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const
-  const altoFila = { minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 } }
+  const dm = (iso: string) => ({ d: String(Number(iso.slice(8, 10))), m: MESES_CORTOS[Number(iso.slice(5, 7)) - 1] })
   return (
-    <Box component="section" aria-label="Lo que le toca en los proyectos"
-      sx={{ border: '1px solid', borderColor: PALETA.borde, borderRadius: '20px', bgcolor: 'background.paper', overflow: 'hidden', pb: 0.5 }}>
-      <Box component="h3" sx={{ m: 0 }}>
-        <ButtonBase onClick={() => navegar('/proyectos?ver=mias')}
-          sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', alignItems: 'center', gap: 1, px: 2, minHeight: 44, '&:hover': { bgcolor: 'action.hover' } }}>
-          <ChecklistOutlinedIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
-          <Typography component="span" sx={{ ...unaLinea, fontSize: 14, fontWeight: 600, textAlign: 'left' }}>Lo que le toca en los proyectos</Typography>
-          <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums', minWidth: 20, textAlign: 'right' }}>{filas.length}</Typography>
-          <ChevronRightIcon sx={{ color: 'text.disabled', fontSize: 20 }} />
-        </ButtonBase>
-      </Box>
-      {filas.slice(0, 5).map((t) => (
-        <ButtonBase
-          key={`${t.tipo}-${t.id ?? t.clave}-${t.proyecto_id}`}
-          // Directo al trabajo: la tarea (en Fases) o la parte (en Texto).
-          onClick={() => navegar(`/proyectos/${t.proyecto_id}?ir=${encodeURIComponent('clave' in t && t.clave ? `parte:${t.clave}` : `tarea:${t.id}`)}`)}
-          title={`${t.titulo} · ${t.tipo} · ${t.proyecto} · ${t.estado_texto}`}
-          sx={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', gap: 1.5, px: 2, py: 0.5, ...altoFila, '&:hover': { bgcolor: 'action.hover' } }}
-        >
-          <Box component="span" sx={{ width: 76, flexShrink: 0, fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: t.limite && t.limite < hoy ? PALETA.error : 'text.primary' }}>
-            {t.limite ? `Hasta ${t.limite.slice(8, 10)}/${t.limite.slice(5, 7)}` : 'Sin límite'}
-          </Box>
-          <Box component="span" sx={{ ...unaLinea, fontSize: 14 }}>{t.titulo}</Box>
-        </ButtonBase>
-      ))}
-      {filas.length > 5 && (
-        <ButtonBase onClick={() => navegar('/proyectos?ver=mias')} sx={{ display: 'flex', width: '100%', justifyContent: 'flex-start', px: 2, ...altoFila, fontSize: 13, fontWeight: 600, color: 'primary.main', '&:hover': { textDecoration: 'underline' } }}>
-          Ver las {filas.length}
-        </ButtonBase>
-      )}
-    </Box>
+    <TarjetaLateral titulo="En los proyectos" etiqueta="Lo que le toca en los proyectos" n={filas.length} alAbrir={() => navegar('/proyectos?ver=mias')} ruta="/proyectos?ver=mias">
+      {filas.slice(0, 5).map((t) => {
+        const vencida = Boolean(t.limite && t.limite < hoy)
+        return (
+          <FilaLateral
+            key={`${t.tipo}-${t.id ?? t.clave}-${t.proyecto_id}`}
+            // Directo al trabajo: la tarea (en Fases) o la parte (en Texto).
+            alPulsar={() => navegar(`/proyectos/${t.proyecto_id}?ir=${encodeURIComponent('clave' in t && t.clave ? `parte:${t.clave}` : `tarea:${t.id}`)}`)}
+            titulo={`${t.titulo} · ${t.tipo} · ${t.proyecto} · ${t.estado_texto}`}
+            // Con límite, su fecha en el sello; sin él no se repite «Sin límite» en cada fila: el proyecto lo dice todo.
+            sello={t.limite ? <Sello arriba={dm(t.limite).d} abajo={dm(t.limite).m} alerta={vencida} /> : undefined}
+            texto={t.titulo} unaLinea
+            detalle={[t.tipo === 'Tarea' ? '' : 'Parte a su cargo', t.proyecto, vencida ? 'vencida' : ''].filter(Boolean).join(' · ')} />
+        )
+      })}
+      {filas.length > 5 && <MasLateral texto={`Ver las ${filas.length}`} alPulsar={() => navegar('/proyectos?ver=mias')} />}
+    </TarjetaLateral>
   )
 }
 

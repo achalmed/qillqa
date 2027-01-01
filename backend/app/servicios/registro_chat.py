@@ -40,6 +40,8 @@ RUTA_MODULO = {
     # La revisión con IA de un proyecto de ley (2026-12-21, prompt 36): se pega en «Revisar con IA» del proyecto; desde
     # aquí solo se lleva a la lista de proyectos para abrirlo.
     "revision-proyecto-de-ley": ("Proyectos de ley", "/proyectos"),
+    # La del informe de la Semana (2026-12-28, prompt 38): se pega en «Revisar con IA» del informe.
+    "revision-informe-semana": ("Semana de representación", "/informes"),
     "documento-administrativo": ("Nuevo documento", "/documentos?nuevo=1&pegar={mid}"),
     # La moción de orden del día (2026-10-26, prompt 21): la Bandeja crea el borrador del tipo `mocion` con el bloque.
     "mocion": ("Nueva moción", "/documentos?nuevo=1&pegar={mid}"),
@@ -58,8 +60,10 @@ RUTA_MODULO = {
     "estudio-documental": ("Yachay", "/inteligencia/temas?pegar={mid}"),
     "estudio-de-obra": ("Yachay", "/inteligencia/temas?pegar={mid}"),   # el estudio de una obra por partes (2026-11-16)
     # La idea de ley (2026-11-15, prompt 31): Ideas de ley abre «Nueva idea» en el paso de pegar con el mensaje.
-    "idea-de-ley": ("Yachay › Ideas de ley", "/inteligencia/ideas?pegar={mid}"),
+    "idea-de-ley": ("Yachay › Diagnósticos", "/inteligencia/ideas?pegar={mid}"),
     "piezas-del-taller": ("Yachay › Taller", "/inteligencia/taller"),
+    # El mapa de conocimiento (2026-12-31): lo estudiado en un cuaderno de fuentes; la pantalla lo abre ya leído.
+    "mapa-de-conocimiento": ("Yachay › Mapas", "/inteligencia/conocimiento?pegar={mid}"),
     # Un escrito entero (2026-12-21, prompt 08 de 03 escritura): se pega en el Taller, «Nuevo trabajo» → un escrito → «Con
     # ayuda de la IA»; desde aquí solo se lleva a «Nuevo trabajo».
     "escrito": ("Yachay › Taller", "/inteligencia/taller?nuevo=1"),

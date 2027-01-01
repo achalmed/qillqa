@@ -2,7 +2,7 @@
 // fracciones de la hoja sin girar. Correr desde frontend/: node --test pruebas/*.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lugarDeLaBarra, marcaEn, marcasPorHoja, puntoSinGiro, rectGirado, rectSinGiro, rectsDeSeleccion, type RectHoja } from '../src/componentes/visorLectura.ts'
+import { lugarDeLaBarra, marcaEn, marcasPorHoja, puntoSinGiro, rectGirado, rectSinGiro, rectsDeSeleccion, tonoDeMarca, trazosDeMarca, type RectHoja } from '../src/componentes/visorLectura.ts'
 
 test('girar y desgirar un rectángulo vuelve al mismo', () => {
   const r: RectHoja = [3, 0.1, 0.2, 0.5, 0.05]
@@ -37,6 +37,19 @@ test('la marca tocada: la más chica si se pisan', () => {
   assert.equal(marcaEn(marcas, 2, 0.5, 0.35)?.id, 'a')
   assert.equal(marcaEn(marcas, 3, 0.25, 0.21), null)
   assert.deepEqual([...marcasPorHoja([{ id: 'c', color: '', rects: [[1, 0, 0, 0.1, 0.1], [2, 0, 0, 0.1, 0.1], [2, 0, 0.2, 0.1, 0.1]] }]).keys()], [1, 2])
+})
+
+test('los trazos de una marca: uno por línea, sin pisarse ni saltar de columna', () => {
+  const t = trazosDeMarca([[1, 0.3, 0.1, 0.2, 0.02], [1, 0.1, 0.1, 0.2, 0.02], [1, 0.1, 0.118, 0.4, 0.02], [2, 0.1, 0.1, 0.1, 0.02]], 1)
+  assert.equal(t.length, 2)
+  assert.deepEqual([t[0][1], t[0][3]], [0.1, 0.4])
+  assert.ok(t[1][2] > t[0][2] + t[0][4])
+  assert.equal(trazosDeMarca([[1, 0.1, 0.1, 0.35, 0.02], [1, 0.55, 0.1, 0.35, 0.02]], 1).length, 2)
+})
+
+test('el tono de una marca se aclara hacia el blanco', () => {
+  assert.equal(tonoDeMarca('#000000', 0.2), '#cccccc')
+  assert.equal(tonoDeMarca('#E8B33A', 1), '#e8b33a')
 })
 
 test('la barra va encima de la selección y no se sale de la ventana', () => {

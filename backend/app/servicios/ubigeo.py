@@ -159,6 +159,14 @@ def catalogo() -> Catalogo:
     return Catalogo(sorted(filas, key=lambda d: d.ubigeo))
 
 
+@lru_cache(maxsize=1)
+def palabras_de_lugar() -> frozenset[str]:
+    """Las palabras (sin tildes, de tres letras o más) de los nombres de departamentos, provincias y distritos: para no
+    tomar un lugar por el tema de un asunto (servicios/conocimiento/competencia.py, 2026-12-24)."""
+    return frozenset(p for d in catalogo().distritos for n in (d.departamento, d.provincia, d.distrito)
+                     for p in normal(n).split() if len(p) > 2)
+
+
 def departamento_del_despacho() -> str:
     """El nombre del departamento de la entidad: DEPARTAMENTO_DESPACHO tal como está en el catálogo (sin distinguir tildes
     ni mayúsculas) o escrito, si no está; sin él, el de UBIGEO_DEFECTO; sin ninguno, vacío. Nada de la entidad en el código."""

@@ -4,12 +4,15 @@ import { iniciarUso, registrarVista } from './uso'
 import Fondo from './componentes/Fondo'
 import PantallaCarga from './componentes/PantallaCarga'
 import Qinti from './componentes/qinti/Qinti'
+import Recorrido from './componentes/qinti/Recorrido'
 import AvisoAppNueva from './componentes/AvisoAppNueva'
 import AvisoVersion from './componentes/AvisoVersion'
 import { cargarPagina } from './arranque'
 import { MEDIATECA } from '@qillqa/rikchay/modulo'
 import { RENDICION } from '@qillqa/yupay/modulo'
 import { MINKA } from '@qillqa/minka/modulo'
+import { MARCADORES } from '@qillqa/marcadores/modulo'
+import { PROMPTLAB } from '@qillqa/promptlab/modulo'
 import { RIMAY } from '@qillqa/rimay/modulo'
 import { PUNKU } from '@qillqa/punku/modulo'
 import { QHAWANA } from '@qillqa/qhawana/modulo'
@@ -20,7 +23,7 @@ import { DOCUMENTOS, HOJAS, PROYECTOS, REPRESENTACION } from '@qillqa/qillqasqa/
 import ConModulo from './componentes/ConModulo'
 import LimitePantalla from './componentes/LimitePantalla'
 import Ir, { recordarDestino } from './paginas/Ir'
-import { veGeneradorPrompts, type IdModulo } from './navegacion'
+import { type IdModulo } from './navegacion'
 import { api, sesionVigente } from './api'
 import { enMarco } from './vista'
 import { enPanel } from './division'
@@ -46,7 +49,6 @@ const CambiarClave = cargarPagina(() => import('./paginas/CambiarClave'))
 const PanelAdmin = cargarPagina(() => import('./paginas/PanelAdmin'))
 const Directorio = cargarPagina(() => import('./paginas/Directorio'))
 const MesasDePartes = cargarPagina(() => import('./paginas/MesasDePartes'))
-const Prompts = cargarPagina(() => import('./paginas/Prompts'))
 const Consolidados = cargarPagina(() => import('./paginas/Consolidados'))
 const Contrasenas = cargarPagina(() => import('./paginas/Contrasenas'))
 const Reuniones = cargarPagina(() => import('./paginas/Reuniones'))
@@ -59,6 +61,9 @@ const InstalarApp = cargarPagina(() => import('./paginas/InstalarApp'))
 const Bienvenida = cargarPagina(() => import('./paginas/Bienvenida'))
 // El Drive (2026-11-28): el archivo personal de una sola cuenta, en su propio módulo.
 const Drive = cargarPagina(() => import('./paginas/Drive'))
+// Los marcadores de su dueño (2026-12-24): la pantalla la trae su manifiesto; la ruta, con la guarda del Drive.
+const Marcadores = cargarPagina(MARCADORES.cargar)
+const PromptLab = cargarPagina(PROMPTLAB.cargar)
 const NoEncontrada = cargarPagina(() => import('./paginas/NoEncontrada'))
 // Compartir desde otra aplicación (2026-12-16; public/sw.js §3): la pantalla «¿A dónde va?».
 const Compartir = cargarPagina(() => import('./paginas/Compartir'))
@@ -83,21 +88,6 @@ function ConSesion({ children }: { children: React.ReactElement }) {
   if (claveTemporal()) return <Navigate to="/clave" replace />
   if (datosPendientes()) return <Navigate to="/bienvenida" replace />
   return children
-}
-
-/** La página «Generador de prompts», solo para su dueño (2026-11-16, Edison: «visible solo para mí»; los prompts siguen
- *  abiertos en los demás módulos). Pregunta al servidor cada vez: una sesión abierta antes del cambio no traía el dato. */
-function SoloDuenoPrompts({ children }: { children: React.ReactElement }) {
-  const [ve, setVe] = useState<boolean | null>(veGeneradorPrompts() ? true : null)
-  useEffect(() => {
-    let vivo = true
-    api<{ visible: boolean }>('/api/pegar/generador')
-      .then((r) => { localStorage.setItem('qillqa_generador_prompts', r.visible ? 'si' : 'no'); if (vivo) setVe(r.visible) })
-      .catch(() => { if (vivo) setVe(veGeneradorPrompts()) })
-    return () => { vivo = false }
-  }, [])
-  if (ve === null) return <PantallaCarga />
-  return ve ? children : <Navigate to="/" replace />
 }
 
 /** El Drive, solo para su dueño (2026-11-18, antes el espacio personal): pregunta al servidor cada vez; para cualquier
@@ -222,6 +212,8 @@ export default function App() {
       <ReunionesEnMarcha />
       {/* La compañera: una sola para todas las páginas (2026-11-24). */}
       <Qinti />
+      {/* El recorrido que ella conduce: la primera vez, obligatorio; después, cuando se le pida (2026-12-24). */}
+      <Recorrido />
       <AvisoVersion />
       <AvisoAppNueva />
       <ConRed>
@@ -262,8 +254,9 @@ export default function App() {
         />
         {/* Datos del titular y accesos de las mesas de partes (2026-10-08). */}
         <Route path="/mesas-de-partes" element={<ConSesion><MesasDePartes /></ConSesion>} />
-        {/* El generador de prompts: el catálogo de todos los prompts, por categoría (2026-11-07). */}
-        <Route path="/prompts" element={<ConSesion><SoloDuenoPrompts><Prompts /></SoloDuenoPrompts></ConSesion>} />
+        {/* PromptLab: la biblioteca personal de prompts sobre sus archivos (2026-12-31); reemplaza al generador de prompts. */}
+        <Route path={PROMPTLAB.ruta} element={<ConSesion><SoloDuenoPersonal><PromptLab /></SoloDuenoPersonal></ConSesion>} />
+        <Route path="/prompts" element={<Navigate to="/promptlab" replace />} />
         {/* El motor de consolidados: tablas, gráficos, indicadores e informes de lo que los módulos sistematizaron (2026-11-08). */}
         <Route path="/consolidados" element={<ConSesion><Consolidados /></ConSesion>} />
         {/* Módulo Contraseñas (2026-10-08). */}
@@ -306,6 +299,7 @@ export default function App() {
             no viven en una ruta aparte: se escriben en Gestión documental con el emisor «Personal» (contextoEmisor.ts),
             y /personal, la ruta de antes, lleva aquí. */}
         <Route path="/drive" element={<ConSesion><SoloDuenoPersonal><Drive /></SoloDuenoPersonal></ConSesion>} />
+        <Route path={MARCADORES.ruta} element={<ConSesion><SoloDuenoPersonal><Marcadores /></SoloDuenoPersonal></ConSesion>} />
         <Route path="/personal" element={<Navigate to="/drive" replace />} />
         <Route path="/personal/documentos/:id" element={<Navigate to="/documentos" replace />} />
         {/* Una dirección que no es de Qillqa: se dice (antes iba al Inicio sin avisar; 2026-12-14). */}

@@ -137,9 +137,10 @@ import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen'
 import ElegirApariencia from './ElegirApariencia'
 import ElegirQinti from './qinti/ElegirQinti'
-import { PALETA, PALETA_OSCURA } from '../paleta'
+import { MODO, PALETA, PALETA_OSCURA, TEMA, paletaDe, ponerModulo } from '../paleta'
+import { fondoDeModulo } from '../color'
 import { ESCALA, OBJETIVO, PESO } from '../diseno'
-import { temaOscuro } from '../theme'
+import { temaFijoDe } from '../theme'
 import { BarraPagina, BotonRecoger, ContextoPaleta, PestanaPanel, useAltoMarco, usePanelRecogido } from '@qillqa/tiqsi'
 import { abrirAcercaDe, QILLQA } from '../acercaDe'
 import AcercaDe from './AcercaDe'
@@ -444,7 +445,7 @@ function Cajon({ abierto, alCerrar, actual, rutaActiva }: { abierto: boolean; al
             return (
               <Box key={m.id}>
                 <ListItemButton selected={esActual} data-ruta={m.ruta} onClick={() => ir(m.ruta)}>
-                  <ListItemIcon><Icono sx={{ fontSize: 24 }} /></ListItemIcon>
+                  <ListItemIcon><Icono sx={{ fontSize: 24, color: TEMA === 'color' ? paletaDe(m.id).primario : undefined }} /></ListItemIcon>
                   <ListItemText primary={m.nombre} primaryTypographyProps={{ noWrap: true, fontWeight: esActual ? PESO.titulo : PESO.normal, fontSize: ESCALA.base + 1 }} />
                 </ListItemButton>
                 {opciones.length > 0 && (
@@ -712,6 +713,15 @@ function MarcoCompleto({
   const idModulo = moduloQueReune(modulo, pathname, consulta)
   const m = moduloDe(idModulo)
   const IconoModulo = m.icono
+  // El tema de color (2026-12-24; color.ts): desde aquí, `PALETA` responde con los colores de este módulo, y el fondo
+  // de la página (que pinta `html`, theme.ts) toma su neutro teñido. En el monocromático no hace nada.
+  const conColor = TEMA === 'color'
+  if (conColor) ponerModulo(idModulo)
+  const fondoModulo = conColor && !oscuro ? fondoDeModulo(paletaDe(idModulo), MODO, idModulo) : null
+  useEffect(() => {
+    if (!fondoModulo) return
+    document.documentElement.style.background = fondoModulo
+  }, [fondoModulo])
 
   // El título de la pestaña del navegador dice dónde se está, y en qué Qillqa (2026-11-28): con varias pestañas
   // abiertas, el título es lo único que se ve de las que están detrás.
@@ -885,7 +895,7 @@ function MarcoCompleto({
           '& .MuiTab-root': { minHeight: 36, height: 36, fontSize: 14, px: 1.75, minWidth: 0, borderRadius: '18px', color: 'text.secondary', transition: 'background-color .15s, color .15s',
             '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
             // Donde se está, en una cápsula de tinta (se invierte sola en la apariencia oscura).
-            '&.Mui-selected': { bgcolor: 'text.primary', color: 'background.paper', fontWeight: 600, '&:hover': { bgcolor: 'text.primary', color: 'background.paper' },
+            '&.Mui-selected': conColor ? { bgcolor: PALETA.veloFuerte, color: 'primary.dark', fontWeight: 600, '&:hover': { bgcolor: PALETA.veloFuerte, color: 'primary.dark' } } : { bgcolor: 'text.primary', color: 'background.paper', fontWeight: 600, '&:hover': { bgcolor: 'text.primary', color: 'background.paper' },
               '& .MuiBox-root > .MuiBox-root': { bgcolor: 'rgba(128,128,128,.35)', color: 'inherit' } } },
         } : {}),
       }}
@@ -976,8 +986,8 @@ function MarcoCompleto({
             >
               {centroInicio
                 // En la tableta, en el Inicio, la marca es solo su círculo: el sitio es para los destinos del centro.
-                ? <Box sx={{ width: 36, height: 36, borderRadius: '50%', bgcolor: 'text.primary', color: 'background.paper', display: 'grid', placeItems: 'center', flexShrink: 0 }}><HomeOutlinedIcon sx={{ fontSize: 20 }} /></Box>
-                : <IconoModulo sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, display: { xs: 'none', sm: 'block' } }} />}
+                ? <Box sx={{ width: 36, height: 36, borderRadius: '50%', bgcolor: 'primary.main', color: 'primary.contrastText', display: 'grid', placeItems: 'center', flexShrink: 0 }}><HomeOutlinedIcon sx={{ fontSize: 20 }} /></Box>
+                : <IconoModulo sx={{ fontSize: 20, color: conColor ? 'primary.main' : 'text.secondary', flexShrink: 0, display: { xs: 'none', sm: 'block' } }} />}
               {/* En el teléfono, en dos renglones (el módulo arriba, chico) para que la sección
                   quepa junto a los íconos; desde 600 px, en uno: «Documentos · Bandeja». */}
               <Typography component="h1" noWrap sx={{ fontWeight: 600, fontSize: 16, lineHeight: { xs: 1.15, sm: 1.5 }, textAlign: 'left', minWidth: 0, ...(centroInicio ? { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' } : {}) }}>
@@ -1005,7 +1015,7 @@ function MarcoCompleto({
             {modulo === 'inicio' && !celular
               // En el Inicio la marca va entera: el círculo de tinta y el nombre.
               ? <Box sx={{ width: 40, height: 40, borderRadius: '50%', bgcolor: 'text.primary', color: 'background.paper', display: 'grid', placeItems: 'center', flexShrink: 0, mr: 0.5 }}><HomeOutlinedIcon sx={{ fontSize: 20 }} /></Box>
-              : <IconoModulo sx={{ fontSize: 20, color: 'text.secondary', flexShrink: 0, display: tituloVisto && celular ? 'none' : 'block' }} />}
+              : <IconoModulo sx={{ fontSize: 20, color: conColor ? 'primary.main' : 'text.secondary', flexShrink: 0, display: tituloVisto && celular ? 'none' : 'block' }} />}
             <Typography
               component={tituloVisto ? 'span' : 'h1'}
               noWrap
@@ -1179,10 +1189,10 @@ function MarcoCompleto({
       <BarraPagina />
     </Box>
   )
-  if (!oscuro) return contenido
+  if (!oscuro) return conColor ? <ThemeProvider theme={temaFijoDe(idModulo)}>{contenido}</ThemeProvider> : contenido
   return (
-    <ContextoPaleta.Provider value={PALETA_OSCURA}>
-      <ThemeProvider theme={temaOscuro}>{contenido}</ThemeProvider>
+    <ContextoPaleta.Provider value={paletaDe(idModulo, true)}>
+      <ThemeProvider theme={temaFijoDe(idModulo, true)}>{contenido}</ThemeProvider>
     </ContextoPaleta.Provider>
   )
 }

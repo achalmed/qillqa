@@ -39,10 +39,14 @@ CASOS = [
     (LEGISLATIVO / "prompt_32_texto_de_norma.md", "texto-de-norma"),
     # La revisión con IA de un proyecto de ley (2026-12-21): «Revisar con IA» del proyecto, hallazgo por hallazgo.
     (LEGISLATIVO / "prompt_36_revision_proyecto_de_ley.md", "revision-proyecto-de-ley"),
+    # La del informe de la Semana (2026-12-28), con lo marcado en modo revisión.
+    (LEGISLATIVO / "prompt_38_revision_informe_semana.md", "revision-informe-semana"),
     # Las láminas de una presentación desde el documento (2026-11-16): Yachay las verifica y las escribe en escritura.
     (PROMPTS / "04 presentaciones" / "prompt_08_laminas_desde_el_documento.md", "laminas"),
     # La revisión académica de un escrito (2026-11-15, fase F de la escritura en Yachay): «Revisar y entregar».
     (PROMPTS / "03 escritura" / "prompt_02_revision_de_escrito.md", "revision-de-escrito"),
+    # El mapa de conocimiento desde un cuaderno de fuentes (2026-12-31): Yachay y Ñawinchay leen el mismo bloque.
+    (PROMPTS / "14 estudio" / "prompt_12_mapa_de_conocimiento.md", "mapa-de-conocimiento"),
     (SKILL / "oficio.md", "documento-administrativo"),
     # La Mesa de Partes como laboratorio (2026-11-07): el motor y los veintiséis prompts especializados devuelven el mismo bloque.
     (LEGISLATIVO / "prompt_26_analisis_documental.md", "analisis-documental"),

@@ -13,9 +13,9 @@ export type RectHoja = [number, number, number, number, number]
 export interface MarcaVisor {
   id: string
   rects: RectHoja[]
-  /** Color de relleno (con transparencia la pone el visor). */
+  /** Color de la marca (#rrggbb); el visor lo aclara. */
   color: string
-  /** Solo el contorno: lo importado, que aún no es de quien lee. */
+  /** Solo una raya fina bajo el texto: lo importado, que aún no es de quien lee. */
   hueca?: boolean
   titulo?: string
 }
@@ -29,7 +29,7 @@ export interface SeleccionVisor {
 
 export interface LecturaVisor {
   marcas: MarcaVisor[]
-  /** La que se está mirando (se le pone un anillo). */
+  /** La que se está mirando (su mismo color, más intenso). */
   activa?: string
   /** Las acciones sobre lo seleccionado (la barra que aparece encima, o abajo en el celular). `limpiar` quita la selección. */
   barraSeleccion?: (s: SeleccionVisor, limpiar: () => void) => ReactNode
@@ -125,6 +125,34 @@ export function marcaEn(marcas: MarcaVisor[], hoja: number, fx: number, fy: numb
     }
   }
   return mejor?.m ?? null
+}
+
+/** El tono de una marca sobre la hoja: el color aclarado hacia el blanco (`parte` de color, 0 a 1). Opaco, porque la capa
+ *  entera se multiplica sobre la hoja: la letra conserva su negro y dos trazos que se pisan no se oscurecen. */
+export function tonoDeMarca(color: string, parte: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(color)
+  if (!m) return color
+  return `#${m.slice(1).map((c) => Math.round(255 - (255 - parseInt(c, 16)) * parte).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** Los trazos de una marca en una hoja, uno por línea: une los trozos seguidos de una misma línea (un PDF la parte en
+ *  muchos) sin saltar de columna, y recorta las líneas que se pisan para que quede un respiro entre ellas. */
+export function trazosDeMarca(rects: RectHoja[], hoja: number, respiro = 0.0015): RectHoja[] {
+  const lineas: { x0: number; y0: number; x1: number; y1: number }[] = []
+  for (const [, x, y, w, h] of rects.filter((r) => r[0] === hoja).sort((a, b) => a[1] - b[1])) {
+    const l = lineas.find((t) => Math.min(t.y1, y + h) - Math.max(t.y0, y) > Math.min(t.y1 - t.y0, h) * 0.5 && x - t.x1 <= 0.015)
+    if (l) { l.x1 = Math.max(l.x1, x + w); l.y0 = Math.min(l.y0, y); l.y1 = Math.max(l.y1, y + h) }
+    else lineas.push({ x0: x, y0: y, x1: x + w, y1: y + h })
+  }
+  lineas.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)
+  lineas.forEach((a, i) => {
+    for (const b of lineas.slice(i + 1)) {
+      if (Math.min(a.x1, b.x1) <= Math.max(a.x0, b.x0) || b.y0 <= a.y0 || b.y1 <= a.y1 || b.y0 - a.y1 >= respiro) continue
+      const medio = (a.y1 + b.y0) / 2
+      a.y1 = medio - respiro / 2; b.y0 = medio + respiro / 2
+    }
+  })
+  return lineas.map((l) => [hoja, redondo(l.x0), redondo(l.y0), redondo(l.x1 - l.x0), redondo(l.y1 - l.y0)] as RectHoja)
 }
 
 /** Las marcas de cada hoja (para no filtrar la lista entera en cada hoja que se dibuja). */

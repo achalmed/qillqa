@@ -39,6 +39,9 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Switch from '@mui/material/Switch'
 import ButtonBase from '@mui/material/ButtonBase'
 import ToggleButton from '@mui/material/ToggleButton'
+import Menu from '@mui/material/Menu'
+import MenuItem from '@mui/material/MenuItem'
+import ScatterPlotOutlinedIcon from '@mui/icons-material/ScatterPlotOutlined'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useTheme } from '@mui/material/styles'
@@ -57,7 +60,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
 import { api } from '../api'
 import Marco from '../componentes/Marco'
-import { Cuenta, FranjaTitulo } from '@qillqa/tiqsi'
+import { Cuenta, dibujarRotulosDeGrupo, type Puestos } from '@qillqa/tiqsi'
 import RestartAltIcon from '@mui/icons-material/RestartAlt'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
@@ -77,8 +80,13 @@ import {
   idDe,
   modoGuardado,
   MODOS_MAPA,
+  clavarEnPuestos,
+  modoEfectivo,
+  puestosDe,
   soltar,
   zonaNodo,
+  curvaDe,
+  dibujarTrama,
   radio,
   type Arista,
   type Columna,
@@ -100,6 +108,14 @@ const TEMA_GUARDADO = 'qillqa_mapa_tema'
 const TOPE_GRUPO = 5
 
 // --- página ----------------------------------------------------------------
+
+type Detalle = 'esencial' | 'medio' | 'todo'
+const DETALLE_GUARDADO = 'qillqa_mapa_detalle'
+const DETALLES: { v: Detalle; t: string; d: string }[] = [
+  { v: 'esencial', t: 'Esencial', d: 'Lo que tiene 3 o más conexiones.' },
+  { v: 'medio', t: 'Medio', d: 'Lo que tiene 2 o más conexiones.' },
+  { v: 'todo', t: 'Todo', d: 'Todo lo conectado: con miles de puntos se satura y va lento.' },
+]
 
 export default function Mapa() {
   const navegar = useNavigate()
@@ -163,7 +179,13 @@ export default function Mapa() {
   const [inferidas, setInferidas] = useState(true)
   const [copias, setCopias] = useState(false)
   const [sueltos, setSueltos] = useState(false)
-  const [capasAbiertas, setCapasAbiertas] = useState(!celular)
+  const [capasAbiertas, setCapasAbiertas] = useState(false)
+  const [menuModo, setMenuModo] = useState<HTMLElement | null>(null)
+  // Cuánto se dibuja del mapa completo (2026-12-24, Edison: «muy saturado y tarda demasiado, no deja trabajar»). «Esencial»
+  // deja lo que tiene 3 o más conexiones; «Medio», 2 o más. Sin elegir, lo decide el tamaño: con más de 500 puntos, esencial.
+  const [detalle, setDetalle] = useState<Detalle | null>(() => {
+    try { const g = localStorage.getItem(DETALLE_GUARDADO); return g === 'esencial' || g === 'medio' || g === 'todo' ? g : null } catch { return null }
+  })
 
   // Selección, cursor y enfoque (mapa local).
   const [seleccion, setSeleccion] = useState<Nodo | null>(null)
@@ -178,7 +200,7 @@ export default function Mapa() {
 
   // Lo visible, según capas y enfoque.
   const visible = useMemo(() => {
-    if (!datos) return { nodes: [] as Nodo[], links: [] as Arista[], columnas: [] as Columna[], dibujo: [] as Arista[] }
+    if (!datos) return { nodes: [] as Nodo[], links: [] as Arista[], columnas: [] as Columna[], dibujo: [] as Arista[], nivel: 'todo' as Detalle, conectados: 0, puestos: null as Puestos | null }
     const equipo = tiposVisibles.has('usuario')
     let links = datos.aristas.filter(
       (a) =>
@@ -234,6 +256,18 @@ export default function Mapa() {
       ids = cerca
       links = links.filter((a) => cerca.has(idDe(a.source)) && cerca.has(idDe(a.target)))
     }
+    // El nivel de detalle solo recorta el mapa completo: enfocado en algo se ve su vecindad entera.
+    const conectados = ids.size
+    const nivel: Detalle = foco ? 'todo' : detalle ?? (conectados > 500 ? 'esencial' : 'todo')
+    if (nivel !== 'todo') {
+      const minimo = nivel === 'esencial' ? 3 : 2
+      const grado = new Map<string, number>()
+      links.forEach((a) => { for (const x of [idDe(a.source), idDe(a.target)]) grado.set(x, (grado.get(x) ?? 0) + 1) })
+      const queda = (x: string) => (grado.get(x) ?? 0) >= minimo || x.startsWith('proyecto:')
+      links = links.filter((a) => queda(idDe(a.source)) && queda(idDe(a.target)))
+      ids = new Set<string>()
+      links.forEach((a) => { ids.add(idDe(a.source)); ids.add(idDe(a.target)) })
+    }
     const nodes = datos.nodos.filter(
       (n) => tiposVisibles.has(n.tipo) && (ids.has(n.id) || (sueltos && !foco && (n.tipo === 'documento' || n.tipo === 'proyecto'))),
     )
@@ -247,13 +281,24 @@ export default function Mapa() {
     } else {
       for (const n of datos.nodos) if (n.dispuesto) soltar(n)
     }
-    return { nodes, links, columnas, dibujo }
-  }, [datos, tiposVisibles, inferidas, copias, sueltos, foco, saltos, modo])
+    // Las disposiciones comunes (anillos, columnas, tiempo, espiral): cada punto, clavado en su puesto.
+    const puestos = columnas.length ? null : puestosDe(modoEfectivo(modo, Boolean(foco && porId.has(foco))), nodes, links, foco)
+    if (puestos) clavarEnPuestos(nodes, puestos)
+    return { nodes, links, columnas, dibujo, nivel, conectados, puestos }
+  }, [datos, tiposVisibles, inferidas, copias, sueltos, foco, saltos, modo, detalle])
   const recorrido = visible.columnas.length > 0
+  // Ordenado: los puntos ya están en su lugar (el recorrido o una disposición); no hay física que esperar.
+  const ordenado = recorrido || visible.puestos !== null
+  const modoVisto = recorrido ? 'recorrido' : modoEfectivo(modo, false)
+  const elegirModo = (m: ModoMapa) => { setModo(m); guardarModo(m) }
+  // El margen del encuadre: una disposición lleva rótulos de grupo por fuera de sus puntos y las píldoras flotan encima.
+  // Con muchas líneas, cada una va más tenue y más fina: se leen los puntos y no una mancha.
+  const denso = visible.dibujo.length > 700
+  const elegirDetalle = (d: Detalle) => { setDetalle(d); try { localStorage.setItem(DETALLE_GUARDADO, d) } catch { /* solo esta vez */ } }
   useEffect(() => {
     ajustado.current = false
     grafo.current?.d3ReheatSimulation()
-    const t = window.setTimeout(() => grafo.current?.zoomToFit(400, 80), 120)
+    const t = window.setTimeout(() => grafo.current?.zoomToFit(400, margenRef.current), 120)
     return () => window.clearTimeout(t)
   }, [modo])  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -281,12 +326,17 @@ export default function Mapa() {
   // Tamaño del lienzo: el del contenedor.
   const contenedor = useRef<HTMLDivElement>(null)
   const [tam, setTam] = useState({ ancho: 800, alto: 600 })
+  // En el celular, 140 px por lado dejaban el mapa en una franja: el margen es proporcional al lado menor.
+  const margen = visible.puestos ? Math.round(Math.min(140, Math.min(tam.ancho, tam.alto) * 0.16)) : recorrido ? 90 : foco ? 80 : 50
+  const margenRef = useRef(margen)
+  margenRef.current = margen
   // En el recorrido los puntos ya están en su lugar: la vista se encaja cuando cambian los datos o el lienzo.
   useEffect(() => {
-    if (!recorrido) return
-    const t = window.setTimeout(() => grafo.current?.zoomToFit(400, 90), 150)
+    if (!ordenado) return
+    // Una disposición lleva rótulos de grupo por fuera de sus puntos y las píldoras flotan encima: más margen.
+    const t = window.setTimeout(() => grafo.current?.zoomToFit(400, margen), 150)
     return () => window.clearTimeout(t)
-  }, [recorrido, visible, tam.ancho, tam.alto])
+  }, [ordenado, visible, tam.ancho, tam.alto])
   useEffect(() => {
     const el = contenedor.current
     if (!el) return
@@ -302,14 +352,16 @@ export default function Mapa() {
   useEffect(() => {
     const g = grafo.current
     if (!g) return
-    g.d3Force('charge')?.strength(-42).distanceMax(320)
-    g.d3Force('link')?.distance((l: Arista) => (l.fiable ? 34 : 46))
-    g.d3Force('atraer', atraccionAlCentro(0.02))
-  }, [datos])
+    // Con cientos de puntos la repulsión de fábrica los apelmaza en el centro: más fuerza y más alcance para que respire.
+    const muchos = visible.nodes.length > 300
+    g.d3Force('charge')?.strength(muchos ? -85 : -42).distanceMax(muchos ? 460 : 320)
+    g.d3Force('link')?.distance((l: Arista) => (l.fiable ? 34 : 46) * (muchos ? 1.5 : 1))
+    g.d3Force('atraer', atraccionAlCentro(muchos ? 0.028 : 0.02))
+  }, [datos, visible.nodes.length > 300])  // eslint-disable-line react-hooks/exhaustive-deps
   const ajustado = useRef(false)
   useEffect(() => {
     ajustado.current = false
-  }, [foco, tiposVisibles, inferidas, copias])
+  }, [foco, tiposVisibles, inferidas, copias, detalle])
 
   const irA = useCallback((n: Nodo, zoom = 2.6) => {
     setSeleccion(n)
@@ -358,6 +410,7 @@ export default function Mapa() {
   const dibujarRotulos = useCallback(
     (ctx: CanvasRenderingContext2D, escala: number) => {
       if (visible.columnas.length) dibujarColumnas(visible.columnas, ctx, escala, L)
+      if (visible.puestos?.grupos.length) dibujarRotulosDeGrupo(ctx, escala, visible.puestos.grupos, L)
       dibujarEtiquetas(visible.nodes, ctx, escala, {
         lienzo: L,
         rotular: (n) =>
@@ -378,6 +431,7 @@ export default function Mapa() {
   }
   const reordenar = () => {
     if (recorrido) disponerRecorrido(visible.nodes, visible.links, { dx: 130, dy: 34 })
+    else if (visible.puestos) clavarEnPuestos(visible.nodes, visible.puestos)
     else datos?.nodos.forEach(soltar)
     setFijados(0)
     grafo.current?.d3ReheatSimulation()
@@ -405,6 +459,18 @@ export default function Mapa() {
   const vinculos = useMemo(() => grupos.reduce((n, g) => n + g.items.length, 0), [grupos])
   const [abiertos, setAbiertos] = useState<string[]>([])
   useEffect(() => setAbiertos([]), [seleccion?.id])
+
+  // La leyenda de la píldora: los tres tipos que más hay a la vista.
+  const leyenda = useMemo(() => {
+    const c = new Map<TipoNodo, number>()
+    visible.nodes.forEach((n) => c.set(n.tipo, (c.get(n.tipo) ?? 0) + 1))
+    return TIPOS.filter((t) => c.has(t.tipo)).map((t) => ({ tipo: t.tipo, breve: t.nombre.replace(/ \(.*\)$/, ''), n: c.get(t.tipo)! })).sort((a, b) => b.n - a.n).slice(0, 3)
+  }, [visible])
+  // La barra de disposiciones cabe a la vista si el lienzo libre es ancho; si no, va en el riel.
+  const anchoLibre = tam.ancho - (seleccion && !celular ? 372 : 0)
+  const conFoco = Boolean(foco && datos && porId.has(foco))
+  const modos = MODOS_MAPA.filter((m) => m.v !== 'recorrido' || conFoco)
+  const barraModo = !celular && anchoLibre >= (conFoco ? 1080 : 630)
 
   const cuenta = useMemo(() => {
     const c: Record<string, number> = {}
@@ -492,11 +558,16 @@ export default function Mapa() {
             nodeRelSize={4}
             nodeVal={(n) => radio(n as Nodo) / 2}
             nodeCanvasObject={dibujarNodo}
+            onRenderFramePre={(ctx, escala) => {
+              const g = grafo.current
+              if (g) dibujarTrama(ctx, escala, g.screen2GraphCoords(0, 0), g.screen2GraphCoords(tam.ancho, tam.alto), L)
+            }}
             onRenderFramePost={dibujarRotulos}
+            linkCurvature={curvaDe(modoVisto, visible.dibujo.length)}
             nodePointerAreaPaint={(n, color, ctx) => zonaNodo(n as Nodo, color, ctx)}
             nodeLabel={() => ''}
-            linkColor={(l) => (resaltada(l as Arista) ? L.lineaViva : iluminados ? `${L.texto}0D` : L.linea)}
-            linkWidth={(l) => (resaltada(l as Arista) ? 1.6 : (l as Arista).fiable ? 0.9 : 0.6)}
+            linkColor={(l) => (resaltada(l as Arista) ? L.lineaViva : iluminados ? `${L.texto}0D` : denso ? `${L.texto}1C` : L.linea)}
+            linkWidth={(l) => (resaltada(l as Arista) ? 2 : denso ? 0.5 : (l as Arista).fiable ? 0.9 : 0.6)}
             linkLineDash={(l) => ((l as Arista).fiable ? null : [3, 3])}
             linkDirectionalParticles={(l) => (resaltada(l as Arista) ? 2 : 0)}
             linkDirectionalParticleWidth={1.6}
@@ -505,11 +576,15 @@ export default function Mapa() {
             linkDirectionalArrowLength={recorrido ? 4 : 0}
             linkDirectionalArrowRelPos={0.94}
             linkDirectionalArrowColor={() => L.lineaViva}
-            cooldownTicks={recorrido ? 2 : 180}
+            // El mapa grande llega ya medio acomodado (no «explota» en pantalla) y se asienta antes.
+            warmupTicks={ordenado ? 0 : visible.nodes.length > 300 ? 70 : 0}
+            cooldownTicks={ordenado ? 2 : visible.nodes.length > 300 ? 110 : 180}
+            d3AlphaDecay={visible.nodes.length > 300 ? 0.04 : 0.0228}
+            d3VelocityDecay={visible.nodes.length > 300 ? 0.5 : 0.4}
             onEngineStop={() => {
               if (!ajustado.current) {
                 ajustado.current = true
-                grafo.current?.zoomToFit(600, foco ? 80 : 50)
+                grafo.current?.zoomToFit(600, margenRef.current)
               }
             }}
             onNodeHover={(n) => {
@@ -546,15 +621,18 @@ export default function Mapa() {
         {/* Arriba: la franja del módulo (su nombre, lo que hay a la vista, el buscador y las capas) y, debajo, las capas.
             Va con la paleta del lienzo, que tiene su propio modo claro y oscuro. */}
         {datos && (
-          <Box sx={{ position: 'absolute', top: 12, left: 12, right: { xs: 12, md: seleccion ? 384 : 12 }, bottom: { xs: 76, md: 16 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, zIndex: 2, pointerEvents: 'none', '& > *': { pointerEvents: 'auto' } }}>
-          <FranjaTitulo titulo="Mapa de relaciones"
-            contexto={<Box component="span" sx={{ color: L.tenue, '& b': { color: L.texto, fontWeight: 600 } }}>
-              <b><Cuenta n={visible.nodes.length} /></b> nodos · <b><Cuenta n={visible.links.length} /></b> conexiones a la vista
-            </Box>}
-            sx={{ ...panel, borderRadius: { xs: '20px', md: '28px' }, alignSelf: 'stretch', flexShrink: 0, py: { xs: 1.25, md: 1.5 }, '& h2': { fontSize: { xs: 22, sm: 26, md: 30 } } }}>
-          <Box sx={{ display: 'flex', gap: 1, width: { xs: '100%', md: 400 } }}>
+          <Box sx={{ position: 'absolute', top: 12, left: 12, right: { xs: 72, md: seleccion ? 440 : 64 }, bottom: { xs: 76, md: 72 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, zIndex: 2, pointerEvents: 'none', '& > *': { pointerEvents: 'auto' } }}>
+          {/* La píldora de arriba (2026-12-24, el formato del grafo del Taller): capas, buscador y lo que hay a la vista.
+              El nombre del módulo ya lo dice la barra de la aplicación; el lienzo queda entero. */}
+          <Box sx={{ ...panel, borderRadius: 999, display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.5, pr: { xs: 0.5, md: 2 }, minHeight: 48, maxWidth: '100%', width: { xs: '100%', md: 'auto' }, boxSizing: 'border-box', flexShrink: 0 }}>
+            <Tooltip title={capasAbiertas ? 'Ocultar capas' : 'Capas: qué se ve'}>
+              <IconButton onClick={() => setCapasAbiertas((v) => !v)} aria-pressed={capasAbiertas} aria-label="Capas: qué se ve"
+                sx={{ width: 40, height: 40, color: L.texto, bgcolor: capasAbiertas ? L.borde : 'transparent', '&:hover': { bgcolor: L.borde } }}>
+                <LayersOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <Autocomplete
-              sx={{ flex: 1 }}
+              sx={{ flex: { xs: 1, md: 'none' }, width: { md: 300 }, minWidth: 0 }}
               size="small"
               options={datos.nodos}
               getOptionLabel={(n) => n.etiqueta}
@@ -585,18 +663,23 @@ export default function Mapa() {
                 <TextField
                   {...p}
                   placeholder="Buscar un documento, persona, institución…"
+                  inputProps={{ ...p.inputProps, 'aria-label': 'Buscar en el mapa' }}
                   InputProps={{ ...p.InputProps, startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" sx={{ color: L.tenue }} /></InputAdornment> }}
-                  sx={{ '& .MuiOutlinedInput-root': { ...panel, boxShadow: 'none', borderRadius: '24px', color: L.texto }, '& fieldset': { border: 'none' }, '& input::placeholder': { color: L.tenue, opacity: 1 } }}
+                  sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'transparent', borderRadius: '24px', color: L.texto }, '& fieldset': { border: 'none' }, '& input::placeholder': { color: L.tenue, opacity: 1 } }}
                 />
               )}
             />
-            <Tooltip title={capasAbiertas ? 'Ocultar capas' : 'Capas: qué se ve'}>
-              <IconButton onClick={() => setCapasAbiertas((v) => !v)} aria-pressed={capasAbiertas} sx={{ ...panel, boxShadow: 'none', borderRadius: '50%', width: 40, height: 40, color: L.texto }}>
-                <LayersOutlinedIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {/* La leyenda de lo que más hay, en una línea (escritorio); el resto, en Capas. */}
+            <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1.5, pl: 1, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', fontSize: 12.5, color: L.tenue }}>
+              {leyenda.map((t) => (
+                <Box key={t.tipo} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6 }}>
+                  <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colores[t.tipo], flexShrink: 0 }} />
+                  <Box component="span" sx={{ color: L.texto, fontWeight: 600 }}>{t.breve}</Box> <Cuenta n={t.n} />
+                </Box>
+              ))}
+              <Box component="span" title="Conexiones a la vista"><Cuenta n={visible.links.length} /> conexiones</Box>
+            </Box>
           </Box>
-          </FranjaTitulo>
 
         {/* Capas. */}
         {capasAbiertas && (
@@ -630,6 +713,22 @@ export default function Mapa() {
               )
             })}
             <Box sx={{ height: '1px', bgcolor: L.borde, my: 1.25 }} />
+            {!foco && (
+              <Box sx={{ pl: 0.75, mb: 1 }}>
+                <Typography sx={{ fontSize: 12, fontWeight: 700, color: L.tenue, mb: 0.5 }}>Cuánto se dibuja</Typography>
+                <Box role="radiogroup" aria-label="Cuánto se dibuja" sx={{ display: 'flex', p: '3px', borderRadius: 999, border: '1px solid', borderColor: L.borde }}>
+                  {DETALLES.map((d) => (
+                    <ButtonBase key={d.v} role="radio" aria-checked={visible.nivel === d.v} onClick={() => elegirDetalle(d.v)}
+                      sx={{ flex: 1, minHeight: celular ? 40 : 30, borderRadius: 999, fontSize: 12.5, fontWeight: 600, color: visible.nivel === d.v ? L.fondo : L.texto, bgcolor: visible.nivel === d.v ? L.texto : 'transparent' }}>
+                      {d.t}
+                    </ButtonBase>
+                  ))}
+                </Box>
+                <Typography sx={{ fontSize: 12, color: L.tenue, mt: 0.5, lineHeight: 1.4 }}>
+                  {DETALLES.find((d) => d.v === visible.nivel)?.d}{visible.nivel !== 'todo' ? ` ${visible.nodes.length.toLocaleString('es-PE')} de ${visible.conectados.toLocaleString('es-PE')} puntos.` : ''}
+                </Typography>
+              </Box>
+            )}
             {[
               { v: inferidas, set: setInferidas, t: 'Relaciones inferidas', d: 'Destinatario, copia o referencia que coinciden con el directorio u otro documento.' },
               { v: copias, set: setCopias, t: 'Copias (c.c.)', d: 'Las copias de rutina (Oficialía, Mesa Directiva) unen casi todo con casi todo.' },
@@ -661,35 +760,55 @@ export default function Mapa() {
 
         {/* Mapa local activo. */}
         {foco && datos && porId.has(foco) && (
-          <Box sx={{ ...panel, position: 'absolute', bottom: { xs: 76, md: 16 }, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 0.75, zIndex: 3, borderRadius: '24px' }}>
+          <Box sx={{ ...panel, position: 'absolute', bottom: { xs: 76, md: 16 }, left: 12, maxWidth: 'calc(100% - 24px)', display: 'flex', alignItems: 'center', gap: 1, px: 1.5, minHeight: 44, zIndex: 3, borderRadius: 999 }}>
             <CenterFocusStrongOutlinedIcon sx={{ fontSize: 18, color: L.acento }} />
             <Typography sx={{ fontSize: 13, whiteSpace: 'nowrap', maxWidth: { xs: 120, sm: 280 }, overflow: 'hidden', textOverflow: 'ellipsis' }}>Vecindad de {porId.get(foco)?.etiqueta}</Typography>
             <ToggleButtonGroup size="small" exclusive value={saltos} onChange={(_, v) => v && setSaltos(v)} sx={{ bgcolor: 'transparent', '& .MuiToggleButton-root': { color: L.tenue, borderColor: L.borde, py: 0.1, px: 1, fontSize: 12 }, '& .Mui-selected': { color: `${L.texto} !important`, bgcolor: `${L.acento}2E !important` } }}>
               <ToggleButton value={1}>1 salto</ToggleButton>
               <ToggleButton value={2}>2 saltos</ToggleButton>
             </ToggleButtonGroup>
-            <ToggleButtonGroup size="small" exclusive value={modo} onChange={(_, v: ModoMapa | null) => { if (v) { setModo(v); guardarModo(v) } }}
-              sx={{ bgcolor: 'transparent', '& .MuiToggleButton-root': { color: L.tenue, borderColor: L.borde, py: 0.1, px: 1, fontSize: 12, textTransform: 'none' }, '& .Mui-selected': { color: `${L.texto} !important`, bgcolor: `${L.acento}2E !important` } }}>
-              {MODOS_MAPA.map((m) => <ToggleButton key={m.v} value={m.v} title={m.titulo}>{m.t}</ToggleButton>)}
-            </ToggleButtonGroup>
             <Button size="small" onClick={() => enfocar(null)} sx={{ color: L.acento, textTransform: 'none' }}>Ver todo</Button>
           </Box>
         )}
 
-        {/* Zoom y tema. */}
+        {/* El riel de herramientas, arriba a la derecha (como el grafo del Taller): mirar, y debajo ordenar y el lienzo. */}
         {datos && (
-          <Box sx={{ ...panel, position: 'absolute', right: 12, bottom: { xs: seleccion ? 'calc(52vh + 12px)' : 76, md: 16 }, display: 'flex', flexDirection: 'column', p: 0.5, zIndex: 2, borderRadius: '20px' }}>
-            {[
-              { t: 'Acercar', i: <AddIcon fontSize="small" />, f: () => grafo.current?.zoom((grafo.current?.zoom() ?? 1) * 1.4, 300) },
-              { t: 'Alejar', i: <RemoveIcon fontSize="small" />, f: () => grafo.current?.zoom((grafo.current?.zoom() ?? 1) / 1.4, 300) },
-              { t: 'Ver todo el mapa', i: <CenterFocusStrongOutlinedIcon fontSize="small" />, f: () => grafo.current?.zoomToFit(500, 50) },
-              ...(fijados > 0
-                ? [{ t: `Reordenar: soltar ${fijados === 1 ? 'el punto fijado' : `los ${fijados} puntos fijados`}`, i: <RestartAltIcon fontSize="small" />, f: reordenar }]
-                : []),
-              { t: tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro', i: tema === 'oscuro' ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />, f: cambiarTema },
-            ].map((b) => (
-              <Tooltip key={b.t} title={b.t} placement="left">
-                <IconButton size="small" onClick={b.f} sx={{ color: L.texto }}>{b.i}</IconButton>
+          <Box sx={{ ...panel, position: 'absolute', top: 12, right: { xs: 12, md: seleccion ? 384 : 12 }, display: 'flex', flexDirection: 'column', alignItems: 'center', p: 0.4, zIndex: 2, borderRadius: 999 }}>
+            {([
+              [{ t: 'Acercar', i: <AddIcon fontSize="small" />, f: () => { grafo.current?.zoom((grafo.current?.zoom() ?? 1) * 1.4, 300) } },
+                { t: 'Alejar', i: <RemoveIcon fontSize="small" />, f: () => { grafo.current?.zoom((grafo.current?.zoom() ?? 1) / 1.4, 300) } },
+                { t: 'Ver todo el mapa', i: <CenterFocusStrongOutlinedIcon fontSize="small" />, f: () => { grafo.current?.zoomToFit(500, margen) } }],
+              [...(barraModo ? [] : [{ t: `Disposición: ${MODOS_MAPA.find((m) => m.v === modoVisto)?.t ?? ''}`, i: <ScatterPlotOutlinedIcon fontSize="small" />, f: (e?: React.MouseEvent<HTMLElement>) => setMenuModo(e?.currentTarget ?? null) }]),
+                ...(fijados > 0 ? [{ t: `Reordenar: soltar ${fijados === 1 ? 'el punto movido' : `los ${fijados} puntos movidos`}`, i: <RestartAltIcon fontSize="small" />, f: () => reordenar() }] : []),
+                { t: tema === 'oscuro' ? 'Lienzo claro' : 'Lienzo oscuro', i: tema === 'oscuro' ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />, f: () => cambiarTema() }],
+            ] as { t: string; i: React.ReactNode; f: (e?: React.MouseEvent<HTMLElement>) => void }[][]).map((g, k) => (
+              <Box key={k} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', ...(k ? { borderTop: '1px solid', borderColor: L.borde, mt: 0.4, pt: 0.4 } : {}) }}>
+                {g.map((b) => (
+                  <Tooltip key={b.t} title={b.t} placement="left">
+                    <IconButton size="small" aria-label={b.t} onClick={(e) => b.f(e)} sx={{ color: L.texto, width: { xs: 44, md: 36 }, height: { xs: 44, md: 36 }, '&:hover': { bgcolor: L.borde } }}>{b.i}</IconButton>
+                  </Tooltip>
+                ))}
+              </Box>
+            ))}
+            <Menu anchorEl={menuModo} open={menuModo !== null} onClose={() => setMenuModo(null)} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+              slotProps={{ paper: { sx: { bgcolor: L.panel, color: L.texto, border: '1px solid', borderColor: L.borde, backdropFilter: 'blur(12px)', minWidth: 240, maxWidth: 300 } } }}>
+              {modos.map((m) => (
+                <MenuItem key={m.v} selected={modoVisto === m.v} onClick={() => { elegirModo(m.v); setMenuModo(null) }} sx={{ display: 'block', py: 0.9 }}>
+                  <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{m.t}</Typography>
+                  <Typography sx={{ fontSize: 12, color: L.tenue, whiteSpace: 'normal' }}>{m.titulo}</Typography>
+                </MenuItem>
+              ))}
+            </Menu>
+          </Box>
+        )}
+
+        {/* La disposición, a la vista abajo a la derecha cuando cabe. */}
+        {datos && barraModo && visible.nodes.length > 1 && (
+          <Box role="radiogroup" aria-label="Disposición" sx={{ ...panel, position: 'absolute', bottom: 16, right: seleccion ? 452 : 12, zIndex: 2, borderRadius: 999, display: 'flex', p: 0.4, gap: 0.25 }}>
+            {modos.map((m) => (
+              <Tooltip key={m.v} title={m.titulo}>
+                <ButtonBase role="radio" aria-checked={modoVisto === m.v} onClick={() => elegirModo(m.v)}
+                  sx={{ px: 1.4, height: 36, borderRadius: 999, fontSize: 12.5, fontWeight: 600, color: modoVisto === m.v ? L.fondo : L.texto, bgcolor: modoVisto === m.v ? L.texto : 'transparent', '&:hover': { bgcolor: modoVisto === m.v ? L.texto : L.borde } }}>{m.t}</ButtonBase>
               </Tooltip>
             ))}
           </Box>

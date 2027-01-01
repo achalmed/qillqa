@@ -18,6 +18,7 @@
  */
 import type { CorrespondenciaNodo, RecibidosNodo, RespuestaDoc } from '../../correspondencia.ts'
 import { PALETA_CLARA, PALETA_OSCURA } from '../../paleta.ts'
+import { DISPOSICIONES, disponer, type Disposicion, type OpcionesDisposicion, type Puestos } from '@qillqa/tiqsi/disposiciones'
 
 export type TipoNodo =
   | 'documento'
@@ -229,19 +230,49 @@ export function soltar(n: Nodo) {
 // circula un documento (lo que lo originó → el documento → sus archivos → lo recibido o respondido → quién → su
 // institución) y, en cada columna, por fecha. «Libre»: la física de siempre (el modo Obsidian).
 
-export type ModoMapa = 'recorrido' | 'libre'
+// Las disposiciones del grafo del Taller (2026-12-24, Edison: «todo esto y los implicados deben adoptar el formato de la
+// derecha… aplica para gestión documental y otros donde haya grafos»): además del recorrido, propio de este mapa, las
+// cinco comunes de `@qillqa/tiqsi` (libre, anillos por tipo, columnas, línea de tiempo y espiral).
+export type ModoMapa = 'recorrido' | Disposicion
 export const MODOS_MAPA: { v: ModoMapa; t: string; titulo: string }[] = [
   { v: 'recorrido', t: 'Recorrido', titulo: 'Ordenado de izquierda a derecha: la ruta que siguieron los documentos' },
-  { v: 'libre', t: 'Libre', titulo: 'Como Obsidian: los puntos se acomodan solos y se arrastran' },
+  ...DISPOSICIONES.map((d) => ({ v: d.v as ModoMapa, t: d.c, titulo: d.ayuda })),
 ]
+/** En la ventanita de un documento caben tres: su ruta, la física y los anillos alrededor de él. */
+export const MODOS_LOCALES = MODOS_MAPA.filter((m) => m.v === 'recorrido' || m.v === 'libre' || m.v === 'anillos')
 const CLAVE_MODO = 'qillqa_mapa_modo'
 export const modoGuardado = (): ModoMapa => {
   try {
-    return localStorage.getItem(CLAVE_MODO) === 'libre' ? 'libre' : 'recorrido'
+    const v = localStorage.getItem(CLAVE_MODO)
+    return MODOS_MAPA.some((m) => m.v === v) ? (v as ModoMapa) : 'recorrido'
   } catch {
     return 'recorrido'
   }
 }
+/** El recorrido es la ruta de UN documento: sin foco no hay ruta y el mapa va libre. */
+export const modoEfectivo = (modo: ModoMapa, conFoco: boolean): ModoMapa => (modo === 'recorrido' && !conFoco ? 'libre' : modo)
+
+/** Lo propio de este mapa para las disposiciones comunes: los tipos en el orden de la leyenda; en la vista por
+ * bloques, los documentos por su clase (oficio, carta, informe…). */
+export const OPCIONES_DISPOSICION: OpcionesDisposicion<Nodo> = {
+  ordenTipos: TIPOS.map((t) => t.tipo),
+  nombreTipo: (t) => TIPOS.find((x) => x.tipo === t)?.nombre ?? t,
+  bloqueDe: (n) => (n.tipo === 'documento' && n.subtipo ? n.subtipo : TIPOS.find((x) => x.tipo === n.tipo)?.nombre ?? n.tipo),
+}
+
+/** Pone cada punto en su puesto y lo deja ahí (como el recorrido: `dispuesto`, que no cuenta como fijado a mano). */
+export function clavarEnPuestos(nodos: Nodo[], puestos: Puestos) {
+  for (const n of nodos) {
+    const p = puestos.obj.get(n.id)
+    if (!p) continue
+    n.x = p.x; n.y = p.y; n.fx = p.x; n.fy = p.y; n.vx = 0; n.vy = 0
+    n.dispuesto = true
+  }
+}
+
+/** Los puestos de la disposición elegida (o `null` en libre y en el recorrido, que tiene su propio camino). */
+export const puestosDe = (modo: ModoMapa, nodos: Nodo[], aristas: Arista[], foco: string | null | undefined): Puestos | null =>
+  modo === 'recorrido' ? null : disponer(modo, nodos, aristas, foco, OPCIONES_DISPOSICION)
 export const guardarModo = (m: ModoMapa) => {
   try {
     localStorage.setItem(CLAVE_MODO, m)
@@ -643,10 +674,18 @@ export function dibujarNodo(
   const y = n.y ?? 0
   ctx.save()
   // Lo citado en pantalla y aún sin guardar, más tenue (mapa local).
-  ctx.globalAlpha = o.apagado ? 0.14 : n.pendiente ? 0.5 : 1
+  ctx.globalAlpha = o.apagado ? 0.12 : n.pendiente ? 0.5 : 1
   if (o.elegido) {
-    ctx.shadowColor = o.colores[n.tipo]
-    ctx.shadowBlur = 8
+    // El halo del elegido (2026-12-24, el mismo del grafo del Taller): luz de su color que se apaga hacia afuera.
+    const color = o.colores[n.tipo]
+    const R = r * 1.6 + 14 / escala
+    const luz = ctx.createRadialGradient(x, y, r * 0.5, x, y, R)
+    luz.addColorStop(0, `${color}66`)
+    luz.addColorStop(1, `${color}00`)
+    ctx.fillStyle = luz
+    ctx.beginPath()
+    ctx.arc(x, y, R, 0, 2 * Math.PI)
+    ctx.fill()
   }
   ctx.beginPath()
   if (n.tipo === 'institucion') {
@@ -664,7 +703,6 @@ export function dibujarNodo(
   }
   ctx.fillStyle = n.tipo === 'archivo' ? colorArchivo(n, o.tema ?? 'claro', o.colores.archivo) : o.colores[n.tipo]
   ctx.fill()
-  ctx.shadowBlur = 0
   if (n.tipo === 'archivo' && n.categoria === 'firmado') {
     // El visto de la firma, del color del fondo.
     ctx.beginPath()
@@ -678,8 +716,8 @@ export function dibujarNodo(
     ctx.beginPath()
     formaArchivo(ctx, 'firmado', x, y, r)
   }
-  // Borde fino del color del fondo: separa los puntos que se tocan.
-  ctx.lineWidth = 0.8 / escala
+  // Borde del color del fondo: separa los puntos que se tocan.
+  ctx.lineWidth = 1.3 / escala
   ctx.strokeStyle = o.lienzo.fondo
   ctx.stroke()
   if (o.elegido) {
@@ -702,6 +740,25 @@ export function dibujarNodo(
   }
   ctx.restore()
 }
+
+/**
+ * El suelo del lienzo (2026-12-24): una trama de puntos que acompaña al zoom y da escala al mapa. El paso se duplica o
+ * se parte al alejar o acercar, así en pantalla los puntos quedan siempre entre 26 y 52 px. `a` y `b` son las esquinas
+ * de lo que se ve, en coordenadas del grafo (`screen2GraphCoords`). Se llama desde `onRenderFramePre`.
+ */
+export function dibujarTrama(ctx: CanvasRenderingContext2D, escala: number, a: { x: number; y: number }, b: { x: number; y: number }, lienzo: (typeof LIENZO)[TemaMapa]) {
+  if (!(escala > 0)) return
+  const paso = 26 * Math.pow(2, Math.ceil(Math.log2(1 / escala)))
+  const t = 1.2 / escala
+  ctx.save()
+  ctx.fillStyle = `${lienzo.texto}1A`
+  for (let x = Math.floor(a.x / paso) * paso; x < b.x; x += paso) for (let y = Math.floor(a.y / paso) * paso; y < b.y; y += paso) ctx.fillRect(x - t / 2, y - t / 2, t, t)
+  ctx.restore()
+}
+
+/** Las líneas en arco suave en el modo libre (se distinguen las que comparten extremos); rectas en el recorrido y con
+ * cientos de líneas, donde el arco cuesta y no ayuda. */
+export const curvaDe = (modo: ModoMapa, lineas: number) => ((modo === 'libre' || modo === 'anillos') && lineas <= 400 ? 0.16 : 0)
 
 /** Tamaño del rótulo EN PANTALLA (px): el mismo con cualquier acercamiento. */
 const TAM_ROTULO = 11

@@ -12,8 +12,16 @@ documental (`MDD_DOCUMENTOS`), que se respalda aparte con el respaldo general de
 
 ## Qué respalda el sistema solo
 
-`respaldo-qillqa.timer` corre `respaldar.sh` cada día a las 03:00, borra los volcados de más de 14 días y copia la
-carpeta al disco externo si está conectado. Para ver cuándo corrió y cuándo toca:
+`respaldo-qillqa.timer` corre cada día a las 03:00. Desde el 2026-12-25 lo lleva **Waqaychay** (`../waqaychay`), que llama a
+`respaldar.sh`, comprueba las sumas, sella y borra las carpetas `AAAA-MM-DD_HHMM` de más de 6 días, nunca las tres últimas.
+Una carpeta con otro nombre (`antes-…`) no la toca. La hora y los días se cambian en la ventana de Waqaychay, con
+«Ajustar», o en la terminal (sin `--aplicar`, solo dice qué cambiaría):
+
+```bash
+../waqaychay/bin/respaldar.sh ajustar qillqa --hora 03:00 --guardar 6
+```
+
+Para ver cuándo corrió y cuándo toca:
 
 ```bash
 systemctl --user list-timers | grep respaldo-qillqa
@@ -23,10 +31,9 @@ Cada respaldo es una carpeta `AAAA-MM-DD_HHMM` en `$QILLQA_RESPALDOS` (`$RESPALD
 externo), con un archivo `.sql` por base y `SHA256SUMS`, las huellas que prueban que no se dañaron. **Nunca en la laptop**
 (2026-11-21): sin el SSD montado, `respaldar.sh` se detiene con 1 y avisa; móntelo y vuelva a correrlo.
 
-**Límite conocido (2026-11-14):** `respaldar.sh` solo vuelca las bases que tienen su `*_DATABASE_URL` en el `.env`.
-Las de Yachay (`qillqa_yachay`, la más grande: 1 GB ese día) y Raphi (`qillqa_raphi`) derivan su
-nombre sin variable y **no entran en el respaldo diario**. Mientras no se corrija el guion, antes de un cambio que las toque, respáldelas a mano
-(paso de abajo, con su nombre).
+**Qué bases entran:** la documental, la Mediateca y la de cada módulo de `MODULOS_CON_BASE`, en `respaldar.sh`. Yachay
+(`qillqa_yachay`, la mayor) y Raphi (`qillqa_raphi`) entran desde el 2026-12-25; los respaldos anteriores no las tienen. Si
+aparece otra base `qillqa_…` que nadie copia, el guion lo dice con `[aviso] la base … existe y no se respalda`: agréguela a esa lista.
 
 ## Respaldar a mano, antes de un cambio
 

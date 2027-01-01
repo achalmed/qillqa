@@ -33,6 +33,10 @@
  * lo seleccionado saca una barra de acciones (encima de la selección; abajo, a lo ancho, en el celular), un toque en una
  * marca avisa cuál es, el panel del módulo va a la derecha (se alterna con el PDF en el celular), se salta a una hoja desde
  * fuera y junto al número de hoja va la página que se cita. Sin `lectura`, el visor de siempre.
+ *
+ * MODO LIBRO (2026-12-31, Edison: «me gusta la forma de cómo se puede leer»): desde tres hojas, un botón pasa de la tira de
+ * hojas a dos páginas abiertas que se voltean (una sola en el celular, con el dedo). `LibroPdf.tsx` y `visorLibro.ts`. Los
+ * ENLACES del PDF (un índice, una dirección web) funcionan en todos los visores (`enlacesPdf.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { recordado, recordar } from '../recuerdoVisor'
@@ -64,6 +68,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import PrintIcon from '@mui/icons-material/Print'
 import DownloadIcon from '@mui/icons-material/Download'
 import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined'
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
@@ -91,7 +96,11 @@ import {
   type Medida,
   type ModuloPdfJs,
 } from './visorPdfjs'
-import { lugarDeLaBarra, marcaEn, marcasPorHoja, puntoSinGiro, rectGirado, rectsDeSeleccion, type Caja, type LecturaVisor, type MarcaVisor, type RectHoja, type SeleccionVisor } from './visorLectura'
+import { lugarDeLaBarra, marcaEn, marcasPorHoja, puntoSinGiro, rectGirado, rectsDeSeleccion, tonoDeMarca, trazosDeMarca, type Caja, type LecturaVisor, type MarcaVisor, type RectHoja, type SeleccionVisor } from './visorLectura'
+import { prepararSeleccion, seleccionando, soltarCapas } from './seleccionPdf'
+import LibroPdf from './LibroPdf'
+import { ANCHO_ANGOSTO, LADO_ANGOSTO, LADO_LIBRO, MARGEN_LIBRO, MINIMO_LIBRO, encaje, hueco, pasoDelGesto, pliegoDe, pliegos, primeraDe, vaDoble, zoomLibro } from './visorLibro'
+import { cajaDelEnlace, enlacesDe, paginaDelEnlace, type EnlacePdf } from './enlacesPdf'
 
 export interface VisorAvanzadoProps {
   /** blob URL (apiPdf) o URL del PDF o la imagen. */
@@ -113,6 +122,11 @@ export interface VisorAvanzadoProps {
   /** LEER (2026-11-17, el lector de la biblioteca de Yachay): las marcas de cada hoja, la barra de acciones sobre lo
    *  seleccionado y el panel de al lado (`visorLectura.ts`). Sin ella, el visor de siempre. */
   lectura?: LecturaVisor
+  /** El modo libro se ofrece siempre, desde tres hojas. `'primero'`: además abre así (lo hecho para leerse: un informe, una
+   *  revista), salvo que en este aparato se haya preferido la tira. `false`: no se ofrece. */
+  libro?: boolean | 'primero'
+  /** Abre directamente como libro, aunque la última vez se haya leído en la tira de hojas. */
+  abrirComoLibro?: boolean
 }
 
 export default function VisorAvanzado(props: VisorAvanzadoProps) {
@@ -121,6 +135,7 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
   const celular = useMediaQuery(tema.breakpoints.down('md'))
   // El teléfono: la ventana ocupa la pantalla. De ahí para arriba, el vistazo flotante.
   const telefono = useMediaQuery(tema.breakpoints.down('sm'))
+  const sinSitioParaPanel = useMediaQuery('(max-width:1099.95px)')
   // Archivo elegido en la lista (Outlook): mientras no se elija otro, el que trae el padre.
   const [elegido, setElegido] = useState<{ clave: string; url: string; nombre: string; descargar?: () => void } | null>(null)
   const [cargando, setCargando] = useState('')
@@ -172,7 +187,10 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
   // En el celular, la lista y el PDF se alternan: con la lista a la vista, el PDF se oculta (sin desmontarlo: conserva
   // la hoja y el zoom al volver).
   const enLista = hayLista && celular && listaMovil
-  const enPanel = hayPanel && celular && panelMovil
+  // El panel de lectura (400 px) solo va al lado si cabe (2026-12-24: en la vista dividida, con ~900 px, le quitaba el
+  // sitio a la barra y su título se encimaba con imprimir, descargar y cerrar). Con menos, se alterna con el documento.
+  const panelAlterno = celular || sinSitioParaPanel
+  const enPanel = hayPanel && panelAlterno && panelMovil
   const tituloPanel = lectura?.tituloPanel || 'Notas'
   return (
     <Dialog
@@ -202,18 +220,18 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
             <ViewSidebarOutlinedIcon sx={{ fontSize: 18 }} /> Archivos ({archivos.length})
           </Box>
         )}
-        {hayPanel && (celular || !conPanel) && (
+        {hayPanel && (panelAlterno || !conPanel) && (
           <Box
             component="button"
             aria-label={`Ver ${tituloPanel}`}
-            onClick={() => (celular ? setPanelMovil(true) : setConPanel(true))}
+            onClick={() => (panelAlterno ? setPanelMovil(true) : setConPanel(true))}
             sx={{ position: 'absolute', right: 16, bottom: celular ? 76 : 16, zIndex: 3, display: 'flex', alignItems: 'center', gap: 0.75, px: 1.5, minHeight: 44, border: 0, borderRadius: 5, bgcolor: PALETA.guinda, color: PALETA.sobrePrimario, font: 'inherit', fontSize: 14, fontWeight: 600, boxShadow: 3, cursor: 'pointer' }}
           >
             <ViewSidebarOutlinedIcon sx={{ fontSize: 18 }} /> {tituloPanel}
           </Box>
         )}
       </Box>
-      {hayPanel && !celular && conPanel && (
+      {hayPanel && !panelAlterno && conPanel && (
         <Box component="aside" aria-label={tituloPanel} sx={{ width: 400, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: PALETA.superficie, borderLeft: `1px solid ${PALETA.bordeFuerte}` }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, minHeight: 52, borderBottom: `1px solid ${PALETA.borde}`, flexShrink: 0 }}>
             <Typography variant="subtitle2" sx={{ flex: 1, fontWeight: 600 }}>{tituloPanel}</Typography>
@@ -251,8 +269,10 @@ export default function VisorAvanzado(props: VisorAvanzadoProps) {
 interface Incrustado {
   acciones?: ReactNode
   final?: ReactNode
-  alAmpliar?: () => void
+  alAmpliar?: (enLibro: boolean) => void
   marco: React.RefObject<HTMLElement>
+  hoja?: { n: number; t: number } | null
+  alCambiarHoja?: (n: number) => void
 }
 
 export interface VisorIncrustadoProps {
@@ -268,8 +288,14 @@ export interface VisorIncrustadoProps {
   acciones?: ReactNode
   /** Lo último de la barra, después de ampliar: cerrar u ocultar el panel que lo contiene. */
   final?: ReactNode
-  /** Abre el visor completo (la ventana con la lista de archivos). */
-  alAmpliar?: () => void
+  /** Abre el visor completo (la ventana con la lista de archivos); dice si se estaba leyendo como libro. */
+  alAmpliar?: (enLibro: boolean) => void
+  /** Lleva el visor a la hoja `n` cada vez que cambia `t` (el salto del código al PDF de la mesa LaTeX, fase 23.1). */
+  hoja?: { n: number; t: number } | null
+  /** Avisa qué hoja se ve (para el salto del PDF al código). */
+  alCambiarHoja?: (n: number) => void
+  /** Como en el visor completo. */
+  libro?: boolean | 'primero'
   sx?: SxProps<Theme>
 }
 
@@ -285,7 +311,7 @@ const NADA = () => undefined
  *
  * El teclado (←/→, +/−, Ctrl+F, Ctrl+P) solo es suyo con el foco dentro: al lado hay un editor y no se le quitan sus teclas.
  */
-export function VisorIncrustado({ url, nombre, clave, alDescargar, acciones, final, alAmpliar, sx }: VisorIncrustadoProps) {
+export function VisorIncrustado({ url, nombre, clave, alDescargar, acciones, final, alAmpliar, hoja, alCambiarHoja, libro, sx }: VisorIncrustadoProps) {
   const marco = useRef<HTMLDivElement>(null)
   return (
     // La caja toma el alto que le deja la ficha y lo de dentro va en posición absoluta: las hojas (altas) no cuentan para el
@@ -295,7 +321,7 @@ export function VisorIncrustado({ url, nombre, clave, alDescargar, acciones, fin
       sx={[{ flex: '1 1 0px', minWidth: 0, minHeight: 240, position: 'relative', overflow: 'hidden',
         borderRadius: 1, border: `1px solid ${PALETA.borde}`, bgcolor: PALETA.borde }, ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}>
       <Box sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
-        {url ? <Cuerpo key={clave ?? nombre} recuerdo={clave ? `${clave}|${nombre}` : nombre} url={url} nombre={nombre} abierto alCerrar={NADA} alDescargar={alDescargar} incrustado={{ acciones, final, alAmpliar, marco }} /> : null}
+        {url ? <Cuerpo key={clave ?? nombre} recuerdo={clave ? `${clave}|${nombre}` : nombre} url={url} nombre={nombre} abierto alCerrar={NADA} alDescargar={alDescargar} libro={libro} incrustado={{ acciones, final, alAmpliar, marco, hoja, alCambiarHoja }} /> : null}
       </Box>
     </Box>
   )
@@ -317,6 +343,7 @@ const ESTILO_CAPA_TEXTO = {
     forcedColorAdjust: 'none',
     transformOrigin: '0 0',
     zIndex: 1,
+    userSelect: 'text',
   },
   '& .textLayer[data-main-rotation="90"]': { transform: 'rotate(90deg) translateY(-100%)' },
   '& .textLayer[data-main-rotation="180"]': { transform: 'rotate(180deg) translate(-100%, -100%)' },
@@ -332,6 +359,9 @@ const ESTILO_CAPA_TEXTO = {
   '& .textLayer ::selection': { background: `${PALETA.acento}47` },
   '& .textLayer br::selection': { background: 'transparent' },
   '& .textLayer .endOfContent': { display: 'block', position: 'absolute', inset: '100% 0 0', zIndex: 0, cursor: 'default', userSelect: 'none' },
+  // Mientras se selecciona, el fin cubre los blancos y los renglones quedan encima (`seleccionPdf.ts`).
+  '& .textLayer.selecting .endOfContent': { top: 0 },
+  '& .textLayer > :not(.markedContent, .endOfContent), & .textLayer .markedContent span:not(.markedContent)': { zIndex: 1 },
   '& .textLayer span.qillqa-coincide': {
     borderRadius: '2px',
     background: PALETA.resaltado,
@@ -407,6 +437,7 @@ function Hoja({
   consulta,
   marcas,
   activa,
+  alSeguir,
 }: {
   pagina: PDFPageProxy
   numero: number
@@ -418,10 +449,13 @@ function Hoja({
   consulta: string
   marcas?: MarcaVisor[]
   activa?: string
+  /** Un enlace interno del PDF, tocado en esta hoja. */
+  alSeguir: (e: EnlacePdf, desde: number) => void
 }) {
   const caja = useRef<HTMLDivElement>(null)
   const lienzo = useRef<HTMLDivElement>(null)
   const texto = useRef<HTMLDivElement>(null)
+  const soltarCapa = useRef<(() => void) | null>(null)
   const visible = useVisible(caja, raiz, '900px 0px')
   const consultaRef = useRef(consulta)
   consultaRef.current = consulta
@@ -466,6 +500,8 @@ function Hoja({
           await capa.render()
           if (cancelado) return
           texto.current?.replaceChildren(div)
+          soltarCapa.current?.()
+          soltarCapa.current = prepararSeleccion(div)
           resaltar(div, consultaRef.current)
         })
         .catch(() => {
@@ -481,6 +517,16 @@ function Hoja({
   }, [visible, zoom, giro, pagina, pdfjs])
 
   useEffect(() => resaltar(texto.current, consulta), [consulta])
+  useEffect(() => () => { soltarCapa.current?.(); soltarCapa.current = null }, [])
+
+  // Los enlaces de la hoja, pedidos la primera vez que se acerca a la vista.
+  const [enlaces, setEnlaces] = useState<{ de: PDFPageProxy; lista: EnlacePdf[] } | null>(null)
+  useEffect(() => {
+    if (!visible || enlaces?.de === pagina) return
+    let vivo = true
+    pagina.getAnnotations().then((a) => { if (vivo) setEnlaces({ de: pagina, lista: enlacesDe(a) }) }).catch(() => undefined)
+    return () => { vivo = false }
+  }, [visible, pagina, enlaces])
 
   const m = girar(medida, giro)
   return (
@@ -495,31 +541,41 @@ function Hoja({
         mb: `${SEPARACION}px`,
         bgcolor: '#FFFFFF',
         boxShadow: PALETA.sombra,
+        isolation: 'isolate',
         ...ESTILO_CAPA_TEXTO,
       }}
     >
       <Box ref={lienzo} sx={{ position: 'absolute', inset: 0 }} />
-      {/* Las marcas de la lectura: entre el dibujo y la capa de texto (que sigue encima para seleccionar), multiplicadas
-          sobre la hoja como un resaltador; lo importado, solo con su contorno. */}
+      {/* Las marcas de la lectura: entre el dibujo y la capa de texto (que sigue encima para seleccionar). La que se
+          multiplica es la CAPA: su zIndex la aísla, y un multiplicar en cada marca no llegaría a la hoja (aclaraba la letra). */}
       {marcas && marcas.length > 0 && (
-        <Box aria-hidden sx={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none' }}>
-          {marcas.flatMap((m) => m.rects.filter((r) => r[0] === numero).map((r, i) => {
+        <Box aria-hidden sx={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none', mixBlendMode: 'multiply' }}>
+          {marcas.flatMap((m) => trazosDeMarca(m.rects, numero).map((r, i) => {
             const g = rectGirado(r, giro)
             const viva = m.id === activa
             return (
               <Box key={`${m.id}-${i}`} sx={{
                 position: 'absolute', left: `${g.x * 100}%`, top: `${g.y * 100}%`, width: `${g.w * 100}%`, height: `${g.h * 100}%`,
-                borderRadius: '2px',
+                transition: 'background-color .18s ease',
                 ...(m.hueca
-                  ? { borderBottom: `2px solid ${m.color}`, bgcolor: `${m.color}1F` }
-                  : { bgcolor: m.color, opacity: 0.42, mixBlendMode: 'multiply' }),
-                ...(viva ? { boxShadow: `0 0 0 2px ${PALETA.texto}`, opacity: m.hueca ? 1 : 0.55 } : {}),
+                  ? { borderBottom: `1px solid ${tonoDeMarca(m.color, 0.8)}`, bgcolor: viva ? tonoDeMarca(m.color, 0.3) : 'transparent' }
+                  : { borderRadius: '3px', bgcolor: tonoDeMarca(m.color, viva ? 0.55 : 0.3) }),
               }} />
             )
           }))}
         </Box>
       )}
       <Box ref={texto} sx={{ position: 'absolute', inset: 0 }} />
+      {enlaces?.de === pagina && enlaces.lista.map((e, i) => {
+        const c = cajaDelEnlace(pagina, e.rect, giro)
+        return (
+          <Box key={i} component="a" href={e.url ?? '#'} title={e.url} aria-label={e.url ?? 'Ir a esa parte del documento'}
+            {...(e.url ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+            onClick={(ev: React.MouseEvent) => { ev.stopPropagation(); if (!e.url) { ev.preventDefault(); alSeguir(e, numero) } }}
+            sx={{ position: 'absolute', zIndex: 2, left: `${c.x * 100}%`, top: `${c.y * 100}%`, width: `${c.w * 100}%`, height: `${c.h * 100}%`,
+              borderRadius: '2px', '&:hover': { bgcolor: `${PALETA.acento}1F` }, '&:focus-visible': { outline: `2px solid ${PALETA.guinda}` } }} />
+        )
+      })}
     </Box>
   )
 }
@@ -647,7 +703,7 @@ function Boton({ titulo, onClick, children, disabled, activo }: { titulo: string
 }
 
 // --- El visor ---------------------------------------------------------------------
-function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, incrustado, recuerdo }: VisorAvanzadoProps & { incrustado?: Incrustado; recuerdo?: string }) {
+function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, incrustado, recuerdo, libro = true, abrirComoLibro }: VisorAvanzadoProps & { incrustado?: Incrustado; recuerdo?: string }) {
   // Dónde se quedó este archivo la última vez (recuerdoVisor.ts): la hoja y el zoom vuelven al recargar o al volver a entrar.
   const [guardado] = useState(() => recordado(recuerdo))
   const tema = useTheme()
@@ -660,12 +716,15 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
   const [pdfjs, setPdfjs] = useState<ModuloPdfJs | null>(null)
   const [paginas, setPaginas] = useState<PDFPageProxy[]>([])
   const [medidas, setMedidas] = useState<Medida[]>([])
-  const [modo, setModo] = useState<Modo>((guardado?.modo as Modo | undefined) ?? 'auto')
+  // Como libro: si lo pide quien lo abre, si así se leyó la última vez o, sin haberlo elegido nunca, si el archivo abre así.
+  const [quiereLibro, setQuiereLibro] = useState(!!libro && (!!abrirComoLibro || (guardado?.libro ?? libro === 'primero')))
+  // El zoom guardado era de la otra manera de leer: a mano, en el libro sacaría la página de la vista.
+  const [modo, setModo] = useState<Modo>(quiereLibro && !guardado?.libro ? 'auto' : (guardado?.modo as Modo | undefined) ?? 'auto')
   const [zoomLibre, setZoomLibre] = useState(guardado?.zoom ?? 1)
   const [giro, setGiro] = useState(0)
   const [pagina, setPagina] = useState(1)
   const [campo, setCampo] = useState('1')
-  const [conMiniaturas, setConMiniaturas] = useState(!incrustado)
+  const [conMiniaturas, setConMiniaturas] = useState(!incrustado && !quiereLibro)
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null)
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
   const [caja, setCaja] = useState({ ancho: 0, alto: 0 })
@@ -686,6 +745,8 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
   // Quien abre el visor en una hoja concreta manda; si no, la hoja en la que se quedó.
   const inicialRef = useRef(paginaInicial ?? guardado?.hoja ?? 1)
   const total = estado.fase === 'imagen' ? 1 : paginas.length
+  const puedeLibro = !!libro && estado.fase === 'pdf' && total >= MINIMO_LIBRO
+  const enLibro = puedeLibro && quiereLibro
   // --- La lectura: marcas por hoja y la selección con su barra ------------------------------------------------------------
   const porHoja = useMemo(() => marcasPorHoja(lectura?.marcas ?? []), [lectura?.marcas])
   const [seleccion, setSeleccion] = useState<(SeleccionVisor & { primera: Caja; ultima: Caja }) | null>(null)
@@ -699,6 +760,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
   // Incrustado, el archivo vuelto a armar RELEVA al que se ve: el anterior sigue en pantalla hasta que el nuevo está listo
   // (sin «Abriendo…» ni salto al principio a cada guardado) y solo entonces se suelta.
   const viejo = useRef<PDFDocumentProxy | null>(null)
+  const documento = useRef<PDFDocumentProxy | null>(null)
   const aLaVista = useRef(false)
   const soltarViejo = () => {
     const v = viejo.current
@@ -737,6 +799,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
         doc = abierto
         const lista = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc!.getPage(i + 1)))
         if (!vivo) return
+        documento.current = abierto
         setPdfjs(() => mod)
         setPaginas(lista)
         setMedidas(
@@ -787,9 +850,17 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
 
   // --- Zoom efectivo ---------------------------------------------------------------
   const girada = useMemo(() => medidas.map((m) => girar(m, giro)), [medidas, giro])
+  // El libro: cuántas páginas a la vez y el sitio que tienen (en la computadora, entre las dos flechas).
+  const hojaLibro = useMemo(() => hueco(girada), [girada])
+  const angosto = caja.ancho < ANCHO_ANGOSTO
+  const ladoLibro = celular ? 8 : angosto ? LADO_ANGOSTO : LADO_LIBRO
+  const sitioLibro = useMemo(() => ({ ancho: Math.max(1, caja.ancho - 2 * ladoLibro), alto: Math.max(1, caja.alto - 2 * MARGEN_LIBRO) }), [caja, ladoLibro])
+  const doble = enLibro && vaDoble(sitioLibro, hojaLibro)
+  const listaPliegos = useMemo(() => pliegos(total, doble), [total, doble])
   const ajuste = useCallback(
     (m: Exclude<Modo, 'libre'>): number => {
       if (!girada.length || !caja.ancho) return 1
+      if (enLibro) return acotarZoom(m === 'ancho' ? sitioLibro.ancho / (hojaLibro.ancho * (doble ? 2 : 1)) : zoomLibro(sitioLibro, hojaLibro, doble))
       const masAncha = Math.max(...girada.map((x) => x.ancho))
       const actual = girada[Math.min(paginaRef.current, girada.length) - 1] ?? girada[0]
       const porAncho = (caja.ancho - 2 * MARGEN) / masAncha
@@ -802,11 +873,12 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
       const tope = estado.fase === 'imagen' ? 1 : celular ? 4 : 1.5
       return acotarZoom(Math.min(porAncho, tope, estado.fase === 'imagen' ? porAlto : Infinity))
     },
-    [girada, caja, celular, estado.fase],
+    [girada, caja, celular, estado.fase, enLibro, doble, hojaLibro, sitioLibro],
   )
   const zoom = modo === 'libre' ? zoomLibre : ajuste(modo)
   const zoomRef = useRef(zoom)
-  const tops = useMemo(() => posiciones(girada, zoom), [girada, zoom])
+  // En el libro no hay tira: nada que desplazar ni que anclar por hojas.
+  const tops = useMemo(() => (enLibro ? [] : posiciones(girada, zoom)), [girada, zoom, enLibro])
 
   const cambiarZoom = useCallback((z: number) => {
     setZoomLibre(acotarZoom(z))
@@ -842,9 +914,15 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
         raiz.scrollLeft = centro * anchoTotal - raiz.clientWidth / 2
       }
     }
+    if (raiz && enLibro && !foco && zoomRef.current > 0 && zoomRef.current !== zoom) {
+      // Acercar o alejar el libro: el centro de la vista se queda en su sitio.
+      const r = zoom / zoomRef.current
+      raiz.scrollLeft = (raiz.scrollLeft + raiz.clientWidth / 2) * r - raiz.clientWidth / 2
+      raiz.scrollTop = (raiz.scrollTop + raiz.clientHeight / 2) * r - raiz.clientHeight / 2
+    }
     anterior.current = { tops, alturas, ancho: anchoTotal }
     zoomRef.current = zoom
-  }, [tops, girada, zoom, raiz])
+  }, [tops, girada, zoom, raiz, enLibro])
 
   // --- Navegación -------------------------------------------------------------------
   const irA = useCallback(
@@ -857,6 +935,46 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
     },
     [total, raiz, tops],
   )
+
+  // De una en una; en el libro, de pliego en pliego.
+  const pliego = pliegoDe(pagina, doble)
+  const hayAnterior = enLibro ? pliego > 0 : pagina > 1
+  const haySiguiente = enLibro ? pliego < listaPliegos.length - 1 : pagina < total
+  const pasar = (dir: 1 | -1) => {
+    if (!enLibro) return irA(paginaRef.current + dir)
+    const otro = listaPliegos[pliegoDe(paginaRef.current, doble) + dir]
+    if (otro) irA(primeraDe(otro))
+  }
+  // Solo lo elegido a mano se recuerda: abrir así por omisión no es una preferencia.
+  const eligioLibro = useRef(!!abrirComoLibro)
+  const ponerLibro = (si: boolean) => {
+    eligioLibro.current = true
+    setQuiereLibro(si)
+    setModo('auto')
+    if (!incrustado) setConMiniaturas(!si)
+  }
+  // De vuelta a la tira, en la hoja que se estaba leyendo.
+  const eraLibro = useRef(enLibro)
+  useLayoutEffect(() => {
+    if (eraLibro.current && !enLibro && estado.fase === 'pdf') irA(paginaRef.current)
+    eraLibro.current = enLibro
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enLibro])
+  // Un enlace interno del PDF (el índice): a su página.
+  const seguir = (e: EnlacePdf, desde: number) => {
+    if (documento.current) void paginaDelEnlace(documento.current, e, desde).then((n) => { if (n) irA(n) })
+  }
+
+  // Quien lo incrusta puede pedir una hoja (cada `t` nuevo es un pedido) y saber cuál se ve.
+  const pedida = incrustado?.hoja
+  const atendida = useRef(0)
+  useEffect(() => {
+    if (!pedida || pedida.t === atendida.current || !total || !raiz || (!enLibro && tops[pedida.n - 1] === undefined)) return
+    atendida.current = pedida.t
+    irA(pedida.n)
+  }, [pedida, total, raiz, tops, irA, enLibro])
+  const avisarHoja = incrustado?.alCambiarHoja
+  useEffect(() => { avisarHoja?.(pagina) }, [avisarHoja, pagina])
 
   // Hoja inicial, una sola vez por archivo, cuando ya hay medidas y caja.
   const posicionado = useRef('')
@@ -873,9 +991,9 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
   // Se recuerda dónde se está, ya colocado el archivo (antes, la hoja 1 del arranque pisaría lo guardado).
   useEffect(() => {
     if (estado.fase !== 'pdf' || posicionado.current === '') return
-    const t = window.setTimeout(() => recordar(recuerdo, pagina, modo, zoomLibre), 400)
+    const t = window.setTimeout(() => recordar(recuerdo, pagina, modo, zoomLibre, eligioLibro.current ? quiereLibro : guardado?.libro), 400)
     return () => window.clearTimeout(t)
-  }, [recuerdo, pagina, modo, zoomLibre, estado.fase])
+  }, [recuerdo, pagina, modo, zoomLibre, estado.fase, guardado, quiereLibro])
   // Si el archivo vuelto a armar trae menos hojas, la hoja actual no puede quedar fuera.
   useEffect(() => {
     if (total && paginaRef.current > total) {
@@ -911,7 +1029,9 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
   const leerSeleccion = useCallback(() => {
     if (!conBarra || !raiz) return
     const s = window.getSelection()
-    if (enBarra.current) return
+    // Con el puntero aún apretado no se ofrece nada: la barra taparía lo que se está seleccionando.
+    if (enBarra.current || seleccionando()) return
+    soltarCapas()
     if (!s || s.isCollapsed || !s.rangeCount) { setSeleccion(null); return }
     const rango = s.getRangeAt(0)
     if (!raiz.contains(rango.commonAncestorContainer)) { setSeleccion(null); return }
@@ -945,8 +1065,9 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
     const cambio = () => { window.clearTimeout(espera); espera = window.setTimeout(leerSeleccion, 220) }
     const tamano = () => setVentana({ ancho: window.innerWidth, alto: window.innerHeight })
     document.addEventListener('selectionchange', cambio)
+    document.addEventListener('pointerup', cambio)
     window.addEventListener('resize', tamano)
-    return () => { window.clearTimeout(espera); document.removeEventListener('selectionchange', cambio); window.removeEventListener('resize', tamano) }
+    return () => { window.clearTimeout(espera); document.removeEventListener('selectionchange', cambio); document.removeEventListener('pointerup', cambio); window.removeEventListener('resize', tamano) }
   }, [conBarra, leerSeleccion])
   const limpiarSeleccion = useCallback(() => {
     window.getSelection()?.removeAllRanges()
@@ -1019,6 +1140,29 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
       cancelAnimationFrame(cuadro)
     }
   }, [raiz, cambiarZoom])
+
+  // --- El dedo pasa la hoja del libro (si el pliego cabe entero: ampliado, el dedo lo desplaza) ---------------------------
+  const pasarRef = useRef(pasar)
+  pasarRef.current = pasar
+  useEffect(() => {
+    if (!raiz || !enLibro) return
+    let inicio: { x: number; y: number } | null = null
+    const toca = (e: TouchEvent) => {
+      const cabe = raiz.scrollWidth <= raiz.clientWidth + 2
+      inicio = e.touches.length === 1 && cabe ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+    }
+    const suelta = (e: TouchEvent) => {
+      const s = window.getSelection()
+      if (inicio && e.changedTouches.length === 1 && (!s || s.isCollapsed)) {
+        const dir = pasoDelGesto(e.changedTouches[0].clientX - inicio.x, e.changedTouches[0].clientY - inicio.y)
+        if (dir) pasarRef.current(dir)
+      }
+      inicio = null
+    }
+    raiz.addEventListener('touchstart', toca, { passive: true })
+    raiz.addEventListener('touchend', suelta)
+    return () => { raiz.removeEventListener('touchstart', toca); raiz.removeEventListener('touchend', suelta) }
+  }, [raiz, enLibro])
 
   // --- Acciones ------------------------------------------------------------------------
   const esImagen = estado.fase === 'imagen'
@@ -1118,10 +1262,13 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
         cambiarZoom(pasoZoom(zoomRef.current, -1))
       } else if (e.key === 'ArrowLeft' && !ctrl) {
         e.preventDefault()
-        irA(paginaRef.current - 1)
+        pasar(-1)
       } else if (e.key === 'ArrowRight' && !ctrl) {
         e.preventDefault()
-        irA(paginaRef.current + 1)
+        pasar(1)
+      } else if (enLibro && (e.key === 'PageUp' || e.key === 'PageDown')) {
+        e.preventDefault()
+        pasar(e.key === 'PageUp' ? -1 : 1)
       } else if (e.key === 'Home') {
         e.preventDefault()
         irA(1)
@@ -1153,7 +1300,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
   const navegacion = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
       {!minimo && (
-        <Boton titulo="Hoja anterior (←)" onClick={() => irA(pagina - 1)} disabled={!listo || pagina <= 1}>
+        <Boton titulo="Hoja anterior (←)" onClick={() => pasar(-1)} disabled={!listo || !hayAnterior}>
           <NavigateBeforeIcon fontSize="small" />
         </Boton>
       )}
@@ -1185,7 +1332,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
         </Typography>
       )}
       {!minimo && (
-        <Boton titulo="Hoja siguiente (→)" onClick={() => irA(pagina + 1)} disabled={!listo || pagina >= total}>
+        <Boton titulo="Hoja siguiente (→)" onClick={() => pasar(1)} disabled={!listo || !haySiguiente}>
           <NavigateNextIcon fontSize="small" />
         </Boton>
       )}
@@ -1217,6 +1364,17 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
         </Boton>
       )}
     </Box>
+  )
+
+  const hojaDe = (n: number) => pdfjs && paginas[n - 1] ? (
+    <Hoja key={n} pagina={paginas[n - 1]} numero={n} medida={medidas[n - 1]} zoom={enLibro ? zoom * encaje(girada[n - 1], hojaLibro) : zoom} giro={giro} raiz={raiz} pdfjs={pdfjs} consulta={buscada}
+      marcas={porHoja.get(n)} activa={lectura?.activa} alSeguir={seguir} />
+  ) : null
+
+  const botonLibro = (
+    <Boton titulo={enLibro ? 'Volver a la tira de hojas' : 'Leer como libro'} onClick={() => ponerLibro(!enLibro)} activo={enLibro}>
+      <MenuBookOutlinedIcon fontSize="small" />
+    </Boton>
   )
 
   const separador = <Divider orientation="vertical" flexItem sx={{ mx: 0.5, my: 1 }} />
@@ -1255,6 +1413,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
               {separador}
             </>
           )}
+          {puedeLibro && botonLibro}
           {controlesZoom}
           <Box sx={{ flex: 1, minWidth: 0 }} />
           {!estrecho && (
@@ -1272,7 +1431,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
             <DownloadIcon fontSize="small" />
           </Boton>
           {incrustado.alAmpliar && (
-            <Boton titulo="Abrir en el visor completo" onClick={incrustado.alAmpliar}>
+            <Boton titulo="Abrir en el visor completo" onClick={() => incrustado.alAmpliar?.(enLibro)}>
               <OpenInFullIcon fontSize="small" />
             </Boton>
           )}
@@ -1321,6 +1480,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
           <>
             {navegacion}
             {separador}
+            {puedeLibro && botonLibro}
             {controlesZoom}
             <Boton titulo="Ajustar al ancho" onClick={() => setModo('ancho')} disabled={!listo} activo={modo === 'ancho'}>
               <WidthFullIcon fontSize="small" />
@@ -1351,6 +1511,7 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
         )}
         {celular && (
           <>
+            {puedeLibro && botonLibro}
             {estado.fase === 'pdf' && (
               <Boton titulo="Buscar" onClick={() => (buscando ? cerrarBusqueda() : abrirBusqueda())} activo={buscando}>
                 <SearchIcon fontSize="small" />
@@ -1446,12 +1607,13 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
           </Box>
         )}
 
+        <Box sx={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex' }}>
         <Box
           ref={setRaiz}
           onScroll={alDesplazar}
           onClick={tocar}
           tabIndex={-1}
-          sx={{ flex: 1, minWidth: 0, overflow: 'auto', position: 'relative', outline: 'none', touchAction: 'pan-x pan-y', overscrollBehavior: 'contain' }}
+          sx={{ flex: 1, minWidth: 0, overflow: 'auto', position: 'relative', outline: 'none', touchAction: enLibro && modo !== 'libre' ? 'pan-y' : 'pan-x pan-y', overscrollBehavior: 'contain' }}
         >
           {estado.fase === 'cargando' && (
             <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.5, color: PALETA.textoSecundario }}>
@@ -1466,14 +1628,17 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
               <Button variant="outlined" startIcon={<DownloadIcon />} onClick={descargar}>Descargar</Button>
             </Box>
           )}
-          {estado.fase === 'pdf' && pdfjs && (
-            <Box sx={{ width: 'max-content', minWidth: '100%', p: `${MARGEN}px`, pb: `${MARGEN - SEPARACION + 4}px` }}>
-              {paginas.map((p, i) => (
-                <Hoja key={i} pagina={p} numero={i + 1} medida={medidas[i]} zoom={zoom} giro={giro} raiz={raiz} pdfjs={pdfjs} consulta={buscada}
-                  marcas={porHoja.get(i + 1)} activa={lectura?.activa} />
-              ))}
+          {estado.fase === 'pdf' && pdfjs && (enLibro ? (
+            // `clip`: la hoja que gira sale un poco de su sitio y no debe sacar barras de desplazamiento.
+            <Box sx={{ width: 'max-content', minWidth: '100%', height: 'max-content', minHeight: '100%', display: 'flex', boxSizing: 'border-box', overflow: 'clip', py: `${MARGEN_LIBRO}px`, px: `${ladoLibro}px` }}>
+              {/* Con el zoom puesto a mano no se montan las de los lados: ampliadas, cada una pesa decenas de MB. */}
+              <LibroPdf key={doble ? 'dos' : 'una'} lista={listaPliegos} destino={pliego} doble={doble} hoja={hojaLibro} zoom={zoom} vecinos={modo !== 'libre'} dibujar={hojaDe} />
             </Box>
-          )}
+          ) : (
+            <Box sx={{ width: 'max-content', minWidth: '100%', p: `${MARGEN}px`, pb: `${MARGEN - SEPARACION + 4}px` }}>
+              {paginas.map((_, i) => hojaDe(i + 1))}
+            </Box>
+          ))}
           {estado.fase === 'imagen' && medidas[0] && (
             <Box sx={{ width: 'max-content', minWidth: '100%', p: `${MARGEN}px` }}>
               <Box sx={{ position: 'relative', mx: 'auto', width: girada[0].ancho * zoom, height: girada[0].alto * zoom, boxShadow: PALETA.sombra }}>
@@ -1496,6 +1661,17 @@ function Cuerpo({ url, nombre, alCerrar, paginaInicial, alDescargar, lectura, in
               </Box>
             </Box>
           )}
+        </Box>
+        {enLibro && !celular && ([-1, 1] as const).map((dir) => {
+          const hay = dir < 0 ? hayAnterior : haySiguiente
+          return (
+            <IconButton key={dir} onClick={() => pasar(dir)} disabled={!hay} aria-label={dir < 0 ? 'Página anterior' : 'Página siguiente'}
+              sx={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [dir < 0 ? 'left' : 'right']: angosto ? 2 : 10, width: angosto ? 32 : 44, height: angosto ? 32 : 44, p: 0, zIndex: 3,
+                color: PALETA.texto, bgcolor: PALETA.superficie, boxShadow: PALETA.sombra, '&:hover': { bgcolor: PALETA.superficieTenue }, '&.Mui-disabled': { visibility: 'hidden' } }}>
+              {dir < 0 ? <NavigateBeforeIcon /> : <NavigateNextIcon />}
+            </IconButton>
+          )
+        })}
         </Box>
       </Box>
 

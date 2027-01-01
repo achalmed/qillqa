@@ -10,6 +10,9 @@ cuántos eran → con todos, o al cerrarla con lo que haya, se unen (`reuniones_
 queda el texto con sus minutos y un aviso en la campana. Unir y transcribir los hace `bucle`, de a una reunión y en
 segundo plano; lo que quedó a medias al apagarse la API se retoma.
 
+Un audio ya grabado con otra cosa (2026-12-24) entra entero, como `original.<ext>` en su carpeta, y sigue el mismo
+recorrido: «unir» lo pasa al mismo .m4a y borra el original.
+
 El audio va en `raiz()`, FUERA de los respaldos (waqaychay no copia esa carpeta): si no, borrarlo a los 30 días sería
 mentira. El texto va en la base y sí se respalda. La misma ruta de subida sirve a la grabadora nativa de chaski, con su
 token de alcance «grabadora» (app/seguridad.py, ALCANCES_STUDIO).
@@ -32,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modelos import Usuario
 from app.modelos_reuniones import Reunion, TrozoReunion
 from app.servicios import reuniones_union as union
+from app.servicios import reuniones_vivo as vivo
 
 registro = logging.getLogger("qillqa.reuniones")
 
@@ -41,6 +45,11 @@ DIAS_AVISO = 3
 # lleva su copia en reuniones/puro.ts, para poder grabar sin señal, y una prueba comprueba que digan lo mismo.
 FRASE_AVISO = ("Vamos a grabar esta reunión para transcribirla. El audio se queda en la computadora de la entidad y se borra "
                f"a los {DIAS_AUDIO} días. ¿Están de acuerdo?")
+# Lo que queda como constancia en una reunión subida desde un archivo: la regla del aviso vale igual para ella.
+FRASE_SUBIDA = ("Audio subido desde un archivo. Quien lo subió confirmó que las personas que se oyen sabían que se "
+                "grababa y estuvieron de acuerdo.")
+TOPE_ARCHIVO = 1024 ** 3           # un audio o un video ya grabado: hasta 1 GB
+MARGEN_DISCO = 2 * 1024 ** 3       # lo que debe quedar libre en el disco después de recibirlo
 HORAS_ABIERTA = 24                 # sin trozos nuevos en este tiempo, se cierra con lo que llegó
 TOPE_TROZO = 12 * 1024 * 1024      # un minuto pesa cerca de 250 KB; el tope es holgado y evita llenar el disco
 TOPE_TROZOS = 24 * 60              # un día de grabación
@@ -96,8 +105,10 @@ def vence_en(r: Reunion) -> datetime:
 
 def ficha(r: Reunion, quien: str, u: Usuario, *, llegaron: int = 0, completa: bool = False) -> dict:
     d = {"clave": r.clave, "titulo": r.titulo, "estado": r.estado, "grabada_por": quien, "es_mia": es_suya(r, u),
+         "origen": "archivo" if r.aviso_texto == FRASE_SUBIDA else "grabada",
          "puede_borrar": puede_borrar(r, u), "inicio_en": r.inicio_en.isoformat(), "duracion_ms": r.duracion_ms,
          "trozos_total": r.trozos_total, "trozos_llegaron": llegaron, "faltantes": list(r.faltantes or []), "cortes": list(r.cortes or []),
+         "marcas": list(r.marcas or []), "vivo": vivo.en_vivo(r.clave) if r.estado in SIN_CERRAR else None,
          "audio": bool(r.audio) and r.audio_borrado_en is None, "audio_bytes": r.audio_bytes,
          "audio_vence_en": vence_en(r).isoformat() if r.audio_borrado_en is None else None,
          "audio_borrado_en": r.audio_borrado_en.isoformat() if r.audio_borrado_en else None,
@@ -162,6 +173,27 @@ def guardar_trozo(r: Reunion, n: int, extension: str, huella: str, datos: bytes)
     return nombre
 
 
+def original(r: Reunion) -> Path | None:
+    """El archivo que se subió ya grabado y todavía no se pasó al audio de la reunión."""
+    return next((p for p in sorted(carpeta(r).glob("original.*")) if p.suffix.lstrip(".") in union.DE_ARCHIVO), None)
+
+
+def limpiar_segmentos(segmentos: list[dict]) -> list[dict]:
+    """El texto corregido a mano, a lo que se guarda: en orden, sin vacíos y con espacios simples. Pura."""
+    limpios = [{"d": round(float(s["d"]), 1), "h": round(max(float(s["h"]), float(s["d"])), 1), "t": " ".join(str(s["t"]).split())}
+               for s in segmentos]
+    return sorted((s for s in limpios if s["t"]), key=lambda s: s["d"])
+
+
+def limpiar_marcas(marcas: list[dict]) -> list[dict]:
+    """Los momentos marcados, a lo que se guarda: en orden, sin repetir el mismo instante. Pura."""
+    vistos: dict[int, str] = {}
+    for m in marcas:
+        en = max(0, int(m["en_ms"]))
+        vistos[en] = " ".join(str(m.get("nota") or "").split())[:200] or vistos.get(en, "")
+    return [{"en_ms": en, "nota": nota} for en, nota in sorted(vistos.items())]
+
+
 def avisar_trabajo() -> None:
     if _despertar is not None:
         _despertar.set()
@@ -175,7 +207,8 @@ def vaciar(r: Reunion) -> None:
     """Lo que queda de una reunión borrada: su clave y la fecha, para contestarle a un teléfono rezagado."""
     borrar_audio_en_disco(r)
     r.titulo = r.texto = r.aviso_texto = r.error = r.audio = ""
-    r.segmentos, r.faltantes, r.cortes = [], [], []
+    r.segmentos, r.faltantes, r.cortes, r.marcas = [], [], [], []
+    vivo.olvidar(r.clave)
     r.audio_bytes = r.duracion_ms = 0
     r.borrada_en = r.audio_borrado_en = ahora()
     r.estado = "borrada"
@@ -194,6 +227,9 @@ async def _unir(sesion: AsyncSession, r: Reunion) -> None:
     filas = (await sesion.execute(select(TrozoReunion).where(TrozoReunion.reunion_id == r.id))).scalars().all()
     base = carpeta(r)
     trozos = [union.Trozo(f.n, base / "trozos" / f.archivo, f.desde_ms, f.duracion_ms) for f in filas]
+    subido = original(r)
+    if subido is not None:                             # un archivo ya grabado: es el único trozo
+        trozos = [union.Trozo(1, subido)]
     total = max(r.trozos_total or 0, max((t.n for t in trozos), default=0))
     pasos = union.plan(trozos, total, r.duracion_ms)
     ident = r.id
@@ -202,8 +238,14 @@ async def _unir(sesion: AsyncSession, r: Reunion) -> None:
         ms, ilegibles = await asyncio.to_thread(union.unir, pasos, base / "reunion.m4a")
     except (RuntimeError, OSError) as e:
         registro.exception("La reunión %s no se pudo unir", ident)
+        if subido is not None:                         # no era audio: no se guarda un archivo que no sirve
+            subido.unlink(missing_ok=True)
+            e = RuntimeError("El archivo no trae audio que se pueda leer.")
         await sesion.execute(update(Reunion).where(Reunion.id == ident, Reunion.borrada_en.is_(None))
                              .values(estado="fallida", error=str(e)[:500]))
+        r = await sesion.get(Reunion, ident, populate_existing=True)
+        if subido is not None and r is not None and r.borrada_en is None:
+            _avisar(sesion, r, f"No se pudo leer el audio de «{r.titulo}»: el archivo no trae audio.")
         await sesion.commit()
         return
     r = await sesion.get(Reunion, ident, populate_existing=True)
@@ -222,6 +264,8 @@ async def _unir(sesion: AsyncSession, r: Reunion) -> None:
     await sesion.commit()
     if not r.faltantes:                                # completa: los trozos ya están dentro del audio
         shutil.rmtree(base / "trozos", ignore_errors=True)
+    if subido is not None:
+        subido.unlink(missing_ok=True)
 
 
 async def raphi_transcribe() -> bool:

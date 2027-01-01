@@ -1,0 +1,232 @@
+# backend/app/esquemas/pegado/mapa-de-conocimiento.yml — contrato de pegado: lo estudiado en un cuaderno, como conocimiento
+# Contrato de pegado: lo que un cuaderno de fuentes (Google NotebookLM u otro) respondió sobre un mapa mental, vuelto
+# conocimiento con su procedencia (Yachay, 2026-12-31). Lo produce prompts/14 estudio/prompt_12_mapa_de_conocimiento con
+# la respuesta del cuaderno y la imagen del mapa. Lo leen `POST /api/inteligencia/conocimiento/importar` y Ñawinchay.
+#
+# Los nodos van en una lista PLANA con `id` y `padre` (no anidados): una IA se equivoca menos con la sangría y un nodo que
+# falta no arrastra a sus ramas. Nada es obligatorio salvo el título y el texto de cada cosa: lo que llega a medias se deja
+# de lado con un aviso (`incompletos: omitir`), no tumba un mapa de cien elementos.
+#
+# `procedencia` separa lo que dice la fuente de lo que se interpretó y de lo que puso la IA; sin ella, Yachay lo trata como
+# `ia` (lo menos fiable), nunca como dicho por la fuente. La página solo si la fuente la trae: si falta, Yachay la busca en
+# el PDF de la biblioteca con el texto de la cita.
+tipo: mapa-de-conocimiento
+version: 1
+titulo: Mapa de conocimiento
+modulo: inteligencia
+prompt: "prompts/14 estudio/prompt_12_mapa_de_conocimiento.md"
+incompletos: omitir
+campos:
+  titulo:
+    etiqueta: Título del mapa
+    tipo: texto
+    obligatorio: true
+    destino: titulo
+    ayuda: el nodo central del mapa
+  cuaderno:
+    etiqueta: Cuaderno de origen
+    tipo: texto
+    destino: cuaderno
+    ayuda: el nombre del cuaderno en NotebookLM, si se ve
+  pregunta:
+    etiqueta: Pregunta del mapa
+    tipo: texto
+    destino: pregunta
+    ayuda: la pregunta que el mapa responde, solo si el material la formula
+  fuentes:
+    etiqueta: Fuentes
+    tipo: lista_bloques
+    esquema: fuente
+    destino: fuentes
+  nodos:
+    etiqueta: Conceptos del mapa
+    tipo: lista_bloques
+    esquema: nodo
+    obligatorio: true
+    destino: nodos
+  relaciones:
+    etiqueta: Relaciones entre conceptos
+    tipo: lista_bloques
+    esquema: relacion
+    destino: relaciones
+  contrastes:
+    etiqueta: Contrastes entre fuentes
+    tipo: lista_bloques
+    esquema: contraste
+    destino: contrastes
+  observaciones:
+    etiqueta: Observaciones del modelo
+    tipo: lista
+    destino: null
+bloques:
+  fuente:
+    id:
+      etiqueta: Sigla
+      tipo: texto
+      obligatorio: true
+      ayuda: F1, F2…
+    titulo:
+      etiqueta: Título
+      tipo: texto
+      obligatorio: true
+    autores:
+      etiqueta: Autores
+      tipo: lista
+    anio:
+      etiqueta: Año
+      tipo: entero
+    clase:
+      etiqueta: Clase de documento
+      tipo: texto
+      ayuda: libro, artículo, norma, informe, tesis, página web
+    archivo:
+      etiqueta: Archivo
+      tipo: texto
+      ayuda: el nombre con que aparece en el cuaderno
+    calibre_id:
+      etiqueta: Número en la biblioteca
+      tipo: entero
+      ayuda: solo si vino en el contexto de Qillqa
+    referencia:
+      etiqueta: Referencia
+      tipo: texto
+      ayuda: solo si el material la trae escrita
+  nodo:
+    id:
+      etiqueta: Identificador
+      tipo: texto
+      obligatorio: true
+    padre:
+      etiqueta: Nodo padre
+      tipo: texto
+      ayuda: vacío en el nodo central
+    texto:
+      etiqueta: Concepto
+      tipo: texto
+      obligatorio: true
+      ayuda: tal como se lee en la tarjeta del mapa
+    elementos:
+      etiqueta: Contenido del concepto
+      tipo: lista_bloques
+      esquema: elemento
+  elemento:
+    clase:
+      etiqueta: Clase
+      tipo: opcion
+      obligatorio: true
+      valores: [definicion, teoria, modelo, formula, cita, parafrasis, dato, tabla, indicador, variable, dimension, metodologia, norma, resultado, argumento, ejemplo, nota, pregunta]
+      sinonimos:
+        definicion: [concepto]
+        teoria: [enfoque teórico, teorema, principio]
+        formula: [ecuación]
+        cita: [cita textual, cita literal, literal]
+        parafrasis: [paráfrasis, resumen, explicación, desarrollo]
+        dato: [cifra, estadística]
+        metodologia: [método, procedimiento, técnica]
+        norma: [normativa, ley, artículo legal]
+        resultado: [hallazgo, conclusión]
+        argumento: [idea, tesis, causa, consecuencia]
+        ejemplo: [caso]
+    titulo:
+      etiqueta: Título
+      tipo: texto
+    texto:
+      etiqueta: Texto
+      tipo: texto_largo
+      obligatorio: true
+      ayuda: el del material, sin reescribirlo; una tabla, en Markdown
+    procedencia:
+      etiqueta: Procedencia
+      tipo: opcion
+      valores: [fuente, interpretacion, ia]
+      sinonimos:
+        interpretacion: [interpretación, síntesis]
+        ia: [inteligencia artificial, generado por ia, modelo]
+        fuente: [directo, extraído]
+    fuentes:
+      etiqueta: Fuentes que lo respaldan
+      tipo: lista
+      ayuda: las siglas, F1, F2
+    evidencia:
+      etiqueta: Pasaje que lo respalda
+      tipo: texto_largo
+      ayuda: el pasaje literal de la fuente, solo si se copió con el material
+    pagina:
+      etiqueta: Página
+      tipo: texto
+    seccion:
+      etiqueta: Sección
+      tipo: texto
+    formula:
+      etiqueta: Fórmula
+      tipo: texto_largo
+      ayuda: en LaTeX, sin los signos de dólar
+    variables:
+      etiqueta: Variables de la fórmula
+      tipo: lista
+    valor:
+      etiqueta: Valor
+      tipo: texto
+    unidad:
+      etiqueta: Unidad
+      tipo: texto
+    periodo:
+      etiqueta: Periodo o fecha
+      tipo: texto
+    resaltado:
+      etiqueta: Resaltado en el original
+      tipo: booleano
+    etiquetas:
+      etiqueta: Etiquetas
+      tipo: lista
+  relacion:
+    origen:
+      etiqueta: Concepto de origen
+      tipo: texto
+      obligatorio: true
+    destino:
+      etiqueta: Concepto de destino
+      tipo: texto
+      obligatorio: true
+    enlace:
+      etiqueta: Palabra de enlace
+      tipo: texto
+      obligatorio: true
+      ayuda: causa, es parte de, se mide con, contradice
+    procedencia:
+      etiqueta: Procedencia
+      tipo: opcion
+      valores: [fuente, interpretacion, ia]
+    fuentes:
+      etiqueta: Fuentes que la respaldan
+      tipo: lista
+  contraste:
+    asunto:
+      etiqueta: Asunto
+      tipo: texto
+      obligatorio: true
+    nodo:
+      etiqueta: Concepto
+      tipo: texto
+    clase:
+      etiqueta: Clase de contraste
+      tipo: opcion
+      obligatorio: true
+      valores: [coincide, contradice, matiza, complementa, vacio]
+    posiciones:
+      etiqueta: Lo que dice cada fuente
+      tipo: lista_bloques
+      esquema: posicion
+      ayuda: una por fuente; en un vacío (lo que ninguna fuente responde) puede faltar
+  posicion:
+    fuente:
+      etiqueta: Fuente
+      tipo: texto
+      obligatorio: true
+    texto:
+      etiqueta: Lo que dice
+      tipo: texto_largo
+      obligatorio: true
+    pagina:
+      etiqueta: Página
+      tipo: texto

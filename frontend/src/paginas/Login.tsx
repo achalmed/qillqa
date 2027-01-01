@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
 import FingerprintIcon from '@mui/icons-material/Fingerprint'
 import { api, recordarClaveTemporal } from '../api'
+import { comprobarServidor, convieneComprobar } from '../sesion.ts'
 import { entrarConHuella, huellaDisponible, motivoHuella } from '../huella'
 import { alCambiarEntorno, esInstanciaPrueba, esPrueba, preguntarEntorno } from '../entornoPrueba'
 import { destinoDespuesDeEntrar } from './Ir'
@@ -51,6 +52,14 @@ export default function Login() {
   const [usuarioOlvido, setUsuarioOlvido] = useState('')
   const [avisoOlvido, setAvisoOlvido] = useState('')
   const navegar = useNavigate()
+
+  // El servidor se fue estando en esta pantalla con la sesión vencida: se abre con lo guardado (sesion.ts).
+  useEffect(() => {
+    const mirar = () => { if (convieneComprobar()) void comprobarServidor().then((falta) => { if (falta) navegar(destinoDespuesDeEntrar() ?? '/', { replace: true }) }) }
+    mirar()
+    window.addEventListener('offline', mirar)
+    return () => window.removeEventListener('offline', mirar)
+  }, [navegar])
 
   const pedirAyuda = async () => {
     try {

@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography'
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined'
 import { api, ErrorApi } from '../../api'
 import { MODO, PALETA } from '../../paleta'
+import { TEMA } from '../../paleta'
 import { cielo, GRUPOS, leerFondo, nombreFondo, ponerFondo, sanearFondo, type ColorFondo } from '../../fondo'
 import { confirmar } from '../Dialogos'
 import Tarjeta from './Tarjeta'
@@ -58,6 +59,13 @@ export default function FondoQillqa({ alAvisar }: { alAvisar: (tipo: 'success' |
   }
   return (
     <>
+      {/* En el tema de color el fondo lo pone cada módulo, con su matiz (color.ts): se dice aquí para que elegir uno y
+          no verlo cambiar no parezca una falla. */}
+      {TEMA === 'color' && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, px: 0.5 }}>
+          Con el tema de color, cada módulo lleva su propio fondo, del mismo matiz que su color. El fondo que elija aquí se ve con el tema monocromático (menú de la cuenta, «Tema»).
+        </Typography>
+      )}
       {GRUPOS.map((g) => (
         <Tarjeta key={g.titulo} titulo={g.titulo} texto={g.texto}>
           <Box role="radiogroup" aria-label={g.titulo} sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', lg: g.titulo === 'Sobrios' ? 'repeat(3, minmax(0, 1fr))' : 'repeat(6, minmax(0, 1fr))' } }}>

@@ -159,3 +159,9 @@ test('red holgada: sin datos de red, sí; con ahorro de datos o 2G/3G, no', () =
   assert.equal(redHolgada({ effectiveType: '4g', saveData: true }), false)
   for (const lenta of ['slow-2g', '2g', '3g']) assert.equal(redHolgada({ effectiveType: lenta }), false)
 })
+
+test('un permiso nunca sale de una copia guardada', () => {
+  assert.equal(cacheable('/api/personal/visible'), false)
+  assert.equal(cacheable('/api/pegar/generador'), false)
+  assert.equal(cacheable('/api/pegar/catalogo'), true)
+})

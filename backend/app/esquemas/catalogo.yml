@@ -144,6 +144,13 @@ formatos:
     objeto: proyecto
     necesita: [paquete]
     ficha: ""
+  revision-informe-semana:
+    categoria: legislativo
+    nombre: Revisión del informe de la Semana
+    finalidad: Revisa el informe de la Semana de Representación (las notas del modo revisión, los hechos contra el registro, el análisis, la voz y la redacción) y devuelve cada hallazgo con su cita literal y su corrección.
+    objeto: semana
+    necesita: [paquete]
+    ficha: ""
   aporte-externo:
     categoria: ciudadania
     nombre: Aporte de afuera (redes, WhatsApp, llamada o visita)
@@ -175,14 +182,15 @@ formatos:
   idea-de-ley:
     categoria: legislativo
     nombre: Idea de ley
-    finalidad: Convierte un problema que plantea el despacho en una idea de ley (problema, propuesta, normas, antecedentes, viabilidad y costo) para Ideas de ley.
+    finalidad: Convierte un problema que plantea el despacho en una idea de ley (problema, propuesta, normas, antecedentes, viabilidad y costo) para Diagnósticos.
     objeto: idea
     necesita: [contexto]
     ficha: ""
   piezas-del-taller:
     categoria: legislativo
     nombre: Piezas del Taller
-    finalidad: Llena las piezas del Taller de un proyecto de ley (ruta de trabajo, diagnóstico, objetivos, alternativas, actores, costo-beneficio, matriz y quién responde) con lo que el chat saca del contexto del proyecto y de sus fuentes.
+    aporta: normas.v1
+    finalidad: Llena las piezas del Taller de un proyecto de ley (ruta de trabajo, diagnóstico, objetivos, alternativas, actores, costo-beneficio, matriz y quién responde) y las del diagnóstico de un estudio (normas, inventario, problemas, vacíos, ideas) con lo que el chat saca del contexto y de sus fuentes.
     objeto: proyecto
     necesita: [contexto]
     ficha: ""
@@ -254,4 +262,11 @@ formatos:
     finalidad: Planea qué partes de una obra estudiar, en qué orden y con qué miradas.
     objeto: documento_acervo
     necesita: [paquete]
+    ficha: ""
+  mapa-de-conocimiento:
+    categoria: estudio
+    nombre: Mapa de conocimiento desde un cuaderno
+    finalidad: Vuelve la respuesta de NotebookLM y la imagen de su mapa mental un mapa navegable, con cada afirmación unida a su fuente.
+    objeto: texto
+    necesita: []
     ficha: ""

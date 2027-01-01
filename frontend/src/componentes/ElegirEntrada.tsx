@@ -17,8 +17,12 @@
  * en la misma ventana. Primero se elige: «Uno por uno» (o el rótulo del módulo) va directo al formulario
  * (`alManual`); «Con ayuda de la IA» abre el segundo paso —los tres pasos con «Copiar el prompt» y «Descargar
  * .md», y al final «Pegar la respuesta», que llama a `alPrompt`—, con «Volver». Mismas props.
+ *
+ * 2026-12-31 (Edison: «deben ser solo uno, como en la Agenda»): un solo botón para todas las formas de crear. `otras` suma
+ * las que antes se escondían en «⋮» (importar un archivo, usar una plantilla), e `iaDirecta` abre de una vez la ventana del
+ * módulo cuando esa ventana ya trae su propio prompt y sus pasos (la lista de contactos, los accesos).
  */
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import Popover from '@mui/material/Popover'
 import Drawer from '@mui/material/Drawer'
 import Box from '@mui/material/Box'
@@ -34,17 +38,24 @@ import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import ContentPasteOutlinedIcon from '@mui/icons-material/ContentPasteOutlined'
 import IconButton from '@mui/material/IconButton'
 import { PALETA } from '../paleta'
 import { AvisoPromptSnackbar, useConPrompt } from './BotonesPrompt'
+
+export interface OtraEntrada { titulo: string; ayuda: string; icono?: ReactNode; alElegir: () => void }
 
 export interface PropsElegirEntrada {
   /** El botón que lo abrió; `null` lo cierra. */
   ancla: HTMLElement | null
   alCerrar: () => void
   /** Formato del módulo (`agenda-actividades`, `documento-administrativo`…): fija el prompt. */
-  tipo: string
+  tipo?: string
+  /** La ventana del módulo ya trae el prompt y los pasos: se abre sin el segundo paso. Obligatorio si no hay `tipo`. */
+  iaDirecta?: boolean
+  /** Las demás formas de crear lo mismo. */
+  otras?: OtraEntrada[]
   alManual: () => void
   alPrompt: () => void
   /** Gestión documental (2026-10-19): la segunda modalidad, «Formato Word»; sin esto no se ofrece. */
@@ -60,7 +71,7 @@ export interface PropsElegirEntrada {
 }
 
 export default function ElegirEntrada({
-  ancla, alCerrar, tipo, alManual, alPrompt, alWord,
+  ancla, alCerrar, tipo = '', iaDirecta = !tipo, otras = [], alManual, alPrompt, alWord,
   etiquetaWord = 'Formato Word',
   ayudaWord = 'Redacte varios oficios en un mismo espacio, como en Word.',
   etiquetaManual = 'Llenar el formulario',
@@ -133,9 +144,10 @@ export default function ElegirEntrada({
         <Typography sx={{ fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>¿Cómo quiere empezar?</Typography>
         <Typography variant="body2" color="text.secondary">Elija una; después puede corregir todo.</Typography>
       </Box>
-      {tarjeta(etiquetaPrompt, ayudaPrompt, <AutoAwesomeOutlinedIcon />, () => setPaso('ia'), true)}
+      {tarjeta(etiquetaPrompt, ayudaPrompt, <AutoAwesomeOutlinedIcon />, iaDirecta ? elegir(alPrompt) : () => setPaso('ia'), true)}
       {tarjeta(alWord && etiquetaWord === 'Formato Word' ? 'Formato formulario' : etiquetaManual, ayudaManual, <EditOutlinedIcon />, elegir(alManual), false)}
       {alWord && tarjeta(etiquetaWord, ayudaWord, <DescriptionOutlinedIcon />, elegir(alWord), false)}
+      {otras.map((o) => <Fragment key={o.titulo}>{tarjeta(o.titulo, o.ayuda, o.icono ?? <UploadFileOutlinedIcon />, elegir(o.alElegir), false)}</Fragment>)}
     </>
   )
 

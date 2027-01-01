@@ -59,3 +59,31 @@ export function ponerApariencia(a: Apariencia): void {
   }
   ;(window.top ?? window).location.reload()
 }
+
+// EL TEMA (2026-12-24): monocromático (el de siempre: la tinta y grises) o de color (un matiz por módulo; color.ts).
+// Va aparte de la apariencia: cada tema tiene su clara y su oscura. Se recuerda por aparato y, como la apariencia,
+// se fija al cargar: cambiarlo recarga la página. Sin elección guardada, el de color (Edison, 2026-12-24).
+export type Tema = 'mono' | 'color'
+export const TEMAS: { id: Tema; nombre: string }[] = [
+  { id: 'mono', nombre: 'Monocromático' },
+  { id: 'color', nombre: 'Color' },
+]
+const CLAVE_TEMA = 'qillqa_tema'
+
+export function leerTema(): Tema {
+  try {
+    return globalThis.localStorage?.getItem(CLAVE_TEMA) === 'mono' ? 'mono' : 'color'
+  } catch {
+    return 'color'
+  }
+}
+
+export function ponerTema(t: Tema): void {
+  try {
+    if (t === 'color') localStorage.removeItem(CLAVE_TEMA)
+    else localStorage.setItem(CLAVE_TEMA, t)
+  } catch {
+    /* sin almacenamiento no hay tema elegido */
+  }
+  ;(window.top ?? window).location.reload()
+}

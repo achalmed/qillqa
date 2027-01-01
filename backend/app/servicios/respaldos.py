@@ -12,7 +12,7 @@ nunca en la laptop (2026-11-21), y los programa el temporizador de usuario `resp
   espera. Uno a la vez. «Probar sin escribir» corre `respaldar.sh --simular`.
 - **Programa y retención**: la política (`respaldos_retencion.py`, en `$QILLQA_OPERACIONES/respaldos.json`) se aplica al
   temporizador real con dos archivos de reemplazo de systemd (`*.d/qillqa-programa.conf`): la hora o la frecuencia del
-  temporizador y la rotación del servicio, que pasa de «borrar lo de más de 14 días» a la política. Borrar esos dos archivos
+  temporizador y la rotación del servicio, que pasa de los días ajustados en Waqaychay a la política. Borrar esos dos archivos
   vuelve a lo de antes. Apagada, el temporizador se detiene.
 - **Borrar** un respaldo: con su nombre escrito, y nunca el último válido (el más reciente completo y, si se verificó
   alguno, el más reciente verificado).
@@ -251,13 +251,13 @@ def leer_politica() -> dict:
 
 def reemplazos(politica: dict, python: str, raiz_respaldos: str, ruta_pol: str) -> dict[str, str | None]:
     """{archivo de reemplazo de systemd: contenido (None = se quita)} de la política (pura). El temporizador toma su
-    `OnCalendar`; el servicio cambia la rotación de 14 días por la de la política (después de cada respaldo)."""
+    `OnCalendar`; el servicio cambia la rotación de Waqaychay (`rotar`) por la de la política (después de cada respaldo)."""
     cal = ret.calendario(politica)
     timer = None if cal is None else f"[Timer]\n# Lo escribe Qillqa (Administración → Datos y almacenamiento); borrarlo vuelve a lo de antes.\nOnCalendar=\nOnCalendar={cal}\n"
     rotar = (f"{python} {RAIZ_REPO / 'backend/app/servicios/respaldos_retencion.py'} --raiz {raiz_respaldos} "
              f"--politica {ruta_pol} --aplicar")
     servicio = ("[Service]\n# Lo escribe Qillqa (Administración → Datos y almacenamiento): la rotación por la política de "
-                "respaldos.json en vez de borrar lo de más de 14 días. Borrarlo vuelve a lo de antes.\n"
+                "respaldos.json en vez de los días ajustados en Waqaychay. Borrarlo vuelve a lo de antes.\n"
                 f"ExecStartPost=\nExecStartPost={rotar}\n")
     return {f"{UNIDAD}.timer.d/{REEMPLAZO}": timer, f"{UNIDAD}.service.d/{REEMPLAZO}": servicio}
 

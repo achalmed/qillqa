@@ -1,7 +1,7 @@
 // Pruebas de la apariencia (2026-10-19, src/apariencia.ts). Correr desde frontend/:  node --test pruebas/*.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { APARIENCIAS, leerApariencia, modoActual, modoEfectivo, prefiereOscuro } from '../src/apariencia.ts'
+import { APARIENCIAS, leerApariencia, leerTema, modoActual, modoEfectivo, prefiereOscuro } from '../src/apariencia.ts'
 import { PALETA, PALETA_CLARA, PALETA_OSCURA } from '../src/paleta.ts'
 
 test('la automática sigue al aparato; clara y oscura mandan', () => {
@@ -17,7 +17,11 @@ test('sin elección guardada: clara (Edison 2026-10-19), aunque el aparato prefi
   assert.equal(modoEfectivo(leerApariencia(), true), 'claro')
   assert.equal(prefiereOscuro(), false)
   assert.equal(modoActual(), 'claro')
-  assert.equal(PALETA, PALETA_CLARA)
+  // El tema por omisión es el de color (2026-12-24): `PALETA` responde con la clara teñida del módulo en pantalla.
+  assert.equal(leerTema(), 'color')
+  assert.equal(PALETA.superficie, PALETA_CLARA.superficie)
+  assert.equal(PALETA.error, PALETA_CLARA.error)
+  assert.notEqual(PALETA.primario, PALETA_CLARA.primario)
 })
 
 test('las dos paletas tienen exactamente los mismos roles', () => {

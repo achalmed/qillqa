@@ -101,5 +101,5 @@ def test_los_nombres_de_qillqa_para_el_modulo_dicen_yachay():
     """Las tablas de Qillqa que nombran al módulo por su id `inteligencia`: el id se queda, el nombre es «Yachay»."""
     from app.servicios import modulos
     assert modulos.POR_ID["inteligencia"]["nombre"] == "Yachay"
-    for archivo in ("frontend/src/consolidados.ts", "frontend/src/componentes/prompts/facetasPrompts.ts"):
+    for archivo in ("frontend/src/consolidados.ts",):
         assert "inteligencia: 'Yachay'" in (RAIZ / archivo).read_text(encoding="utf-8"), archivo

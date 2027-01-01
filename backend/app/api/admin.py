@@ -33,7 +33,7 @@ from app.seguridad import (
     usuario_actual,
     validar_clave,
 )
-from app.servicios import companera, cuentas, fondo, modulos, pasar_a_prueba, perfil
+from app.servicios import cese, companera, cuentas, fondo, modulos, pasar_a_prueba, perfil, recorrido
 from app.servicios.eventos_bandeja import anotar_bitacora
 
 router = APIRouter(prefix="/api/admin", tags=["administración"])
@@ -179,6 +179,12 @@ class CambioUsuario(BaseModel):
     pedir_datos: bool | None = None
     # Qinti, la compañera (2026-11-24): si esta cuenta la ve (servicios/companera.py, en `ajustes`).
     qinti: bool | None = None
+    # El recorrido de Qillqa (2026-12-24, servicios/recorrido.py): True se lo vuelve a pedir al entrar; False lo da por visto.
+    pedir_recorrido: bool | None = None
+
+
+class Cese(BaseModel):
+    motivo: str = Field(default="", max_length=cese.MAX_MOTIVO)
 
 
 class PrimerIngreso(BaseModel):
@@ -195,7 +201,7 @@ async def _cfg_ingreso(sesion: AsyncSession) -> dict:
     return perfil.normalizar_primer_ingreso(await modulos.ajuste_cacheado(sesion, perfil.CLAVE_PRIMER_INGRESO))
 
 
-def _vista(u: Usuario, cfg_ingreso: dict | None = None, cfg_qinti: dict | None = None) -> dict:
+def _vista(u: Usuario, cfg_ingreso: dict | None = None, cfg_qinti: dict | None = None, extra: dict | None = None) -> dict:
     """Representación pública de una cuenta — jamás incluye clave_hash."""
     return {
         # Paso de bienvenida (2026-10-18): si al entrar se le pedirán sus datos y si está exceptuada.
@@ -222,7 +228,14 @@ def _vista(u: Usuario, cfg_ingreso: dict | None = None, cfg_qinti: dict | None =
         "creado_en": u.creado_en.isoformat() if u.creado_en else None,
         # Qinti, la compañera (2026-11-24): si esta cuenta la ve.
         "qinti": companera.activa_para(cfg_qinti, u.id),
+        # El recorrido con Qinti y el cese (2026-12-24): cuándo lo vio, si lo debe y, cesada, quién, cuándo y por qué.
+        "recorrido": recorrido.estado((extra or {}).get("recorrido"), u.id),
+        "cese": cese.de((extra or {}).get("ceses"), u.id),
     }
+
+
+async def _extra(sesion: AsyncSession) -> dict:
+    return {"recorrido": await modulos.ajuste_cacheado(sesion, recorrido.CLAVE), "ceses": await modulos.ajuste_cacheado(sesion, cese.CLAVE)}
 
 
 async def _cfg_qinti(sesion: AsyncSession) -> dict:
@@ -303,7 +316,8 @@ async def listar_usuarios(
         .all()
     )
     cfg, cfg_qinti = await _cfg_ingreso(sesion), await _cfg_qinti(sesion)
-    return [_vista(u, cfg, cfg_qinti) for u in filas]
+    extra = await _extra(sesion)
+    return [_vista(u, cfg, cfg_qinti, extra) for u in filas]
 
 
 async def _usuario_libre(sesion: AsyncSession, base: str) -> str:
@@ -405,11 +419,14 @@ async def crear_usuario(
     sesion.add(u)
     await sesion.flush()
     await cuentas.sincronizar_persona(sesion, u)
+    # Cuenta nueva: al entrar, Qinti le hace el recorrido de Qillqa (servicios/recorrido.py).
+    await recorrido.escribir(sesion, lambda v: recorrido.con_deuda(v, u.id, True))
     await sesion.commit()
+    modulos.invalidar()
     await sesion.refresh(u)
     # `clave_entregada` es lo que el administrador le dice a la persona. Se
     # devuelve una sola vez, al crearla: después ya no se puede leer.
-    return {**_vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion)), "clave_entregada": clave}
+    return {**_vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion), await _extra(sesion)), "clave_entregada": clave}
 
 
 @router.patch("/usuarios/{usuario_id}")
@@ -524,6 +541,20 @@ async def actualizar_usuario(
                     "No puede desactivar al único administrador activo del sistema.",
                 )
         u.activo = cambios.activo
+        if cambios.activo and cese.de(await modulos.ajuste_cacheado(sesion, cese.CLAVE), u.id):
+            # Vuelve quien había cesado: como una cuenta nueva, confirma sus datos y pasa el recorrido. Su contraseña
+            # quedó inservible: la restablece quien administra.
+            await cese.levantar(sesion, u.id)
+            u.datos_completos_en = None
+            cambios.pedir_recorrido = True
+        await anotar_bitacora(sesion, admin, "ajustes", f"Cuenta «{u.nombre_usuario}» {'activada' if cambios.activo else 'desactivada'}")
+
+    if cambios.pedir_recorrido is not None:
+        if cambios.pedir_recorrido:
+            await recorrido.escribir(sesion, lambda v: recorrido.con_deuda(v, u.id, True))
+        else:
+            ahora = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            await recorrido.escribir(sesion, lambda v: recorrido.al_terminar(v, u.id, ahora))
 
     if cambios.pedir_datos is not None:
         u.datos_completos_en = None if cambios.pedir_datos else (u.datos_completos_en or datetime.now(timezone.utc))
@@ -541,10 +572,39 @@ async def actualizar_usuario(
     # La ficha del directorio sigue a la cuenta (nombre, cargo, correo, activo).
     await cuentas.sincronizar_persona(sesion, u)
     await sesion.commit()
-    if cambios.qinti is not None:
+    if cambios.qinti is not None or cambios.pedir_recorrido is not None or cambios.activo is not None:
         modulos.invalidar()
+    if cambios.activo is not None or cambios.rol is not None:
+        cese.cortar_en_vivo(u.id)
     await sesion.refresh(u)
-    return _vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion))
+    return _vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion), await _extra(sesion))
+
+
+# --- El cese (2026-12-24, servicios/cese.py) -----------------------------------------------------------------------
+# Desactivar suspende; cesar cierra: contraseña inservible, sin avisos, sin huellas, sin tokens, y con registro.
+@router.get("/usuarios/{usuario_id}/cese")
+async def ver_antes_de_cesar(usuario_id: int, _: Usuario = Depends(solo_administrador), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Lo que la persona deja a su nombre y lo que hay que cerrar a mano: se mira antes de cesarla."""
+    u = await _obtener(sesion, usuario_id)
+    return {"cuenta": u.nombre_usuario, "nombre": u.nombre_completo, **await cese.pendientes(sesion, u.id)}
+
+
+@router.post("/usuarios/{usuario_id}/cese")
+async def cesar_usuario(usuario_id: int, datos: Cese, admin: Usuario = Depends(solo_administrador),
+                        sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    u = await _obtener(sesion, usuario_id)
+    if u.id == admin.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No puede cesar su propia cuenta.")
+    if u.rol == "administrador" and u.activo and await _otros_admins_activos(sesion, u.id) == 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No puede cesar al único administrador activo del sistema.")
+    dato = await cese.aplicar(sesion, u, admin, datos.motivo)
+    await cuentas.sincronizar_persona(sesion, u)
+    await anotar_bitacora(sesion, admin, "ajustes", f"Cese de «{u.nombre_usuario}»" + (f": {dato['motivo']}" if dato["motivo"] else ""))
+    await sesion.commit()
+    modulos.invalidar()
+    cese.cortar_en_vivo(u.id)
+    await sesion.refresh(u)
+    return _vista(u, await _cfg_ingreso(sesion), await _cfg_qinti(sesion), await _extra(sesion))
 
 
 # --- Compartir el acceso (2026-10-18) ---------------------------------------------------------------

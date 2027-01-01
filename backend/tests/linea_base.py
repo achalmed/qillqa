@@ -41,6 +41,7 @@ ACCESOS = [
     ("administrador_o_carga", "administracion"),   # el Directorio, también con un token de carga
     ("usuario_actual", "sesion"),
     ("usuario_o_carga", "sesion"),
+    ("usuario_o_studio", "sesion"),                # la app del teléfono y los studios, con su token
     ("usuario_con_clave_propia", "sesion"),
     ("usuario_autenticado", "sesion_clave_temporal"),
     ("_interno", "interno"),
@@ -225,7 +226,7 @@ def foto_menu() -> list[dict]:
             "con_opciones": "opciones:" in b,
             "opciones": sorted(
                 ({"ruta": r, "solo_admin": bool(re.search(r"\bsoloAdmin:\s*true", o))}
-                 for o in re.findall(r"\{[^{}]*\bruta:[^{}]*\}", opciones_txt)
+                 for o in _objetos(opciones_txt)
                  # Las subsecciones de una opción (`tambien`, 2026-11-14) siguen ofrecidas: se llega por su pestaña.
                  for r in [_cadena("ruta", o), *_tambien(o)]),
                 key=lambda x: x["ruta"],
@@ -243,10 +244,40 @@ def foto_menu() -> list[dict]:
     return sorted(menu, key=lambda x: x["id"])
 
 
+def _objetos(texto: str) -> list[str]:
+    """Los objetos `{…}` de primer nivel con `ruta:`. Cuenta llaves: una opción puede llevar otras dentro (`${a.vista}` en
+    su `tambien`), y con una expresión regular esa opción desaparecía entera de la foto sin decirlo (2026-12-27)."""
+    salida, nivel, inicio = [], 0, 0
+    for i, c in enumerate(texto):
+        if c == "{":
+            nivel += 1
+            inicio = i if nivel == 1 else inicio
+        elif c == "}" and nivel:
+            nivel -= 1
+            if nivel == 0 and re.search(r"\bruta:", texto[inicio:i + 1]):
+                salida.append(texto[inicio:i + 1])
+    return salida
+
+
+def _valores(nombre: str, campo: str) -> list[str]:
+    """Los `campo: '…'` del arreglo `export const nombre = […]` de un módulo enlazado, con los que reúne (`...OTRO.map`)."""
+    for p in sorted(p for d in sorted((FRONTEND / "node_modules" / "@qillqa").glob("*/src")) for p in d.rglob("*.ts*")):
+        m = re.search(rf"export const {nombre}\b[^=\n]*= \[\n([\s\S]*?)\n\]", p.read_text(encoding="utf-8"))
+        if m:
+            otros = [v for o in re.findall(r"\.\.\.(\w+)\.map\(", m.group(1)) for v in _valores(o, campo)]
+            return re.findall(rf"\b{campo}:\s*'([^']+)'", m.group(1)) + otros
+    raise AssertionError(f"El menú usa «{nombre}» y la foto no halla su lista: no sabría qué ofrece.")
+
+
 def _tambien(opcion: str) -> list[str]:
-    """Las rutas de `tambien: ['/a', '/b']` en el texto de una opción del menú."""
+    """Las rutas de `tambien: ['/a', ...LISTA.map((x) => `/b?v=${x.campo}`)]` en el texto de una opción del menú."""
     m = re.search(r"\btambien:\s*\[([^\]]*)\]", opcion)
-    return re.findall(r"'([^']+)'", m.group(1)) if m else []
+    if not m:
+        return []
+    rutas = re.findall(r"'([^']+)'", m.group(1))
+    for lista, antes, campo, despues in re.findall(r"\.\.\.(\w+)\.map\(\((?:\w+)\) => `([^`$]*)\$\{\w+\.(\w+)\}([^`]*)`\)", m.group(1)):
+        rutas += [f"{antes}{v}{despues}" for v in _valores(lista, campo)]
+    return rutas
 
 
 # --- el registro de módulos ---------------------------------------------------------------------------

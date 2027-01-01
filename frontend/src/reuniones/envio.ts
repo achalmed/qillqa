@@ -102,7 +102,7 @@ async function enviarUna(clave: string): Promise<Salida> {
   g = await leerGrabacion(clave)
   if (g?.estado !== 'terminada') return 'listo'
   if (g.siguiente <= 1) { await olvidar(clave); return 'listo' }
-  const { salida, cuerpo } = await pedir(`${url(clave)}/fin`, json('POST', { trozos: g.siguiente - 1, duracion_ms: Math.round(g.duracion_ms), cortes: g.cortes.slice(-100) }))
+  const { salida, cuerpo } = await pedir(`${url(clave)}/fin`, json('POST', { trozos: g.siguiente - 1, duracion_ms: Math.round(g.duracion_ms), cortes: g.cortes.slice(-100), marcas: (g.marcas ?? []).slice(0, 500) }))
   if (salida !== 'listo') return salida
   const quedan = await trozosDe(clave)
   if ((cuerpo.faltan as number[] | undefined)?.length) {

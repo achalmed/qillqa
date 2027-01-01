@@ -13,6 +13,8 @@ from qillqasqa import config as propia  # noqa: E402
 CAMPOS = ("database_url", "jwt_secret", "mdd_ruta", "mdd_documentos", "mdd_perfil", "tiempo_max_compilacion", "periodo",
           "siglas", "siglas_bancada", "nombre_bancada", "lugar", "isr_raiz", "isr_python", "imagenes_cache_dir",
           "imagenes_cache_mb", "imagenes_cache_dias", "xdg_cache_home", "siglas_tex", "zona_horaria")
+# Los que solo usa Qillqasqa: su base, el programa del «PDF con cambios» y desde cuántos MB se avisa del peso de un PDF.
+PROPIOS = {"qillqasqa_database_url", "latexdiff", "pdf_peso_aviso_mb"}
 
 
 def test_lee_las_mismas_variables_con_los_mismos_valores_por_omision():
@@ -21,7 +23,9 @@ def test_lee_las_mismas_variables_con_los_mismos_valores_por_omision():
     for campo in CAMPOS:
         assert suyos[campo].default == de_qillqa[campo].default, campo
     # Lo que no está en la lista no se leyó de Qillqa por descuido: o está en CAMPOS o es suyo.
-    assert set(suyos) - set(CAMPOS) == {"qillqasqa_database_url"}
+    assert set(suyos) - set(CAMPOS) == PROPIOS
+    # Y lo suyo no puede tener un homónimo en Qillqa: sería otra variable compartida sin comparar.
+    assert not PROPIOS & set(de_qillqa) - {"qillqasqa_database_url"}
 
 
 def test_resuelve_las_carpetas_como_qillqa(tmp_path, monkeypatch):

@@ -22,7 +22,7 @@ import HojaDeslizable from '../HojaDeslizable'
 import { useGestoOcultar } from '../useGestoOcultar'
 import {
   alSoltar, gestoTactil, PULSACION, pxDe, ayudasDe, callada, DATOS_DE, descartar, diaDe, distinta, encarinada, enConcentracion, EVENTO_CONTEXTO, EVENTO_LOGRO, EVENTO_QINTI, guardar,
-  leer, leerCasa, panelDeQinti, ponerCasa, horaDeDormir, puntoAlSoltar, sitioDePunto, panelBajo, type CajaPanel, conLetras, contarTravesura, permitida, puedeTraviesa, recordarPermiso, mirada, OCIO, rutaSinTravesuras, siguienteTravesura, type CuentaTravesuras, type Travesura, moduloDeRuta, puedeHablar, puedeSenalar, rutaSinQinti, enEditorDeFotos, saludoAlLlegar, textoSaludo, type Ayuda, type Contexto, type Datos, type Descartes, type Preferencias,
+  leer, leerCasa, panelDeQinti, sitioArrimada, sitioLibre, sitiosPosibles, type Punto, ponerCasa, horaDeDormir, puntoAlSoltar, sitioDePunto, panelBajo, type CajaPanel, conLetras, contarTravesura, permitida, puedeTraviesa, recordarPermiso, mirada, OCIO, rutaSinTravesuras, siguienteTravesura, type CuentaTravesuras, type Travesura, moduloDeRuta, puedeHablar, puedeSenalar, rutaSinQinti, enEditorDeFotos, saludoAlLlegar, textoSaludo, type Ayuda, type Contexto, type Datos, type Descartes, type Preferencias,
 } from '../../qinti'
 import { EVENTO_LECTURA_QINTI, oirTitulos, qintiPuedeLeer } from '../../qintiLectura'
 import { frase, PERSONALIDADES, personalidadDe, type Ocasion } from '../../qintiPersonalidad'
@@ -30,12 +30,14 @@ import Dibujo, { type Gesto } from './Dibujo'
 import PanelQinti from './PanelQinti'
 import { hacer as hacerTravesura, sabeEsconder } from './travesuras'
 import { leerDivision } from '../../division'
+import { empezarRecorrido, enRecorrido, EVENTO_RECORRIDO_ESTADO, EVENTO_RECORRIDO_OFRECER, pasosDeModulo, pasosGenerales, yaOfrecido } from '../../recorrido'
+import { esAdmin } from '../../navegacion'
 import { miPanel } from '../../entrePaneles'
 
 const aparecer = keyframes`from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none }`
 const esconder = keyframes`0%, 100% { transform: none } 18%, 60% { transform: translateX(var(--fuera)) } 72% { transform: translateX(calc(var(--fuera) * 0.55)) }`
 
-const CLAVES = { descartes: 'qillqa_qinti_descartes', visita: 'qillqa_qinti_visita', caricias: 'qillqa_qinti_caricias', travesuras: 'qillqa_qinti_travesuras', entradas: 'qillqa_qinti_entradas', arrimada: 'qillqa_qinti_arrimada', consejo: 'qillqa_qinti_consejo_tactil' }
+const CLAVES = { descartes: 'qillqa_qinti_descartes', visita: 'qillqa_qinti_visita', caricias: 'qillqa_qinti_caricias', travesuras: 'qillqa_qinti_travesuras', entradas: 'qillqa_qinti_entradas', arrimada: 'qillqa_qinti_arrimada', apartada: 'qillqa_qinti_apartada', consejo: 'qillqa_qinti_consejo_tactil' }
 const leerJson = <T,>(clave: string, omision: T): T => { try { return (JSON.parse(localStorage.getItem(clave) ?? 'null') as T) ?? omision } catch { return omision } }
 const ponerJson = (clave: string, v: unknown) => { try { localStorage.setItem(clave, JSON.stringify(v)) } catch { /* sin almacenamiento */ } }
 
@@ -52,6 +54,26 @@ const DATO: Record<keyof Datos, { ruta: string; modulo: 'tareas' | 'recibidos' |
 const editable = (e: Element | null): e is HTMLElement => {
   const h = e as HTMLElement | null
   return Boolean(h && (h.isContentEditable || h.tagName === 'TEXTAREA' || (h.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|color|file)$/.test((h as HTMLInputElement).type))))
+}
+
+/** Lo que no debe tapar: lo que se lee y lo que se toca. Un fondo, un margen o un dibujo grande no lo son. */
+const TOCABLE = 'button, a[href], input, textarea, select, label, img, video, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="switch"], [role="option"]'
+function hayInformacion(x: number, y: number, w: number, h: number, propia: Element | null): boolean {
+  const corta = (r: DOMRect) => r.width > 0 && r.left < x + w && r.right > x && r.top < y + h && r.bottom > y
+  const vistos = new Set<Element>()
+  for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.25, 0.55, 0.85]) {
+    const e = document.elementsFromPoint(x + w * fx, y + h * fy).find((k) => !propia?.contains(k) && !k.closest('[data-qinti]'))
+    if (!e || vistos.has(e)) continue
+    vistos.add(e)
+    if (e.closest(TOCABLE)) return true
+    for (const n of e.childNodes) {
+      if (n.nodeType !== Node.TEXT_NODE || !n.textContent?.trim()) continue
+      const r = document.createRange()
+      r.selectNodeContents(n)
+      if ([...r.getClientRects()].some(corta)) return true
+    }
+  }
+  return false
 }
 
 /** El trino: dos notas muy suaves, sin archivo. Solo si se pidió, y siempre tras un toque. */
@@ -149,6 +171,13 @@ function SegunDonde() {
     return () => { window.removeEventListener(EVENTO_QINTI, cambio); window.removeEventListener('storage', deFuera) }
   }, [])
   const sesion = sesionVigente() && localStorage.getItem('qillqa_clave_temporal') !== 'si'
+  // Durante el recorrido guía ella misma, en grande (Recorrido.tsx): la de siempre se aparta.
+  const [guiando, setGuiando] = useState(enRecorrido)
+  useEffect(() => {
+    const oir = (e: Event) => setGuiando(Boolean((e as CustomEvent<boolean>).detail))
+    window.addEventListener(EVENTO_RECORRIDO_ESTADO, oir)
+    return () => window.removeEventListener(EVENTO_RECORRIDO_ESTADO, oir)
+  }, [])
   // Administración decide quién la ve: se pregunta al entrar y, como mucho, cada diez minutos.
   const preguntado = useRef({ token: '', en: 0 })
   useEffect(() => {
@@ -158,7 +187,7 @@ function SegunDonde() {
     preguntado.current = { token, en: Date.now() }
     api<{ activa: boolean }>('/api/cuenta/qinti').then((r) => recordarPermiso(r.activa)).catch(() => {})
   }, [sesion, pathname])
-  if (!permitida() || !enPanelActivo) return null
+  if (!permitida() || !enPanelActivo || guiando) return null
   if (!sesion || rutaSinQinti(pathname) || enEditorDeFotos(pathname, search) || p.lugar === 'oculta' || (p.lugar === 'inicio' && pathname !== '/')) return null
   return <Companera p={p} pathname={pathname} />
 }
@@ -185,6 +214,9 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   // En el celular, arrimada a su borde (un golpe de dedo): asoma un poco y no estorba.
   const [arrimada, setArrimada] = useState(() => leerJson<boolean>(CLAVES.arrimada, false))
   const arrimar = (si: boolean) => { setArrimada(si); ponerJson(CLAVES.arrimada, si) }
+  // Donde se apartó para no tapar (null: está en su sitio), y los saltos que le quedan si se juega a atraparla.
+  const [esquiva, setEsquiva] = useState<Punto | null>(null)
+  const [persecucion, setPersecucion] = useState(0)
   const ubicar = useCallback(() => {
     if (arrastre.current?.movio || enTravesura.current) return
     const r = document.querySelector('[data-percha-qinti]')?.getBoundingClientRect()
@@ -322,6 +354,25 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     window.setTimeout(() => setGlobo((g) => (g?.texto === texto ? null : g)), ms)
   }, [])
 
+  // ── El recorrido: el de todo Qillqa o el del módulo donde se está (src/recorrido.ts) ─────────────────────────────────
+  const recorrer = useCallback((cual: 'general' | 'modulo') => {
+    const m = modulos.find((x) => x.id === modulo)
+    if (cual === 'modulo' && m) empezarRecorrido({ clave: `modulo:${m.id}`, obligatorio: false, pasos: pasosDeModulo(m, esAdmin()) })
+    else empezarRecorrido({ clave: 'general', obligatorio: false, pasos: pasosGenerales(modulos, nombre) })
+  }, [modulos, modulo, nombre])
+  // A quien ya trabajaba aquí se lo ofrece una vez, y solo si puede hablar sin estorbar.
+  useEffect(() => {
+    const ofrecer = () => {
+      const m = momento()
+      if (quieta || m.escribiendo || m.ventana || m.pantallaCompleta) return
+      yaOfrecido()
+      hacer('saluda', 1900)
+      decir('¿Le muestro Qillqa en dos minutos? Tóqueme.', { id: 'recorrido', texto: 'Recorrido por Qillqa', alAbrir: () => recorrer('general') }, 12000)
+    }
+    window.addEventListener(EVENTO_RECORRIDO_OFRECER, ofrecer)
+    return () => window.removeEventListener(EVENTO_RECORRIDO_OFRECER, ofrecer)
+  }, [momento, quieta, hacer, decir, recorrer])
+
   // Al llegar: con palabras una vez al día, con el ala si se estuvo fuera, nada al cambiar de módulo.
   useEffect(() => {
     const ahora = new Date()
@@ -449,6 +500,8 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     const fin = new AbortController()
     let golpe = false
     enTravesura.current = fin
+    setEsquiva(null)
+    setPersecucion(0)
     setDormida(false)
     setGlobo(null)
     setTravesura(cual)
@@ -520,6 +573,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
 
   // ── Tocarla, acariciarla, jugar, llevarla ────────────────────────────────────────────────────────────────────────────
   const [abierto, setAbierto] = useState(false)
+  useEffect(() => { setAbiertoYa(abierto) }, [abierto])
   const toque = useRef(0)
   const abrir = () => {
     setGlobo(null)
@@ -532,6 +586,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   const tocar = () => {
     desvelar()
     if (arrastre.current?.movio) return
+    if (persecucion > 0) { atrapar(); return }
     if (arrimada && celular) arrimar(false)
     // Con el dedo, al instante: no se espera por si hay un segundo toque.
     if (dedo.current) { abrir(); return }
@@ -544,11 +599,88 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
     }
     toque.current = window.setTimeout(() => { toque.current = 0; abrir() }, 230)
   }
+  // Dos juegos, uno cada vez: se esconde tras el borde y se asoma, o hay que atraparla (salta de sitio en sitio).
+  const ultimoJuego = useRef<'esconder' | 'atrapar'>('atrapar')
+  const saltar = useCallback(() => {
+    const ahora = esquiva ?? pos
+    const libres = sitiosPosibles(window.innerWidth, window.innerHeight, ancho, alto, 56, celular ? 92 : 12)
+      .filter((c) => (!ahora || Math.hypot(c.x - ahora.x, c.y - ahora.y) > 220) && !hayInformacion(c.x, c.y, ancho, alto, caja.current))
+    const c = libres[Math.floor(Math.random() * libres.length)]
+    if (!c) return false
+    setVolando(true)
+    setEsquiva(c)
+    return true
+  }, [esquiva, pos, ancho, alto, celular])
+  const atrapar = () => {
+    const quedan = persecucion - 1
+    if (quedan > 0 && saltar()) { setPersecucion(quedan); return }
+    setPersecucion(0)
+    hacer('celebra', 1200)
+    decir(dichoDe('atrapada'), undefined, 2600)
+  }
+  // Si nadie la persigue, a los veinte segundos vuelve sola.
+  useEffect(() => {
+    if (!persecucion) return
+    const t = window.setTimeout(() => setPersecucion(0), 20_000)
+    return () => window.clearTimeout(t)
+  }, [persecucion])
   const jugar = () => {
     if (quieta) return
+    ultimoJuego.current = ultimoJuego.current === 'esconder' ? 'atrapar' : 'esconder'
+    if (ultimoJuego.current === 'atrapar' && !pos?.percha && saltar()) {
+      setPersecucion(4)
+      decir('¡Atrápeme!', undefined, 2200)
+      return
+    }
     setEscondida(true)
     window.setTimeout(() => { setEscondida(false); hacer('celebra', 1100) }, 2600)
   }
+
+  // ── No tapar: si donde está hay algo que leer o tocar, se aparta sola; cuando su sitio se despeja, vuelve ────────────
+  const [abiertoYa, setAbiertoYa] = useState(false)
+  const revisar = useCallback(() => {
+    if (!pos || pos.percha || arrastre.current || enTravesura.current || persecucion > 0 || abiertoYa || escondida || document.visibilityState !== 'visible') return
+    if (celular && arrimada) { setEsquiva(null); return }
+    const sitios = sitiosPosibles(window.innerWidth, window.innerHeight, ancho, alto, 56, celular ? 92 : 12)
+    // De un sitio arrimado solo se ve la mitad que asoma: eso es lo que no debe tapar.
+    const tapaEn = (c: Punto) => c.x < 0 ? hayInformacion(0, c.y, ancho / 2, alto, caja.current)
+      : c.x + ancho > window.innerWidth ? hayInformacion(window.innerWidth - ancho / 2, c.y, ancho / 2, alto, caja.current)
+        : hayInformacion(c.x, c.y, ancho, alto, caja.current)
+    // En el celular una página llena no le deja sitio: en vez de quedarse encima, se arrima sola al borde (2026-12-24).
+    const libre = sitioLibre({ x: pos.x, y: pos.y }, sitios, tapaEn) ?? (celular ? sitioArrimada({ x: pos.x, y: pos.y }, sitios, window.innerWidth, ancho, tapaEn) : null)
+    const nueva = !libre || (libre.x === pos.x && libre.y === pos.y) ? null : libre
+    setEsquiva((v) => {
+      if ((v === null && nueva === null) || (v && nueva && v.x === nueva.x && v.y === nueva.y)) return v
+      // Si ya se apartó y ese sitio sigue libre, ahí se queda: no anda de rama en rama.
+      // (arrimada no cuenta: si aparece un sitio entero, sale del borde).
+      if (v && nueva && v.x >= 0 && v.x + ancho <= window.innerWidth && !tapaEn(v)) return v
+      setVolando(true)
+      if (nueva && !v) {
+        const dia = diaDe(new Date())
+        if (p.nivel !== 'tranquila' && leerJson<string>(CLAVES.apartada, '') !== dia) { ponerJson(CLAVES.apartada, dia); window.setTimeout(() => decir(dichoDe('apartarse'), undefined, 2400), 900) }
+      }
+      return nueva
+    })
+  }, [pos, persecucion, abiertoYa, escondida, celular, arrimada, ancho, alto, p.nivel, decir, dichoDe])
+  const revisarYa = useRef(revisar)
+  useEffect(() => { revisarYa.current = revisar }, [revisar])
+  useEffect(() => {
+    let espera = 0
+    let ultima = 0
+    // Como mucho una mirada cada medio segundo, y siempre una al final de cada ráfaga de cambios.
+    const pedir = () => {
+      window.clearTimeout(espera)
+      espera = window.setTimeout(() => { ultima = Date.now(); revisarYa.current() }, Math.max(350, 500 - (Date.now() - ultima)))
+    }
+    const mira = new MutationObserver((cambios) => { if (cambios.some((c) => !caja.current?.contains(c.target) && !(c.target instanceof Element && c.target.closest('[data-qinti]')))) pedir() })
+    mira.observe(document.body, { childList: true, subtree: true })
+    window.addEventListener('resize', pedir)
+    window.addEventListener('scroll', pedir, { capture: true, passive: true })
+    const lento = window.setInterval(pedir, 5000)
+    pedir()
+    return () => { window.clearTimeout(espera); window.clearInterval(lento); mira.disconnect(); window.removeEventListener('resize', pedir); window.removeEventListener('scroll', pedir, { capture: true }) }
+  }, [pathname])
+  useEffect(() => { revisarYa.current() }, [pos, persecucion])
   const roce = useRef({ x: 0, y: 0, largo: 0, en: 0 })
   const [caricias, setCaricias] = useState(() => leerJson<number>(CLAVES.caricias, 0))
   const mimar = () => {
@@ -579,6 +711,8 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
   const gestoYa = useRef<{ llevar: (e: React.PointerEvent) => void; soltar: (e: React.PointerEvent) => void }>({ llevar: () => {}, soltar: () => {} })
   const levantar = (e: { currentTarget: Element; pointerId: number }) => {
     arrastre.current!.movio = true
+    setEsquiva(null)
+    setPersecucion(0)
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ya se soltó */ }
     setGlobo(null)
     desvelar()
@@ -703,12 +837,14 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
 
   if (!pos) return null
   const visto: Gesto = travesura ? gesto : volando ? 'vuela' : duerme ? 'dormida' : lectura ? 'curiosa' : gesto !== 'quieta' ? gesto : quieta ? 'quieta' : escribiendo ? 'lee' : dormida && !encima ? 'dormida' : 'quieta'
-  const aLaIzquierda = pos.x < window.innerWidth / 2
+  // Donde se la ve: su sitio, o el sitio adonde se apartó.
+  const donde = esquiva && !pos.percha ? { ...pos, ...esquiva } : pos
+  const aLaIzquierda = donde.x < window.innerWidth / 2
   // Desde la izquierda mira hacia la página; en la percha, hacia el saludo.
   const mira = aLaIzquierda && !pos.percha && !travesura && gesto !== 'pillada'
   const enChatCelular = celular && pathname.startsWith('/chat')
   if (enChatCelular || (celular && escribiendo && !pos.percha)) return null
-  const panel = <PanelQinti preferencias={p} personalidad={quien} nada={ficha.frases.nada[0]} ayudas={ayudas} contexto={contexto} modulo={modulos.find((m) => m.id === modulo) ?? null} celular={celular} cargando={cargando && !ayudas.length} alCerrar={() => setAbierto(false)} alDescartar={apartar} alMedir={medirPanel} alTravesura={rutaSinTravesuras(pathname) ? undefined : () => window.setTimeout(() => void traviesa(true), 500)} alJugar={() => window.setTimeout(jugar, 350)} />
+  const panel = <PanelQinti preferencias={p} personalidad={quien} nada={ficha.frases.nada[0]} ayudas={ayudas} contexto={contexto} modulo={modulos.find((m) => m.id === modulo) ?? null} celular={celular} cargando={cargando && !ayudas.length} alCerrar={() => setAbierto(false)} alDescartar={apartar} alMedir={medirPanel} alTravesura={rutaSinTravesuras(pathname) ? undefined : () => window.setTimeout(() => void traviesa(true), 500)} alJugar={() => window.setTimeout(jugar, 350)} alRecorrer={miPanel() ? undefined : (cual) => window.setTimeout(() => recorrer(cual), 250)} />
   return (
     <>
       <Box
@@ -718,9 +854,9 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
           transition: prisa ? `transform ${prisa}ms cubic-bezier(.4, .1, .3, 1)` : volando ? 'transform .85s cubic-bezier(.45, .05, .25, 1)' : 'none',
           opacity: tapa && !abierto ? 0.12 : 1, '@media print': { display: 'none' },
         }}
-        style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
+        style={{ transform: `translate(${donde.x}px, ${donde.y}px)` }}
       >
-        <Box sx={{ width: '100%', height: '100%', animation: escondida ? `${esconder} 2.6s ease-in-out` : 'none', }} style={{ '--fuera': `${aLaIzquierda ? -(pos.x + ancho + 10) : window.innerWidth - pos.x + 10}px` } as React.CSSProperties}>
+        <Box sx={{ width: '100%', height: '100%', animation: escondida ? `${esconder} 2.6s ease-in-out` : 'none', }} style={{ '--fuera': `${aLaIzquierda ? -(donde.x + ancho + 10) : window.innerWidth - donde.x + 10}px` } as React.CSSProperties}>
           <ButtonBase
             ref={boton} disableRipple onClick={tocar} aria-label={senala ? 'Qinti: tiene algo útil para usted' : 'Qinti, su compañera de trabajo'} aria-haspopup="dialog" aria-expanded={abierto}
             onPointerDown={bajar} onPointerMove={llevar} onPointerUp={soltar} onPointerCancel={soltar}
@@ -745,7 +881,7 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
             position: 'absolute', bottom: pos.percha ? 'auto' : '72%', top: pos.percha ? '18%' : 'auto', [aLaIzquierda ? 'left' : 'right']: '88%', width: 'max-content', maxWidth: 'min(260px, 70vw)', display: 'flex', alignItems: 'center', gap: 0.5,
             px: 1.5, py: 0.75, borderRadius: 3, bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', boxShadow: PALETA.sombra, fontSize: { xs: 14, md: 13 }, lineHeight: 1.35, pointerEvents: 'auto', touchAction: 'none', animation: `${aparecer} .25s ease-out`,
           }}>
-            {globo.ayuda ? <ButtonBase onClick={abrir} sx={{ textAlign: 'left', fontSize: 'inherit', lineHeight: 1.35 }}>{globo.texto}</ButtonBase> : globo.texto}
+            {globo.ayuda ? <ButtonBase onClick={() => { if (globo.ayuda?.id === 'recorrido') { setGlobo(null); globo.ayuda.alAbrir?.() } else abrir() }} sx={{ textAlign: 'left', fontSize: 'inherit', lineHeight: 1.35 }}>{globo.texto}</ButtonBase> : globo.texto}
             {globo.ayuda && <IconButton size="small" aria-label="No decírmelo más hoy" onClick={() => { apartar(globo.ayuda!.id); setGlobo(null) }} sx={{ mr: -0.75 }}><CloseIcon sx={{ fontSize: 15 }} /></IconButton>}
           </Box>
         )}
@@ -755,8 +891,8 @@ function Companera({ p, pathname }: { p: Preferencias; pathname: string }) {
       ) : (
         <Popover
           action={accionPanel} open={abierto} anchorEl={boton.current} onClose={() => setAbierto(false)} data-qinti
-          anchorOrigin={{ vertical: pos.y > window.innerHeight / 2 ? 'top' : 'bottom', horizontal: aLaIzquierda ? 'left' : 'right' }}
-          transformOrigin={{ vertical: pos.y > window.innerHeight / 2 ? 'bottom' : 'top', horizontal: aLaIzquierda ? 'left' : 'right' }}
+          anchorOrigin={{ vertical: donde.y > window.innerHeight / 2 ? 'top' : 'bottom', horizontal: aLaIzquierda ? 'left' : 'right' }}
+          transformOrigin={{ vertical: donde.y > window.innerHeight / 2 ? 'bottom' : 'top', horizontal: aLaIzquierda ? 'left' : 'right' }}
           slotProps={{ paper: { sx: { width: 360, maxWidth: '92vw', maxHeight: 'calc(100dvh - 32px)', borderRadius: 3 } } }}
         >
           {panel}

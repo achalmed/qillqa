@@ -32,7 +32,7 @@ from app.config import raiz_documentos, ve_generador_prompts
 from app.db import obtener_sesion
 from app.modelos import Usuario
 from app.seguridad import usuario_actual, usuario_con_clave_propia
-from app.servicios import companera, cuentas, fondo, modulos
+from app.servicios import companera, cuentas, fondo, modulos, recorrido
 from app.servicios import perfil as svc
 from app.servicios import presencia
 from app.api.archivos import enviar_archivo
@@ -88,6 +88,24 @@ async def ver_mi_perfil(usuario: Usuario = Depends(usuario_con_clave_propia),
 async def ver_mi_companera(usuario: Usuario = Depends(usuario_con_clave_propia), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     """¿Administración dejó a Qinti, la compañera, para esta cuenta? (2026-11-24)"""
     return {"activa": companera.activa_para(await modulos.ajuste_cacheado(sesion, companera.CLAVE), usuario.id)}
+
+
+@router.get("/cuenta/recorrido")
+async def ver_mi_recorrido(usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """El recorrido de Qillqa que conduce Qinti (2026-12-24; servicios/recorrido.py): si esta cuenta ya lo vio y si le
+    toca pasarlo ahora."""
+    cfg = svc.normalizar_primer_ingreso(await modulos.ajuste_cacheado(sesion, svc.CLAVE_PRIMER_INGRESO))
+    return recorrido.estado(await modulos.ajuste_cacheado(sesion, recorrido.CLAVE), usuario.id, svc.exceptuado(usuario, cfg))
+
+
+@router.post("/cuenta/recorrido")
+async def terminar_mi_recorrido(usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """La persona llegó al final del recorrido: deja de deberlo."""
+    cuando = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    valor = await recorrido.escribir(sesion, lambda v: recorrido.al_terminar(v, usuario.id, cuando))
+    await sesion.commit()
+    modulos.invalidar()
+    return recorrido.estado(valor, usuario.id)
 
 
 @router.get("/cuenta/fondo")

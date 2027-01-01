@@ -90,20 +90,28 @@ _RE_ROTULO = re.compile(
 )
 
 
+_RE_ROTULO_EN_FRASE = re.compile(r"^\s*(asunto|referencia|anexo)\s+(de|del|al?|y|e|o|para|por|que)\b(?!\s*:)", re.I)
 def _campo_rotulado(texto: str, rotulo: str, maximo: int = 600) -> str:
     """El valor de un rótulo «ASUNTO : …» y sus líneas de continuación (hasta una línea
     en blanco, otro rótulo o tres líneas)."""
     lineas = (texto or "").splitlines()
     # El rótulo puede no abrir la línea: pdftotext pega «Presente.- ASUNTO: …» en una sola
     # («Presente.ASUNTO: Solicito…»); se admite tras un signo de cierre (auditoría 2026-10-10, RC-01).
-    patron = re.compile(rf"^(?:\s*|.*?[.\-–:;]\s*)(?:{rotulo})\s*[:.\-–]?\s*(.*)$", re.I)
+    patron = re.compile(rf"^(?:\s*|.*?[.\-–:;]\s*)({rotulo})(?!\w)\s*([:.\-–]?)\s*(.*)$", re.I)
     for i, linea in enumerate(lineas):
         m = patron.match(linea)
-        if not m:
+        # «…las coordinaciones para la / referencia y atención de…»: en minúscula y sin dos puntos es una palabra de la
+        # frase, no el rótulo (2026-12-31).
+        if not m or _RE_ROTULO_EN_FRASE.match(linea) or (m.group(1)[:1].islower() and m.group(3).strip() and m.group(2) != ":"):
             continue
-        partes = [m.group(1).strip()]
-        for sig in lineas[i + 1:i + 4]:
-            if not sig.strip() or _RE_ROTULO.match(sig):
+        partes = [m.group(3).strip()]
+        desde = i + 1
+        if not partes[0]:
+            # El rótulo, los dos puntos y el valor en columnas: pdftotext los deja en líneas separadas por blancos.
+            while desde < min(len(lineas), i + 6) and lineas[desde].strip() in ("", ":", ".", "-", "–"):
+                desde += 1
+        for sig in lineas[desde:desde + (3 if partes[0] else 4)]:
+            if not sig.strip() or (_RE_ROTULO.match(sig) and not _RE_ROTULO_EN_FRASE.match(sig) and not (sig.strip()[:1].islower() and ":" not in sig[:24])):
                 break
             partes.append(sig.strip())
         valor = _espacios(" ".join(p for p in partes if p)).strip(" :.-–")
@@ -117,7 +125,7 @@ def extraer_asunto(texto: str) -> str:
 
 
 def extraer_referencia(texto: str) -> str:
-    return _campo_rotulado(texto, r"referencia|ref\.?", maximo=400)
+    return _campo_rotulado(texto, r"referencias?|ref\.?", maximo=400)
 
 
 _CLASES_DOC = (
@@ -197,10 +205,26 @@ _RE_SALUDO_DESTINO = re.compile(r"^\s*(se[ñn]or(a|es|as)?|se[ñn]or\s*\(a\)|a|p
 _RE_FIN_DESTINO = re.compile(r"^\s*(presente|asunto|referencia|ref\.|de\s*:|de mi (especial )?consideraci)", re.IGNORECASE)
 
 
+_RE_CONGRESISTA = re.compile(r"^\s*(diputad[oa]|congresista|senador[a]?)\b", re.IGNORECASE)
+def _sin_congresista_destinatario(lineas: list[str]) -> list[str]:
+    """Sin «<nombre> / DIPUTADO DE LA REPÚBLICA / CONGRESO DE LA REPÚBLICA» entre el número del documento y su asunto: ahí
+    está el destinatario, aunque el PDF en columnas haya dejado el «SEÑOR:» al final del texto (2026-12-31) (pura)."""
+    desde = next((i for i, x in enumerate(lineas) if _RE_DOCUMENTO.match(x)), None)
+    if desde is None:
+        return lineas
+    hasta = next((i for i in range(desde + 1, min(len(lineas), desde + 15)) if re.search(r"\basunto\b", lineas[i], re.I)), desde)
+    k = next((i for i in range(desde + 2, hasta) if _RE_CONGRESISTA.match(lineas[i])), None)
+    if k is None:
+        return lineas
+    fin = k + 2 if k + 1 < len(lineas) and re.match(r"\s*congreso\b", lineas[k + 1], re.I) else k + 1
+    return lineas[:k - 1] + lineas[fin:]
+
+
 def sin_destinatario(lineas: list[str]) -> list[str]:
     """Las líneas sin el bloque del DESTINATARIO («Señor: / <nombre del titular> / Diputado de la República / Presente.-»), que
     nombra a quien recibe y no a quien envía (2026-11-08, Edison: «¿cómo va a salir como remitente el diputado?») (pura)."""
     salida, dentro = [], 0
+    lineas = _sin_congresista_destinatario(lineas)
     for ln in lineas:
         if dentro:
             dentro -= 1

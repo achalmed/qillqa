@@ -26,6 +26,7 @@ from app.seguridad import usuario_actual  # noqa: E402
 from app.servicios import modulos as svc_modulos  # noqa: E402
 from app.servicios import reuniones as svc  # noqa: E402
 from app.servicios import reuniones_union as union  # noqa: E402
+from app.servicios import reuniones_vivo as vivo  # noqa: E402
 
 CLAVE = "0b0e7c1a-5d2f-4c3b-9a8e-7f6d5c4b3a21"
 con_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="falta ffmpeg")
@@ -146,7 +147,7 @@ def reunion(**k):
     base = dict(id=1, clave=CLAVE, usuario_id=7, titulo="Reunión", estado="grabando", inicio_en=AHORA, creada_en=AHORA,
                 aviso_confirmado_en=AHORA, trozos_total=None, cerrada=False, faltantes=[], audio="", audio_bytes=0,
                 duracion_ms=0, texto="", segmentos=[], error="", audio_borrado_en=None, avisado_vence_en=None,
-                borrada_en=None, ultimo_trozo_en=None, aviso_texto="")
+                borrada_en=None, ultimo_trozo_en=None, aviso_texto="", cortes=[], marcas=[])
     return Reunion(**(base | k))
 
 
@@ -222,6 +223,14 @@ class SesionFalsa:
 
     async def commit(self):
         pass
+
+    async def rollback(self):
+        pass
+
+    def add(self, fila):
+        self.__class__.nuevas.append(fila)
+
+    nuevas: list = []
 
 
 @pytest.fixture
@@ -330,6 +339,131 @@ def test_borrar_solo_el_audio_pide_que_haya_texto(web, tmp_path):
     assert web.delete(f"{URL}?solo_audio=true").json() == {"borrada": False}
     assert not (tmp_path / CLAVE).exists() and web.get(URL).json()["texto"] == "Buenos días."
     assert web.get(f"{URL}/audio").status_code == 404 and _mandar(web).status_code == 410
+
+
+# --- subir un audio ya grabado y corregir el texto (2026-12-24) -----------------------------------------------------
+
+
+def _subir(web, datos=b"audio", nombre="Asamblea de Vinchos.MP3", confirmado="true", **k):
+    return web.post(f"{URL}/archivo", params={"nombre": nombre, "confirmado": confirmado, **k}, content=datos)
+
+
+def test_un_audio_ya_grabado_entra_entero_y_queda_por_unir(web, tmp_path):
+    web.estado.reunion = None
+    SesionFalsa.nuevas.clear()
+    shutil.rmtree(tmp_path / CLAVE)
+    assert _subir(web, inicio_en="2026-12-20T15:00:00Z").json() == {"clave": CLAVE, "estado": "por_unir", "bytes": 5}
+    assert (tmp_path / CLAVE / "original.mp3").read_bytes() == b"audio" and not (tmp_path / CLAVE / ".original.parcial").exists()
+    r = SesionFalsa.nuevas[0]
+    assert (r.titulo, r.estado, r.usuario_id, r.trozos_total, r.cerrada) == ("Asamblea de Vinchos", "por_unir", 7, 1, True)
+    assert r.aviso_texto == svc.FRASE_SUBIDA and r.inicio_en == datetime(2026, 12, 20, 15, tzinfo=timezone.utc)
+    assert svc.original(r) == tmp_path / CLAVE / "original.mp3"
+    r.creada_en = AHORA                                # en la base la pone el servidor
+    assert svc.ficha(r, "Ana", QUIEN_GRABO)["origen"] == "archivo" and svc.ficha(reunion(), "Ana", QUIEN_GRABO)["origen"] == "grabada"
+
+
+def test_lo_que_no_se_recibe_no_deja_nada_en_el_disco(web, tmp_path, monkeypatch):
+    web.estado.reunion = None
+    shutil.rmtree(tmp_path / CLAVE)
+    sin_confirmar = _subir(web, confirmado="false")
+    assert sin_confirmar.status_code == 422 and "sabían que se grababa" in sin_confirmar.json()["detail"]
+    assert [_subir(web, nombre=n).status_code for n in ("virus.exe", "lista.m3u8", "sin-extension")] == [415] * 3
+    assert _subir(web, datos=b"").status_code == 422
+    monkeypatch.setattr(svc, "TOPE_ARCHIVO", 3)
+    assert _subir(web).status_code == 413
+    assert not (tmp_path / CLAVE).exists()
+    monkeypatch.setattr(svc, "TOPE_ARCHIVO", 10)
+    monkeypatch.setattr(svc, "MARGEN_DISCO", 10 ** 18)
+    assert _subir(web).status_code == 507
+    assert web.como(INVITADO).post(f"{URL}/archivo", params={"nombre": "a.mp3", "confirmado": "true"}, content=b"a").status_code == 403
+
+
+def test_subir_dos_veces_el_mismo_no_pisa_el_primero(web, tmp_path):
+    assert _subir(web).status_code == 409
+    assert (tmp_path / CLAVE / "reunion.m4a").read_bytes() == b"audio de mentira"
+
+
+@con_ffmpeg
+def test_un_archivo_subido_se_pasa_al_audio_de_la_reunion(tmp_path):
+    wav = tmp_path / "original.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2", str(wav)], check=True)
+    ms, ilegibles = union.unir(union.plan([union.Trozo(1, wav)], 1), tmp_path / "reunion.m4a")
+    assert 1900 <= ms <= 2100 and not ilegibles and (tmp_path / "reunion.m4a").stat().st_size > 0
+    (tmp_path / "original.mp3").write_text("esto no es un audio")
+    with pytest.raises(RuntimeError):
+        union.unir(union.plan([union.Trozo(1, tmp_path / "original.mp3")], 1), tmp_path / "otra.m4a")
+    assert not (tmp_path / "otra.m4a").exists()
+
+
+def test_el_texto_lo_corrige_solo_quien_grabo(web):
+    cuerpo = {"segmentos": [{"d": 12.34, "h": 15, "t": "  El alcalde   de Vinchos. "}, {"d": 3, "h": 2, "t": "Buenos días."},
+                            {"d": 20, "h": 21, "t": "   "}]}
+    for u in (COMPANERO, ADMIN):
+        assert web.como(u).put(f"{URL}/texto", json=cuerpo).status_code == 403
+    limpio = [{"d": 3.0, "h": 3.0, "t": "Buenos días."}, {"d": 12.3, "h": 15.0, "t": "El alcalde de Vinchos."}]
+    assert web.como(QUIEN_GRABO).put(f"{URL}/texto", json=cuerpo).json() == {"segmentos": limpio}
+    assert web.como(COMPANERO).get(URL).json()["texto"] == "Buenos días.\nEl alcalde de Vinchos."
+    web.estado.reunion.estado = "transcribiendo"
+    assert web.como(QUIEN_GRABO).put(f"{URL}/texto", json=cuerpo).status_code == 409
+
+
+# --- la grabación vista y manejada desde otro equipo (2026-12-24) --------------------------------------------------
+
+
+LATIDO = {"fase": "grabando", "ms": 61_000, "nivel": 0.4, "equipo": "Celular", "microfono": "Micrófono de mesa"}
+
+
+@pytest.fixture
+def en_vivo(web, monkeypatch):
+    """La reunión de `web`, grabándose; `en_vivo.pasan(s)` adelanta el reloj."""
+    web.estado.reunion.estado, web.estado.reunion.audio = "grabando", ""
+    vivo._vivas.clear()
+    ahora = SimpleNamespace(t=1000.0)
+    monkeypatch.setattr(vivo, "reloj", lambda: ahora.t)
+    web.pasan = lambda s: setattr(ahora, "t", ahora.t + s)
+    return web
+
+
+def test_el_equipo_que_graba_late_y_recibe_las_ordenes_hasta_que_las_cumple(en_vivo):
+    web = en_vivo
+    assert web.post(f"{URL}/orden", json={"orden": "pausar"}).status_code == 409      # nadie la graba todavía
+    assert web.post(f"{URL}/latido", json=LATIDO).json() == {"ordenes": []}
+    visto = web.como(COMPANERO).get(URL).json()["vivo"]                                # todo el equipo ve cómo va
+    assert (visto["fase"], visto["ms"], visto["equipo"], visto["microfono"]) == ("grabando", 61_000, "Celular", "Micrófono de mesa")
+    assert web.post(f"{URL}/orden", json={"orden": "pausar"}).status_code == 403       # pero no la maneja
+    assert web.como(ADMIN).post(f"{URL}/orden", json={"orden": "terminar"}).status_code == 403
+    web.como(QUIEN_GRABO)
+    assert web.post(f"{URL}/orden", json={"orden": "apagar"}).status_code == 422
+    uno = web.post(f"{URL}/orden", json={"orden": "pausar"}).json()["orden"]
+    dos = web.post(f"{URL}/orden", json={"orden": "marcar", "nota": "  el  acuerdo "}).json()["orden"]
+    assert dos > uno and web.get(URL).json()["vivo"]["ordenes_pendientes"] == 2
+    # La respuesta se perdió en la red: el latido siguiente las trae otra vez, hasta que diga cuál cumplió.
+    for _ in range(2):
+        assert [(o["orden"], o["nota"]) for o in web.post(f"{URL}/latido", json=LATIDO).json()["ordenes"]] == [("pausar", ""), ("marcar", "el acuerdo")]
+    assert [o["id"] for o in web.post(f"{URL}/latido", json=LATIDO | {"hecha": uno}).json()["ordenes"]] == [dos]
+    assert web.post(f"{URL}/latido", json=LATIDO | {"hecha": dos, "fase": "pausa"}).json() == {"ordenes": []}
+    assert web.get(URL).json()["vivo"]["fase"] == "pausa"
+
+
+def test_sin_latido_no_se_sabe_nada_y_una_orden_vieja_no_se_cumple(en_vivo):
+    web = en_vivo
+    web.post(f"{URL}/latido", json=LATIDO)
+    web.post(f"{URL}/orden", json={"orden": "terminar"})
+    web.pasan(vivo.ORDEN_VALE_S + 1)                                                   # el teléfono estuvo sin señal
+    assert web.get(URL).json()["vivo"] is None
+    assert web.post(f"{URL}/orden", json={"orden": "pausar"}).status_code == 409
+    assert web.post(f"{URL}/latido", json=LATIDO).json() == {"ordenes": []}             # volvió: aquel «terminar» ya no vale
+    web.estado.reunion.estado = "lista"                                                # terminada: deja de latir
+    assert web.post(f"{URL}/latido", json=LATIDO).json() == {"ordenes": []} and web.get(URL).json()["vivo"] is None
+    assert web.como(INVITADO).post(f"{URL}/latido", json=LATIDO).status_code == 403
+
+
+def test_los_momentos_marcados_llegan_con_el_fin_y_los_ve_quien_lee(web):
+    marcas = [{"en_ms": 90_000, "nota": " el  acuerdo "}, {"en_ms": 5000, "nota": ""}, {"en_ms": 90_000, "nota": ""}]
+    assert web.post(f"{URL}/fin", json={"trozos": 1, "duracion_ms": 1, "marcas": marcas}).status_code == 200
+    assert web.como(COMPANERO).get(URL).json()["marcas"] == [{"en_ms": 5000, "nota": ""}, {"en_ms": 90_000, "nota": "el acuerdo"}]
+    assert web.como(QUIEN_GRABO).post(f"{URL}/fin", json={"trozos": 1, "duracion_ms": 1}).status_code == 200
+    assert len(web.get(URL).json()["marcas"]) == 2                                     # un reintento sin ellas no las borra
 
 
 # --- en la plataforma ----------------------------------------------------------------------------------------------

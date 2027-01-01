@@ -177,7 +177,7 @@ export interface NodoInstitucion { id: number; nombre: string; siglas?: string; 
  *  quien trabaja ahí es de la entidad. Lo adscrito, lo desconcentrado, los programas y los proyectos son entidades con
  *  nombre propio y se quedan como están. */
 export const CATEGORIAS_UNIDAD = new Set(['alta_direccion', 'organo_linea', 'organo_apoyo', 'organo_asesoramiento', 'organo_control',
-  'organo_resolutivo', 'organo_defensa', 'unidad_organica', 'comision'])
+  'organo_resolutivo', 'organo_especializado', 'organo_defensa', 'unidad_organica', 'comision'])
 
 /** La ENTIDAD de una institución (2026-11-14, Edison ante la lista «Por institución» llena de subgerencias sueltas: «moverlas a
  *  su respectiva institución»): se sube por `parent_id` mientras el nodo sea una unidad del organigrama. La Subgerencia de

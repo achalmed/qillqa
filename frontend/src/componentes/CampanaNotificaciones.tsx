@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Portal from '@mui/material/Portal'
 import Snackbar from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
+import Box from '@mui/material/Box'
 import Badge from '@mui/material/Badge'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
@@ -33,7 +34,7 @@ import { rutaDestinoChat } from '@qillqa/rimay/publico'
 import { rutaVinculo } from '@qillqa/minka/referencias'
 import HojaDeslizable from './HojaDeslizable'
 import ListaAvisos from './ListaAvisos'
-import { agruparAvisos } from '../avisos'
+import { agruparAvisos, claseDe, NOMBRE_CLASE } from '../avisos'
 import { cadaTanto, intervaloAvisos, redHolgadaAhora } from '../ritmo.ts'
 
 export interface Aviso {
@@ -74,6 +75,7 @@ export function rutaAviso(a: { documento_id: number | null; proyecto_id?: number
   // Inteligencia Legislativa (Yachay Y2, 2026-10-28): una norma afectada, un proyecto del Congreso que cambió de estado.
   if (a.destino?.startsWith('inteligencia:norma:')) return `/inteligencia/norma/${encodeURIComponent(a.destino.slice(19))}`
   if (a.destino?.startsWith('inteligencia:pl:')) return `/inteligencia/congreso/${a.destino.slice(16).replace(/\//g, '~')}`
+  if (a.destino?.startsWith('inteligencia:cui:')) return `/inteligencia/inversion/${a.destino.slice(17)}`
   if (a.destino?.startsWith('inteligencia:nota:')) return `/inteligencia/nota/${a.destino.slice(18)}`
   // Chat (2026-10-12): una mención o un directo abren el canal en ese mensaje.
   if (a.destino?.startsWith('chat:')) return rutaDestinoChat(a.destino)
@@ -195,9 +197,15 @@ export default function CampanaNotificaciones() {
       <Portal>
       <Snackbar open={nuevo !== null} autoHideDuration={12000} onClose={() => setNuevo(null)} anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         sx={{ top: { xs: 64, sm: 72 } }}>
-        <Alert severity="info" variant="filled" onClose={() => setNuevo(null)} sx={{ maxWidth: 420, alignItems: 'center', '& .MuiAlert-message': { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }}
+        {/* Entero (2027-01-01, Edison: «salen incompletas»): de qué es, el asunto y su documento. El tope de líneas va en el
+            asunto y no en la caja del mensaje, que tiene relleno y dejaba asomar media línea cortada. */}
+        <Alert severity="info" variant="filled" onClose={() => setNuevo(null)} sx={{ width: { xs: '100%', sm: 420 }, alignItems: 'center', '& .MuiAlert-message': { flex: 1, minWidth: 0, overflowWrap: 'anywhere' } }}
           action={nuevo && rutaAviso(nuevo) ? <Button color="inherit" size="small" onClick={() => nuevo && void abrir(nuevo)}>Abrir</Button> : undefined}>
-          {nuevo && (({ titulo, detalle }) => <>{titulo}{detalle && <span style={{ display: 'block', fontWeight: 400, opacity: 0.8 }}>{detalle}</span>}</>)(agruparAvisos([nuevo])[0])}
+          {nuevo && (({ titulo, detalle }) => <>
+            <Box component="span" sx={{ display: 'block', fontSize: 12, fontWeight: 400, opacity: 0.8 }}>{NOMBRE_CLASE[claseDe(nuevo)]}</Box>
+            <Box component="span" sx={{ display: '-webkit-box', WebkitLineClamp: 10, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{titulo}</Box>
+            {detalle && <Box component="span" sx={{ display: 'block', mt: 0.25, fontSize: 12, fontWeight: 400, opacity: 0.8 }}>{detalle}</Box>}
+          </>)(agruparAvisos([nuevo])[0])}
         </Alert>
       </Snackbar>
       </Portal>

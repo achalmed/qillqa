@@ -28,12 +28,15 @@ PAQUETES_EXTERNOS = {
     "minka": {"app.plataforma": {"minka.manifiesto"}},                 # Tareas y Agenda (2026-10-22)
     "rimay": {"app.plataforma": {"rimay.manifiesto"}},                 # el chat (2026-10-22)
     "punku": {"app.plataforma": {"punku.manifiesto"}},                 # la Mesa de Partes (2026-10-22)
+    "marcadores": {"app.plataforma": {"marcadores.manifiesto"}},       # los marcadores de su dueño (bookmarks, 2026-12-24)
+    "promptlab": {"app.plataforma": {"promptlab.manifiesto"}},         # la biblioteca de prompts de su dueño (2026-12-31)
     # Gestión documental, Proyectos de ley y la Semana, con el marco documental y la edición simultánea (2026-10-22).
     "qillqasqa": {"app.plataforma": {"qillqasqa.manifiesto"}},
     # Inteligencia Legislativa (Yachay, Y1, 2026-10-27): su manifiesto y su configuración (la base y la caché que le da Qillqa).
     "yachay": {"app.plataforma": {"yachay.manifiesto", "yachay.config"}},
-    # Ruray, la base común de los editores, ya no la importa Qillqa: la usan Tullpu, Kuyuy y Awana desde sus repositorios.
-    "ruray": {},
+    # Ruray, la base común de los editores: la usan Tullpu, Kuyuy y Awana desde sus repositorios. De Qillqa, solo el
+    # anfitrión, para darle a Raphi el modelo y el intérprete del recorte (2026-12-25): uno para todos.
+    "ruray": {"app.plataforma": {"ruray.comun"}},
 }
 
 # Rendición de cuentas (Yupay) salió a su repositorio el 2026-10-22: ver PAQUETES_EXTERNOS. El Mapa y las etiquetas la usan
@@ -433,13 +436,15 @@ WEB_EXTERNOS = {"@qillqa/rikchay": {"/modulo", "/publico"}, "@qillqa/wayra": {"/
                 "@qillqa/rimay": {"/modulo", "/publico"}, "@qillqa/punku": {"/modulo", "/publico"},
                 "@qillqa/qillqasqa": {"/modulo", "/publico"},
                 # «/publico»: la pieza `normas.Vistazo` (la norma citada en un documento, 2026-11-14).
-                "@qillqa/yachay": {"/modulo", "/publico"}}
+                "@qillqa/yachay": {"/modulo", "/publico"}, "@qillqa/marcadores": {"/modulo"},
+                "@qillqa/promptlab": {"/modulo"}}
 ANTES_EN_SRC = {"@qillqa/rikchay": "componentes/fototeca", "@qillqa/wayra": "componentes/obs",
                 "@qillqa/tullpu": "componentes/fotos", "@qillqa/kuyuy": "componentes/videos",
                 "@qillqa/awana": "componentes/piezas", "@qillqa/qhawana": "componentes/observatorio",
                 "@qillqa/yupay": "componentes/rendicion", "@qillqa/minka": "componentes/tareas",
                 "@qillqa/rimay": "componentes/chat", "@qillqa/punku": "componentes/entradas",
-                "@qillqa/qillqasqa": "componentes/qillqasqa", "@qillqa/yachay": "componentes/inteligencia"}
+                "@qillqa/qillqasqa": "componentes/qillqasqa", "@qillqa/yachay": "componentes/inteligencia",
+                "@qillqa/marcadores": "componentes/marcadores", "@qillqa/promptlab": "componentes/promptlab"}
 
 
 @pytest.mark.parametrize("paquete", sorted(WEB_EXTERNOS))

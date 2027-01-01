@@ -72,6 +72,7 @@ export default function DialogoRelevo({ p, inst, abierto, alCerrar, alRelevar }:
             helperText="Se mantiene el del puesto; cámbielo solo si el nombre del cargo es otro." />
           <Typography variant="caption" color="text.secondary">
             Se mantienen la institución, el teléfono fijo y el anexo, la oficina, el lugar y las etiquetas.
+            Los documentos sin numerar que lo nombran pasan solos a quien entra.
           </Typography>
           {error && <Typography variant="body2" color="error">{error}</Typography>}
           {/* El Intro del formulario guarda. */}

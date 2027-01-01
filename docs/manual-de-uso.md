@@ -79,6 +79,16 @@ casilla aparte, no un cargo.
   correo y cargo (paso 2 de 2) y recién entra; el chip «datos pendientes» marca a quien le falta. No se
   pide a los cargos marcados en Administración → Cuentas → «Datos al primer ingreso» (de fábrica,
   Diputado). Al editar una cuenta, «Pedirle que confirme sus datos al entrar» lo vuelve a pedir.
+- **El recorrido de bienvenida**: después de sus datos, Qinti le muestra a la persona nueva el Inicio, el menú, los
+  módulos principales, los avisos y su cuenta. La primera vez no se puede saltar; dura unos dos minutos. «recorrido
+  pendiente» marca a quien aún no lo hizo. Al editar una cuenta, «Que Qinti le haga el recorrido» lo vuelve a pedir.
+- **Cuando alguien deja el despacho: Cesar** (el ícono de su fila). La ventana muestra lo que deja abierto (tareas,
+  recibidos, claves compartidas que vio) y lo que hay que hacer a mano fuera de Qillqa: sacarlo del grupo de Telegram,
+  quitar su cuenta de OpenProject, pedir la baja de su correo y recoger la credencial. Al confirmar, su acceso se
+  cierra en el acto, esté donde esté: contraseña, huella, celular y avisos. Lo que hizo se conserva con su nombre.
+  Reparta antes sus tareas y recibidos, uno por uno.
+- **Si vuelve: Reincorporar**, en la misma fila. Confirma de nuevo sus datos y pasa el recorrido. Su contraseña
+  anterior ya no sirve: déle una temporal con la llave.
 - **Módulos** (Administración → Módulos): cada uno se apaga con su interruptor y su mensaje. Apagado,
   sale del menú de todos y su página muestra el mensaje; se enciende en el mismo lugar. Gestión
   documental, Directorio y Administración no se apagan.
@@ -112,7 +122,7 @@ casilla aparte, no un cargo.
   `$RESPALDOS_DIR/cliente/qillqa/`, en el SSD externo (`QILLQA_RESPALDOS`; `--simular` dice dónde y qué, sin escribir); sin el
   SSD montado no respalda, y nunca en la laptop (2026-11-21). Los PDF y `.tex` viven en el archivo documental
   (`MDD_DOCUMENTOS`): copiarlo también a un disco externo cada cierto tiempo. `respaldo-qillqa.timer` lo
-  corre a diario a las 03:00 y poda en el SSD los volcados de más de 14 días.
+  corre a diario a las 03:00 por Waqaychay, que además lo comprueba y borra los de más de 6 días.
 - **Registros**: `api.log` (en `logs/`) (API), `web.log` (en `logs/`) y `web-build.log` (en `logs/`) (web), `colab.log` (en `logs/`) (edición
   simultánea), `arranque.log` (en `logs/`) (arranque automático); hasta la ola 9 estaban en la raíz del repo.
 - **Actualizar**: detener, traer los cambios (`git pull`), volver a `./iniciar.sh`. No reiniciar
@@ -324,8 +334,8 @@ de cada tema de Telegram:
 - `/fusionar <clave>`: el tema que sobra se cierra con su historia, y lo que aún se escriba en él entra al tema de Qillqa.
 - `/temas`: lista los temas de Qillqa con su clave.
 
-El mapa del grupo del despacho está en `docs/decisiones.md` §La estructura de temas. Un tema adoptado nunca se borra: si
-se archiva en Qillqa, en Telegram se cierra. Para ver cómo queda un tema, `POST /api/reglas/muestras?temas=agenda,pleno`
+El mapa del grupo del despacho está en `docs/decisiones.md` §La estructura de temas. El sistema nunca borra un tema adoptado: si
+se archiva en Qillqa, en Telegram se cierra. Los nueve retirados (2026-12-31 y 2027-01-01) no se vuelven a crear. Para ver cómo queda un tema, `POST /api/reglas/muestras?temas=agenda,pleno`
 manda una muestra con datos reales a esos temas, y `DELETE /api/reglas/muestras?temas=…` las retira. Sin `temas=` hay que
 pedir `todos=true` de forma expresa (si no, responde 422 y no envía nada); `simular=true` dice qué saldría y dónde, sin
 enviar. Las muestras no son parte de publicar una versión.
@@ -363,6 +373,13 @@ cualquier cosa; `scripts/telegram.sh comprobar` lo lista en «Otros grupos donde
 
 Si Telegram rechaza el token o hay un webhook puesto, la API no se cae: lo anota una vez en `logs/api.log` y reintenta
 cada minuto. Para apagar el bot, se borra `TELEGRAM_TOKEN` del `.env` y se reinicia la API.
+
+### A quién cita cada aviso de Telegram
+
+Algunos avisos terminan con el nombre de una persona, para que Telegram le avise a ella. Para cambiarlo: **Administración ›
+Bot de Telegram › Temas**, busque el tema (por ejemplo, «Documentos · Por firmar y enviar»), pulse **«Cambiar»**, encienda a quien
+corresponda y guarde. Sin nadie encendido, el aviso sale sin nombre. Vale desde el siguiente aviso, sin reiniciar; los ya
+enviados no cambian. Solo se puede citar a quien tiene su Telegram vinculado, y una cuenta cesada deja de citarse sola.
 
 ## Parte B — Uso diario
 
@@ -432,6 +449,11 @@ cada minuto. Para apagar el bot, se borra `TELEGRAM_TOKEN` del `.env` y se reini
 - **Sus travesuras**: si nadie usa la pantalla cuatro minutos hace una, y se duerme. Mover el mouse no la arregla: haga un clic,
   pulse una tecla o desplace, y todo vuelve; nada se borra. Cuatro al día como mucho. Se apagan en **Mi Qinti**; «Travesura»,
   en su panel, le pide una.
+- **Le enseña**: en su panel, «Recorrido por Qillqa» repite el recorrido de bienvenida y «Cómo se usa…» explica el
+  módulo abierto. Se avanza con «Siguiente» o con las flechas; se cierra con la × o con Escape.
+- **No tapa**: si queda encima de un texto, un campo o un botón, vuela sola a un sitio libre.
+- **Jugar**: a veces se esconde y a veces dice «¡Atrápeme!» y salta cuando la tocan; a la cuarta se deja.
+- **Su ropa** (Mi Qinti → Lleva): de fábrica no lleva nada; si quiere, lentes, chalina, lupa, boina, gorro, chullo, poncho, chullo y poncho, sombrero o corbata.
 - **Quitársela a una persona** (administración): Administración → Cuentas, el ícono del pajarito de su fila o «Editar datos».
 
 ### Proyectos de ley: título y estructura
@@ -475,6 +497,20 @@ cada minuto. Para apagar el bot, se borra `TELEGRAM_TOKEN` del `.env` y se reini
    lo hace al instante. En un documento firmado no se guarda solo: guardar anularía la firma y
    eso se decide con Guardar.
 
+### Reservar un vuelo del diputado
+
+**Gestión documental › Nuevo documento › Reservar un vuelo.** Todo está en una ventana:
+
+1. **Llame a la aerolínea.** Están el teléfono, la opción que se marca, el RUC del convenio y los datos del pasajero; un toque
+   copia cada uno. Diga la fecha, la hora y si es ida o retorno. Llegará un correo: revise los datos y confirme la reserva.
+2. **Haga la carta.** Elija el PDF de la reserva: la carta se llena con su código, vuelo, fecha, ruta y horas. Revíselos y pulse
+   «Crear la carta». Es un borrador: se genera su número y se firma como cualquier carta.
+3. **Envíela firmada.** Con la carta ya firmada aparece «Escribir el correo», que lo abre con el destinatario, el asunto y el texto.
+   Si faltan 3 días o menos para el vuelo, va con copia a la oficina de pasajes. **Adjunte usted el PDF firmado**: el enlace del
+   correo no puede llevarlo.
+
+El teléfono, el RUC, los correos y los días para la copia se cambian en «Corregir datos», ahí mismo.
+
 ### Si el documento se hizo en Word (sistema caído)
 
 Si el sistema no estuvo disponible y el oficio se redactó y numeró en Word,
@@ -514,8 +550,16 @@ formato (membrete, sello, firma) lo pone el sistema.
 
 **Enviar.** El botón «Enviar» abre la mesa de partes del destinatario (con la extensión, el panel con
 los datos aparece dentro) para hacer el envío; el documento pasa a **enviado** cuando se sube el cargo de
-recepción. En un documento interno del Congreso, «Enviar» abre el STD de la intranet (el administrador
+recepción. En un documento interno del Congreso, «Enviar» abre la vía del STD (el administrador
 fija el enlace en Administración) y pasa a enviado al registrar el n.º del STD; no lleva cargo.
+
+**Enviar o responder por el STD.** También un documento externo puede salir por el STD: elija «STD del Congreso» en
+«Enviar». Para responder a un recibido, ábralo en «Documentos Recibidos» del STD y pulse «Responder»; para un envío
+nuevo, «Nuevo» en «Documentos Enviados». Después, «Autocompletar el STD» en el panel de Qillqa llena el formulario.
+Revise el destinatario, pulse «Agregar», grabe, adjunte el firmado y envíe: eso lo hace siempre usted. «Con copia»
+queda vacía; solo va en un pedido de información. Si ya está en el STD, el icono de la extensión abre un menú para
+elegir ahí mismo el documento. Si Qillqa no dice a qué documento responde, vincúlelos en la ficha
+del recibido, en la Mesa de Partes.
 
 **Enviar a revisión.** Abre una ventana para elegir quién revisa y dejarle una nota; esa persona recibe
 el aviso y el documento queda a su cargo.
@@ -828,6 +872,18 @@ y «Abrir» para el sitio. Cualquiera del equipo (no el invitado) agrega cuentas
 claves seguras, y las edita; el administrador las elimina, ve «Quién la usó» y puede **importar** de una
 vez el archivo CSV que exportan Google Contraseñas o KeePassXC (después hay que borrar ese archivo: tiene las claves sin cifrar). Las claves se
 guardan cifradas y cada vez que alguien ve, copia o autocompleta una queda en «Quién la usó».
+
+Una cuenta personal se deja **Solo para mí** (al agregarla, o en su ficha, «Quién la ve»): nadie más la ve ni la usa, tampoco el
+administrador. Puede ocultarla quien la agregó o el administrador. Los ingresos que ve la extensión en su navegador nacen
+ocultos, salvo en los sitios donde el equipo ya tiene una cuenta; el candado de cada fila los muestra u oculta al equipo, y
+«Guardar» uno oculto crea una cuenta solo para usted.
+
+Para subir **varios accesos de una vez**, el administrador usa «Agregar» → **Con ayuda de la IA**: pega los mensajes tal como
+llegaron, copia el prompt, lo lleva a su IA y trae el YAML que devuelve (pegado o como archivo). La IA ve esas claves: use una de
+confianza y borre la conversación. Sin IA, «Descargar plantilla» trae los accesos que aún no tienen clave: se llenan y se sube el
+archivo. En los dos casos se revisa cada acceso antes de guardar; lo que **reemplaza** una clave guardada viene sin marcar. Al
+terminar, borre el archivo: tiene las claves sin cifrar.
+
 Un sitio es **una sola cuenta** aunque se entre de varias formas (con DNI, con correo, con
 usuario…): cada forma de ingreso lleva su propia clave («Editar» → «Otra forma de ingreso»).
 Con la extensión de Qillqa, al abrir la página de ingreso de un sitio guardado aparece
@@ -847,6 +903,14 @@ El botón de pantalla completa de cualquier vista previa abre el **visor complet
 zoom, girar, buscar, imprimir y descargar; a la derecha, como en Outlook, la lista de todos los
 archivos del documento (firmado, adjuntos, cargos, expediente…) para abrir cada uno ahí mismo.
 En el celular, «Abrir PDF» abre este visor y la lista sale con «Archivos».
+
+**Leer como libro.** Todo PDF de tres hojas o más trae el botón del libro abierto, en su sitio y en grande; el informe de la
+Semana de representación abre ya así. La portada va sola y después se ven dos páginas juntas que se voltean con las flechas de los lados o del teclado. En el celular se ve una página y se pasa
+con el dedo. El mismo botón devuelve la tira de hojas de siempre, en la página donde estaba. Al volver a abrir el archivo se
+recuerdan la página y el modo.
+
+**Enlaces.** En cualquier PDF, tocar una línea del índice lleva a su página (si el PDF trae el enlace) y una dirección web se
+abre en otra pestaña.
 
 En los dos, al pasar el ratón sobre un control se lee qué cambia en el papel, la opción con ★
 es la predeterminada del tipo y la vista previa se actualiza sola. «Restablecer» vuelve a los
@@ -1065,14 +1129,18 @@ institución, con los favoritos arriba y una letra por grupo.
   chat); cada dato con **Copiar**; sus etiquetas (tóquelas para filtrar) y sus notas. La estrella lo marca
   como favorito suyo (cada cuenta tiene los suyos). En el celular, la flecha de arriba vuelve a la lista;
   en la computadora, la ficha se ve al lado.
-- **Nuevo contacto o Editar**: nombre, celular, correo, institución y cargo; **Ver más** para el resto
+- **Nuevo contacto → Llenar el formulario, o Editar**: nombre, celular, correo, institución y cargo; **Ver más** para el resto
   (etiquetas, tratamiento, área, teléfono fijo, anexo, correo alterno, oficina, notas y si se sugiere al
   redactar). Toque el círculo de arriba para poner la **foto**. Si ya hay alguien con ese nombre, celular o
   correo, lo avisa con «Abrir». De quien tiene cuenta en Qillqa, el nombre, cargo, correo y celular se
   cambian en **Mi perfil** o en Administración.
 - **Etiquetas** (grupos): escríbalas en «Ver más → Etiquetas» (Enter agrega una nueva): Prensa, Comisión de
   Educación, Gobierno regional… «⋮ → Etiquetas» las renombra o las quita de todos.
-- **Importar** («⋮ → Importar contactos»): en Google Contacts, «Exportar» → vCard o CSV de Google; en el
+- **Con ayuda de la IA** («Nuevo contacto → Con ayuda de la IA»), para una persona o una lista entera: escriba la lista como la
+  tenga, o déjela en blanco si está en una foto; copie o descargue el prompt, llévelo a su IA y pegue lo que devuelva. Con
+  **Ver su foto o PDF al lado** coteja sin cambiar de ventana (no se guarda). Cada contacto dice si es nuevo o si ya está, y
+  **Corregir** abre sus datos ahí mismo; al aplicar se vuelve a revisar toda la lista.
+- **Importar un archivo** («Nuevo contacto → Importar un archivo»): en Google Contacts, «Exportar» → vCard o CSV de Google; en el
   celular, Contactos → Exportar (.vcf). Suba el archivo: antes de guardar verá cada contacto y los
   **duplicados** (mismo celular, correo o nombre, también los repetidos dentro del archivo) con
   **Fusionar** (completa lo que falta sin pisar nada), **Crear** u **Omitir**. Puede ponerle una etiqueta a
@@ -1108,10 +1176,43 @@ Agenda, que no cambia sus datos: «prefiere que la llamen por la tarde», «falt
 
 ### Organigramas
 
-En «Directorio → Jerarquía», el icono junto a una entidad abre su organigrama. Si es grande, abre
-**resumido** (la entidad y dos niveles); cada rama tiene «−» para contraerla y «+N» para desplegarla, y
-arriba a la derecha están desplegar todo, solo dos niveles, ajustar a la pantalla y el buscador de unidades
-(Enter pasa a la siguiente). «Imprimir / PDF» sale tal como se ve.
+En «Directorio → Jerarquía», el icono junto a una entidad abre su organigrama. La vista
+**Oficial** trae todos los órganos con la línea que los une (la leyenda dice qué significa cada una); la **Jerárquica**, solo la
+línea de mando; la **Funcional**, qué encarga la norma a cada órgano (tóquelo y verá con quién se relaciona); la
+**Interinstitucional**, con qué otras entidades se relaciona y qué norma lo dice; la **Histórica**, la estructura de cada documento
+cargado y qué cambió frente a otra; y la **Personalizada**, lo que usted elija. En esta, «Qué se muestra» quita clases de órgano, empieza en
+uno o escribe bajo cada nombre lo que le encarga la norma; al tocar un órgano se puede ocultar o ver solo su rama. «Guardar» le pone
+nombre: solo la ve usted, en todos sus equipos. «+ 5 órganos» abre una rama y «Plegar», al pasar por la caja, la cierra; arriba a la derecha están ver entero,
+abrir todo y solo dos niveles, y a la izquierda el buscador (Intro pasa al siguiente). Al tocar un órgano se abre a su lado qué
+hace y de quién depende. **Fuera del organigrama** nombra lo que el Directorio guarda bajo la entidad y no es parte de ella.
+«Imprimir o guardar» da una hoja A4, A3 u oficio, o un SVG, tal como se ve. Bajo el nombre dice contra qué documento se cotejó.
+
+### Membrete y pie: el nombre del año, el contacto y el logo (2026-12-29)
+
+«Gestión documental → **Membrete y pie**» (lo cambia quien administra):
+
+- **Nombre del año y del decenio**: uno por año. Escriba el de 2027 cuando se publique: los documentos con fecha de 2027 lo llevan
+  solos y los de 2026 conservan el suyo. Sin registrar, sale el del año anterior. Un decenio vacío no se imprime.
+- **Contacto del pie**: correo, dirección (cada renglón sale en su línea), celular y teléfono. Lo que quede vacío no se imprime.
+- **Logo del pie**: «Cambiar logo», «Volver al original» o apagar «Imprimir el logo».
+
+A la derecha, la vista previa de cada año. El contacto y el logo rigen en todo PDF que se genere desde ese momento, también al volver
+a generar uno anterior. Vale para oficios, proyectos de ley y el informe de la Semana.
+
+### Vigencias: qué actualizar y cuándo
+
+En «Directorio → **Vigencias**», **Qué actualizar** ordena lo urgente: vencido, por vencer, por revisar, sin fecha y lo que falta.
+**Actualizar** da dos caminos: **Con formulario**, o **Con ayuda de IA** (copie el prompt, péguelo en su asistente, traiga el
+resultado y verá qué cambia antes de guardar). Si el dato sigue igual, «⋯ → Lo comprobé hoy y sigue igual».
+
+- **Por revisar**: lo hallado en El Peruano y gob.pe, y las oficinas que nombró un documento recibido y no cuadran con el organigrama.
+  Nada entra solo: cárguelo, marque **Ya está** o **Descartar**. Una oficina se resuelve con **Agregar**, **Actualizar** o **Con el prompt**.
+- **Documentos**: qué pide la norma a cada tipo de entidad, con su artículo.
+- **Frecuencias**: cada cuánto se revisa cada dato, y los interruptores de la búsqueda diaria.
+- **En la ficha**, «Vigencia de los datos» muestra lo mismo de esa entidad. «⋯ → Ajustar a mano» dice si un documento le toca o no.
+- **Clasificar entidades** (Instituciones, ⋮, solo administración) propone nombre, tipo y adscripción con su norma; se aplica lo marcado.
+- **Enlazar relaciones** (en el mismo menú) muestra las fichas que un dato nombra sin llevar a ellas. Toque una para leer cada dato y
+  desmarque lo que no corresponda. Conviene abrirla después de cargar un documento.
 
 ### Distritos y aniversarios
 
@@ -1190,16 +1291,11 @@ Lo que solo pasó el plazo que sugirió Qillqa queda como **demorado**, aparte.
   documento ya está en el acervo, qué normas cita y con qué vigencia, y, si trae un proyecto de ley, su ficha del Congreso
   con su estado; «Estudiar este documento» abre el laboratorio de Yachay con ese documento puesto. La
   ficha de un caso «Proyecto de ley» enlaza la ficha del Congreso: no se crean dos.
-- **Generador de prompts** (Inicio → «Generador de prompts»): todos los prompts del despacho por categoría (recepción,
-  inversión, presupuesto, Inteligencia Legislativa, informes, pedidos, gestión, fiscalización, representación, ciudadanía,
-  correspondencia, contrataciones, emergencias, datos, seguimiento, prensa), con su finalidad, su versión y si está en
-  este equipo; se buscan, se copian o se descargan, y «Ir donde se usa» lleva a la pantalla que arma su contexto. Los
-  filtros son el panel común (a la izquierda en la PC; «Filtros» en el celular): categoría, módulo, sobre qué trabaja,
-  para qué documentos, qué lleva en su contexto, estado y si está en este equipo, cada opción con cuántos prompts deja
-  (la búsqueda cuenta). La estrella de cada fila lo pone en «Mis favoritos» (de cada cuenta); lo elegido se guarda como
-  consulta y viaja en el enlace. Al llegar desde un documento, empieza con los recomendados para él. «Agregar un prompt»
-  guarda uno del equipo en Qillqa (categoría, nombre, finalidad, texto y pantalla donde se usa) y avisa si ya hay uno
-  parecido; sale como «Del equipo» y quien lo agregó lo cambia o lo quita desde el menú de su fila.
+- **PromptLab** (solo para su dueño; no aparece a nadie más): su biblioteca de prompts, sobre los archivos de la carpeta. Se busca por
+  contenido, se filtra y se agrupa en colecciones. Cada prompt se llena como un formulario y se copia listo; también se edita, se
+  mejora con la IA que use, se relaciona con otros y vuelve a cualquier versión. «Ordenar» muestra lo parecido, lo incompleto y lo
+  que cita algo que ya no existe. Lo eliminado va a la Papelera. Si el archivo cambió por fuera mientras lo editaba, ofrece unir las
+  dos ediciones. En cada módulo, «Copiar el prompt» sigue igual y toma siempre la última versión guardada.
 - **Copiar y exportar tablas**: junto a cada tabla (el cuadro de casos, la tabla dinámica, el seguimiento de enviados, la
   matriz de hallazgos de Yachay) hay un menú para copiarla con columnas (Excel, Calc, Word), copiarla
   en Markdown o descargarla en Excel, CSV o Markdown. Lo que se exporta es lo que se ve, con los filtros puestos.
@@ -1454,8 +1550,8 @@ lo confirmado y lo por confirmar que se ve.
 **Ver la agenda en el celular o en Google Calendar**: «⋮ → Ver en otro calendario» da una dirección
 personal para suscribirse (Google Calendar: «Otros calendarios → Desde URL»; Outlook: «Suscribirse
 desde la web»; también Super Productivity → Calendarios). Es de solo lectura y se actualiza sola; si se
-filtra, «Renovar». **Importar**: un `.ics` («⋮ → Importar un .ics») o, en Tareas, el respaldo de
-**Super Productivity** («⋮ → Importar de Super Productivity»: en esa aplicación, Ajustes →
+filtra, «Renovar». **Importar**: un `.ics` («Agendar → Importar un archivo») o, en Tareas, el respaldo de
+**Super Productivity** («Nueva tarea → Importar un archivo»: en esa aplicación, Ajustes →
 Sincronización y exportación → Exportar datos). Las dos importaciones muestran primero qué traerían y no
 repiten lo ya importado.
 
@@ -1605,6 +1701,17 @@ mismo en todos los módulos:
 5. **Aplicar** solo llena el formulario; nada se guarda hasta que pulse **Guardar** (o Registrar,
    Agendar) como siempre. Lo que el pegado propone además (crear el evento en la Agenda, vincular
    el recibido que responde, la tarea de revisión) va con su casilla.
+
+**Agendar con el documento a la vista** (desde el 2026-12-31): en la Agenda, **Agendar → Con ayuda de la IA → Pegar la
+respuesta** permite adjuntar el oficio, la invitación o la citación (PDF, Word o foto; es opcional). Al pulsar **Leer** se abre
+**Revisar antes de agendar**:
+
+- A la izquierda, el documento; a la derecha, las actividades. En el celular se alternan con **Datos** y **Documento**.
+- **Corregir** abre el formulario de cada actividad: qué, tipo, estado, fechas (con **Hasta el** si dura varios días), lugar, notas,
+  responsable y quién va. Desmarque la que no quiera agendar.
+- Si la actividad ya está en la Agenda, se actualiza y no se duplica: se ve el antes y el después, con una casilla por cambio.
+- El documento queda registrado en la Mesa de Partes y unido a la actividad. Revise ahí mismo su número, asunto, remitente y
+  fecha, o apague **Registrar en la Mesa de Partes al agendar**. Si ya estaba registrado, solo se vincula.
 
 **Enviar a las copias** (desde el 2026-11-12): en «Enviar», la lista «A quién se envía» trae el destinatario y cada copia,
 y «Mesa de partes» muestra la de cada uno. Con cada entrega (un cargo o un envío marcado) el grupo recibe el aviso
@@ -2069,32 +2176,36 @@ correo.
 
 ### Sin conexión: qué se ve y qué se puede hacer
 
-Si se va la señal o la laptop que hace de servidor, el sistema **no se pone en blanco**: abre igual y cada
-pantalla muestra lo último que se vio en ese equipo (bandeja, documentos, Mesa de Partes, agenda, tareas, chat,
-contactos, proyectos, semanas, inicio y avisos). No sale ningún aviso mientras solo se mira: la franja «Sin
-conexión · mostrando lo guardado a las 09:41» la ve **solo el administrador**. A los demás, si algo suyo espera
-para enviarse, un ícono discreto de nube con flecha en la barra de arriba (al pasar el cursor dice cuántos
-cambios esperan).
+Cada equipo **guarda solo una copia de Qillqa**: la aplicación entera y los datos de sus pantallas (bandeja, documentos, Mesa de
+Partes, agenda, tareas, chat, Directorio, proyectos, hojas, semanas y rendiciones), aunque no se hayan abierto. Empieza unos segundos
+después de entrar, sigue mientras Qillqa está a la vista y se pone al día cada veinte minutos con lo que cambió. Los PDF se guardan
+al final, los de documentos y los más recientes primero, hasta donde alcance el espacio; en el celular, solo con wifi.
 
-- **Se puede**, y se guarda en el equipo hasta que vuelva («Se guardará cuando vuelva la conexión»): escribir
-  y guardar en el editor (también el guardado automático), escribir en el chat, **comentar** una tarea u
-  **observar** un documento, **crear una tarea** (con el formulario o la línea rápida; «mañana» cuenta desde el
-  día en que se escribió) y **anotar una actuación**. Todo eso se ve en su lugar como «En espera».
-- **Ver los PDF**: los que se abrieron antes y, si el equipo tiene una **carpeta sincronizada** (opción
-  Sincronizar), todos los que hay en ella, también los de Mesa de Partes: se abren directamente de la carpeta.
-  Si Chrome pide permiso, sale «Abrir carpeta»; con «Permitir siempre» no vuelve a preguntar.
-- **Necesita el servidor**: numerar, cambiar de estado, compilar el PDF, subir el firmado o cualquier archivo.
-  El sistema lo dice en una línea y ofrece **«Hacerlo al volver»**: cuando haya conexión aparece arriba
-  «Ya hay conexión · Numerar Oficio…» con **Hacer ahora** (abre el documento y empieza la numeración, que pide
-  la revisión de siempre).
-- Lo que nunca se abrió en ese equipo no está guardado (una tarea nunca abierta muestra lo que su lista sabe
-  de ella).
-- Al volver la conexión lo pendiente se envía solo y una línea arriba dice cuántos cambios salieron. **Nada se
-  pierde**: si alguien guardó el mismo documento entretanto, sus cambios quedan apartados en el documento
-  («Cargar mis cambios»); si el servidor no aceptó algo (por ejemplo, la tarea ya no existe), queda en «No
-  enviados» (botón **Ver**) con su texto para copiarlo.
-- Al **cerrar sesión** se borra lo guardado en el navegador, y lo de una cuenta nunca se muestra a otra (la
-  carpeta sincronizada tampoco: solo la usa la cuenta que sincronizó).
+En **Mi perfil → Trabajar sin conexión** se ve cómo va: «Este equipo está listo» y a qué hora se guardó. Al tocarlo se guarda todo
+en ese momento, también con los datos del celular. Conviene hacerlo antes de un viaje.
+
+Debajo, **Qué se guarda sin conexión** deja elegir los módulos de ese equipo y si se bajan los PDF. Al apagar uno, su copia se
+borra de ahí; en el servidor no cambia nada.
+
+Si se va la señal o la laptop que hace de servidor, Qillqa **abre igual** y muestra lo guardado, incluso si la sesión ya venció (hasta
+treinta días después). Al volver el servidor pide ingresar y regresa a la misma pantalla. Quien **cerró su sesión** sí necesita el
+servidor para entrar. No sale ningún aviso mientras solo se mira: la franja «Sin conexión · mostrando lo guardado a las 09:41» la ve
+**solo el administrador**. A los demás, si algo suyo espera para enviarse, un ícono discreto de nube con flecha en la barra de arriba.
+
+- **Se puede**, y se envía solo al volver: escribir y guardar en el editor, escribir en el chat, **crear, marcar y editar tareas**
+  (también moverlas en el tablero y la matriz), **crear y editar actividades de la Agenda**, **escribir en las Hojas**, comentar una
+  tarea, observar un documento, anotar una actuación y marcar si un recibido requiere atención. Se ve ya hecho en la pantalla.
+- **Ver los PDF** guardados y, si el equipo tiene una **carpeta sincronizada** (opción Sincronizar), todos los que hay en ella. Si
+  Chrome pide permiso, sale «Abrir carpeta»; con «Permitir siempre» no vuelve a preguntar.
+- **Necesita el servidor**: numerar, cambiar de estado un documento, compilar el PDF, subir el firmado o cualquier archivo, y lo que
+  avisa a otros. El sistema lo dice en una línea y ofrece **«Hacerlo al volver»**: cuando haya conexión aparece arriba «Ya hay
+  conexión · Numerar Oficio…» con **Hacer ahora** (abre el documento y empieza la numeración, que pide la revisión de siempre).
+- **Nada se pierde**: si alguien guardó el mismo documento entretanto, sus cambios quedan apartados en el documento («Cargar mis
+  cambios»); si el servidor no aceptó otra cosa, porque alguien la cambió antes o ya no existe, queda en «No enviados» (botón **Ver**)
+  con su texto para copiarlo.
+- **Cerrar sesión no borra lo guardado**, y lo de una cuenta nunca se muestra a otra. En un equipo prestado, bórrelo con «Borrar los
+  datos de este equipo» en Mi perfil. En el teléfono, lo guardado está en Chrome, que es quien abre la aplicación: borrar los datos
+  de Chrome también lo borra, y se vuelve a guardar al entrar.
 
 ### Si algo no funciona
 

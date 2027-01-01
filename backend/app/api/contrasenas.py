@@ -7,10 +7,16 @@ o KeePassXC, que permita incluso autocompletar el acceso»).
 - `GET /sitio?host=` da las cuentas de un sitio para que la extensión ofrezca autocompletar el
   ingreso en cualquier mesa de partes guardada (extension/).
 - `POST /importar` toma el CSV que exportan Google Contraseñas o KeePassXC.
+- `/yaml/*` (2026-12-29): el prompt para una IA, la plantilla por llenar, y revisar y subir el YAML
+  (servicios/contrasenas_yaml.py).
 
 Permisos: todo el equipo menos el invitado ve, copia, usa, agrega y edita (2026-10-22, Edison: «que la
 contraseña se pueda agregar por cualquier usuario»; antes, decisión del 2026-10-08, solo el administrador
 agregaba y editaba). Solo el administrador borra, importa el CSV y ve quién usó cada cuenta.
+
+«Solo para mí» (2026-12-29, Edison: «se están registrando mis cuentas personales»): una cuenta con `privada_de` solo
+existe para esa persona; para los demás, administradores incluidos, responde 404. Lo que ve la extensión se le enseña al
+equipo solo si el sitio ya tiene una cuenta del equipo, salvo que quien ingresó diga otra cosa (`observada_del_equipo`).
 """
 
 import copy
@@ -18,7 +24,7 @@ import csv
 import io
 import re
 import uuid
-from urllib.parse import urlparse
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -29,7 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import obtener_sesion
 from app.modelos import AccesoCredencial, Credencial, Institucion, Usuario
 from app.seguridad import usuario_actual
-from app.servicios import boveda
+from app.servicios import boveda, contrasenas_yaml
+from app.servicios.contrasenas_yaml import host_de, mismo_sitio
 
 router = APIRouter(prefix="/api/contrasenas", tags=["contraseñas"])
 
@@ -46,19 +53,25 @@ def solo_admin(usuario: Usuario) -> None:
         raise HTTPException(403, "Solo el administrador puede cambiar las contraseñas guardadas.")
 
 
-def host_de(url: str) -> str:
-    """«https://www.mesa.gob.pe/ingreso» → «mesa.gob.pe» (sin www, en minúsculas). Pura."""
-    try:
-        h = (urlparse(url if "//" in url else f"//{url}").hostname or "").lower()
-    except ValueError:
-        return ""
-    return h[4:] if h.startswith("www.") else h
+# --- quién ve cada cuenta ---------------------------------------------------------------------
+def la_ve(c: Credencial, usuario: Usuario | None) -> bool:
+    """Las del equipo, todos; una «Solo para mí», su dueño y nadie más. Pura."""
+    return c.privada_de is None or (usuario is not None and c.privada_de == usuario.id)
 
 
-def mismo_sitio(a: str, b: str) -> bool:
-    """El mismo dominio o uno es subdominio del otro (sso.mesa.gob.pe ~ mesa.gob.pe). Pura."""
-    a, b = host_de(a) or a, host_de(b) or b
-    return bool(a and b) and (a == b or a.endswith(f".{b}") or b.endswith(f".{a}"))
+def la_gobierna(c: Credencial, usuario: Usuario) -> bool:
+    """Borrarla y ver quién la usó: el administrador o el dueño de una «Solo para mí»."""
+    return la_ve(c, usuario) and (usuario.rol == "administrador" or c.privada_de == usuario.id)
+
+
+def cambia_visibilidad(c: Credencial, usuario: Usuario) -> bool:
+    """Quitarle una cuenta al equipo: solo el administrador, su dueño o quien la agregó."""
+    return la_ve(c, usuario) and (usuario.rol == "administrador" or usuario.id in (c.privada_de, c.creado_por))
+
+
+async def _visibles(sesion: AsyncSession, usuario: Usuario | None) -> list[Credencial]:
+    """Las que ve esa persona; sin persona, solo las del equipo."""
+    return [c for c in (await sesion.execute(select(Credencial).order_by(Credencial.id))).scalars() if la_ve(c, usuario)]
 
 
 # --- formas de ingreso ------------------------------------------------------------------------
@@ -101,7 +114,7 @@ def nuevo_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
-def resumen(c: Credencial, institucion: str = "", quien: str = "") -> dict:
+def resumen(c: Credencial, institucion: str = "", quien: str = "", usuario: Usuario | None = None) -> dict:
     return {
         "id": c.id, "nombre": c.nombre, "url": c.url, "host": host_de(c.url), "usuario": c.usuario,
         "tiene_clave": any(i.get("cifrada") for i in ingresos_de(c)), "notas": c.notas, "categoria": c.categoria or "",
@@ -110,24 +123,26 @@ def resumen(c: Credencial, institucion: str = "", quien: str = "") -> dict:
         "favorita": bool(c.favorita), "institucion_id": c.institucion_id, "institucion": institucion,
         "actualizado_en": c.actualizado_en.isoformat() if c.actualizado_en else None, "actualizado_por": quien,
         "ultimo_uso": c.ultimo_uso.isoformat() if c.ultimo_uso else None,
+        "solo_yo": c.privada_de is not None, "cambia_visibilidad": usuario is not None and cambia_visibilidad(c, usuario),
     }
 
 
-async def _todas(sesion: AsyncSession) -> list[dict]:
+async def _todas(sesion: AsyncSession, usuario: Usuario | None = None) -> list[dict]:
     filas = (await sesion.execute(
         select(Credencial, Institucion.nombre, Usuario.nombres, Usuario.apellidos)
         .outerjoin(Institucion, Institucion.id == Credencial.institucion_id)
         .outerjoin(Usuario, Usuario.id == Credencial.actualizado_por)
         .order_by(Credencial.favorita.desc(), func.lower(Credencial.nombre))
     )).all()
-    return [resumen(c, inst or "", f"{n or ''} {a or ''}".strip()) for c, inst, n, a in filas]
+    return [resumen(c, inst or "", f"{n or ''} {a or ''}".strip(), usuario) for c, inst, n, a in filas if la_ve(c, usuario)]
 
 
-async def para_sitio(sesion: AsyncSession, url_o_host: str, institucion_ids: list[int] | None = None) -> list[dict]:
-    """Las cuentas de un sitio (o de esas instituciones): la extensión y la ventana de apoyo."""
+async def para_sitio(sesion: AsyncSession, url_o_host: str, institucion_ids: list[int] | None = None,
+                     usuario: Usuario | None = None) -> list[dict]:
+    """Las cuentas de un sitio (o de esas instituciones): la extensión y la ventana de apoyo. Sin `usuario`, las del equipo."""
     ids = institucion_ids or []
     salida = []
-    for c in (await sesion.execute(select(Credencial))).scalars():
+    for c in await _visibles(sesion, usuario):
         if (c.institucion_id in ids) or (url_o_host and c.url and mismo_sitio(c.url, url_o_host)):
             salida.append(resumen(c))
     return salida
@@ -153,13 +168,13 @@ CREDENCIALES_V1 = _credenciales_v1()
 @router.get("")
 async def listar(usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> list[dict]:
     no_invitado(usuario)
-    return await _todas(sesion)
+    return await _todas(sesion, usuario)
 
 
 @router.get("/sitio")
 async def de_un_sitio(host: str, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> list[dict]:
     no_invitado(usuario)
-    return await para_sitio(sesion, host)
+    return await para_sitio(sesion, host, usuario=usuario)
 
 
 class Ingreso(BaseModel):
@@ -181,6 +196,8 @@ class DatosCredencial(BaseModel):
     notas: str = ""
     categoria: str = ""
     favorita: bool = False
+    # Solo al crear; después se cambia con PATCH /{cid}/visibilidad.
+    solo_yo: bool = False
 
 
 def _aplicar(c: Credencial, d: DatosCredencial, usuario: Usuario) -> None:
@@ -218,17 +235,17 @@ async def crear(d: DatosCredencial, usuario: Usuario = Depends(usuario_actual), 
     no_invitado(usuario)
     if not (d.nombre.strip() or d.url.strip()):
         raise HTTPException(422, "Ponga al menos un nombre o la dirección del sitio.")
-    c = Credencial()
+    c = Credencial(creado_por=usuario.id, privada_de=usuario.id if d.solo_yo else None)
     _aplicar(c, d, usuario)
     sesion.add(c)
     await sesion.commit()
     await sesion.refresh(c)
-    return resumen(c)
+    return resumen(c, usuario=usuario)
 
 
-async def _cargar(sesion: AsyncSession, cid: int) -> Credencial:
+async def _cargar(sesion: AsyncSession, cid: int, usuario: Usuario) -> Credencial:
     c = await sesion.get(Credencial, cid)
-    if c is None:
+    if c is None or not la_ve(c, usuario):
         raise HTTPException(404, "Esa cuenta no existe.")
     return c
 
@@ -236,19 +253,22 @@ async def _cargar(sesion: AsyncSession, cid: int) -> Credencial:
 @router.put("/{cid}")
 async def editar(cid: int, d: DatosCredencial, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     no_invitado(usuario)
-    c = await _cargar(sesion, cid)
+    c = await _cargar(sesion, cid, usuario)
     _aplicar(c, d, usuario)
     await sesion.commit()
     # La base recalcula actualizado_en (onupdate): se relee antes de responder (si no, leerlo
     # aquí dispara una consulta fuera de su contexto asíncrono: MissingGreenlet).
     await sesion.refresh(c)
-    return resumen(c)
+    return resumen(c, usuario=usuario)
 
 
 @router.delete("/{cid}")
 async def borrar(cid: int, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
-    solo_admin(usuario)
-    await sesion.delete(await _cargar(sesion, cid))
+    no_invitado(usuario)
+    c = await _cargar(sesion, cid, usuario)
+    if not la_gobierna(c, usuario):
+        solo_admin(usuario)
+    await sesion.delete(c)
     await sesion.commit()
     return {"ok": True}
 
@@ -261,7 +281,7 @@ async def revelar(
     """La clave en claro de una forma de ingreso (la primera si no se dice cuál): ver, copiar o
     autocompletar. Cada vez queda registrada."""
     no_invitado(usuario)
-    c = await _cargar(sesion, cid)
+    c = await _cargar(sesion, cid, usuario)
     lista = ingresos_de(c)
     elegido = next((i for i in lista if i["id"] == ingreso), lista[0] if lista else None)
     if elegido is None:
@@ -278,7 +298,9 @@ async def revelar(
 
 @router.get("/{cid}/accesos")
 async def accesos(cid: int, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> list[dict]:
-    solo_admin(usuario)
+    no_invitado(usuario)
+    if not la_gobierna(await _cargar(sesion, cid, usuario), usuario):
+        solo_admin(usuario)
     filas = (await sesion.execute(
         select(AccesoCredencial, Usuario.nombres, Usuario.apellidos)
         .join(Usuario, Usuario.id == AccesoCredencial.usuario_id)
@@ -332,7 +354,7 @@ async def importar(
         filas = leer_csv((await archivo.read()).decode("utf-8", "replace"))
     except (ValueError, csv.Error) as error:
         raise HTTPException(422, str(error))
-    existentes = list((await sesion.execute(select(Credencial))).scalars())
+    existentes = await _visibles(sesion, None)   # se importa para el equipo: no toca las «Solo para mí»
     creadas = actualizadas = 0
     for f in filas:
         url = f["url"] if f["url"].startswith(("http://", "https://")) else (f"https://{f['url']}" if f["url"] else "")
@@ -356,7 +378,7 @@ async def importar(
             if not simular:
                 c = Credencial(
                     nombre=(f["nombre"] or host_de(url))[:200], url=url[:500], notas=f["notas"],
-                    categoria=f["categoria"][:60], actualizado_por=usuario.id,
+                    categoria=f["categoria"][:60], actualizado_por=usuario.id, creado_por=usuario.id,
                 )
                 sincronizar(c, [{"id": nuevo_id(), "tipo": tipo_de(f["usuario"]), "usuario": f["usuario"][:200], "cifrada": boveda.cifrar(f["clave"])}])
                 sesion.add(c)
@@ -366,20 +388,138 @@ async def importar(
     return {"simulado": simular, "leidas": len(filas), "creadas": creadas, "actualizadas": actualizadas}
 
 
+# --- subir un YAML, con ayuda de IA o llenando la plantilla (2026-12-29): servicios/contrasenas_yaml.py ---------------
+
+ACCIONES_YAML = ("crear", "agregar", "poner", "reemplazar")
+
+
+class YamlTexto(BaseModel):
+    # Sin tope aquí: el 422 de pydantic devolvería lo pegado, con las claves. Lo pone `contrasenas_yaml.leer`.
+    texto: str = ""
+
+
+class FilaElegida(BaseModel):
+    fila: int
+    # Lo que la persona vio al revisar: una clave solo se reemplaza si se le avisó que se reemplazaba.
+    accion: Literal["crear", "agregar", "poner", "reemplazar"]
+
+
+class YamlAplicar(YamlTexto):
+    elegidas: list[FilaElegida] = Field(default_factory=list, max_length=contrasenas_yaml.MAX_FILAS)
+
+
+def _en_claro(cifrada: str) -> str | None:
+    try:
+        return boveda.descifrar(cifrada or "")
+    except ValueError:
+        return None
+
+
+async def _para_planear(sesion: AsyncSession, bloquear: bool = False) -> tuple[dict[str, Credencial], list[dict]]:
+    # Solo las del equipo: el prompt se pega en una IA y lo subido es para todos.
+    consulta = select(Credencial).where(Credencial.privada_de.is_(None)).order_by(Credencial.id)
+    filas = {str(c.id): c for c in (await sesion.execute(consulta.with_for_update() if bloquear else consulta)).scalars()}
+    return filas, [{"ref": ref, "nombre": c.nombre, "url": c.url, "ingresos": [
+        {"id": i["id"], "usuario": i.get("usuario") or "", "clave": _en_claro(i.get("cifrada", ""))} for i in ingresos_de(c)]}
+        for ref, c in filas.items()]
+
+
+def _leer_yaml(texto: str) -> list[dict]:
+    try:
+        return contrasenas_yaml.leer(texto)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.get("/yaml/prompt")
+async def prompt_yaml(usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """El prompt para la IA, con las cuentas que ya están (sin usuarios ni claves), y la plantilla de lo que falta."""
+    solo_admin(usuario)
+    cuentas = await _todas(sesion)
+    return {"prompt": contrasenas_yaml.prompt(cuentas), "marca": contrasenas_yaml.MARCA_MENSAJES,
+            "plantilla": contrasenas_yaml.plantilla(cuentas),
+            "sin_clave": sum(1 for c in cuentas for i in c["ingresos"] if not i["tiene_clave"])}
+
+
+@router.post("/yaml/analizar")
+async def analizar_yaml(d: YamlTexto, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Qué haría cada fila con lo guardado. No guarda nada y no devuelve ninguna clave."""
+    solo_admin(usuario)
+    filas = _leer_yaml(d.texto)
+    _, cuentas = await _para_planear(sesion)
+    return {"filas": contrasenas_yaml.planear(filas, cuentas)}
+
+
+@router.post("/yaml/aplicar")
+async def aplicar_yaml(d: YamlAplicar, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Guarda las filas elegidas, todas o ninguna. Si lo guardado cambió desde la revisión, 409."""
+    solo_admin(usuario)
+    filas = _leer_yaml(d.texto)
+    elegidas = {e.fila: e.accion for e in d.elegidas}
+    if not elegidas or any(n < 0 or n >= len(filas) for n in elegidas):
+        raise HTTPException(422, "Elija al menos un acceso de la revisión.")
+    orden = sorted(elegidas)
+    objetos, cuentas = await _para_planear(sesion, bloquear=True)
+    plan = contrasenas_yaml.planear([filas[n] for n in orden], cuentas)
+    if any(p["accion"] not in ACCIONES_YAML or (p["accion"] == "reemplazar" and elegidas[n] != "reemplazar")
+           for n, p in zip(orden, plan, strict=True)):
+        raise HTTPException(409, "Las cuentas cambiaron desde que revisó. Vuelva a revisar.")
+    cuenta = dict.fromkeys(ACCIONES_YAML, 0)
+    for n, p in zip(orden, plan, strict=True):
+        f = filas[n]
+        cifrada = boveda.cifrar(f["clave"])
+        nuevo = {"id": nuevo_id(), "tipo": tipo_de(f["usuario"]), "usuario": f["usuario"][:200], "cifrada": cifrada}
+        if p["accion"] == "crear":
+            c = objetos[p["ref"]] = Credencial(nombre=p["nombre"][:200], url=p["url"][:500], notas="", categoria="", creado_por=usuario.id)
+            sincronizar(c, [nuevo])
+            sesion.add(c)
+        else:
+            c = objetos[p["ref"]]
+            lista = ingresos_de(c)
+            if p["accion"] == "agregar":
+                lista.append(nuevo)
+            else:
+                next(i for i in lista if i["id"] == p["ingreso"])["cifrada"] = cifrada
+            sincronizar(c, lista)
+        # Lo demás solo llena lo que está vacío.
+        c.url = c.url or p["url"][:500]
+        c.notas = c.notas or f["notas"]
+        c.categoria = c.categoria or f["categoria"][:60]
+        c.actualizado_por = usuario.id
+        cuenta[p["accion"]] += 1
+    await sesion.commit()
+    return cuenta
+
+
 @router.patch("/{cid}/favorita")
 async def marcar_favorita(cid: int, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     no_invitado(usuario)
-    c = await _cargar(sesion, cid)
+    c = await _cargar(sesion, cid, usuario)
     c.favorita = not c.favorita
     await sesion.commit()
     return {"favorita": c.favorita}
 
 
+class Visibilidad(BaseModel):
+    solo_yo: bool
+
+
+@router.patch("/{cid}/visibilidad")
+async def cambiar_visibilidad(cid: int, d: Visibilidad, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """«Solo para mí» o de todo el equipo."""
+    no_invitado(usuario)
+    c = await _cargar(sesion, cid, usuario)
+    if not cambia_visibilidad(c, usuario):
+        raise HTTPException(403, "Solo quien agregó la cuenta o el administrador puede ocultarla.")
+    c.privada_de = usuario.id if d.solo_yo else None
+    await sesion.commit()
+    return {"solo_yo": d.solo_yo}
+
+
 @router.get("/categorias/todas")
 async def categorias(usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> list[str]:
     no_invitado(usuario)
-    filas = await sesion.execute(select(Credencial.categoria).where(Credencial.categoria != "").distinct())
-    return sorted(r[0] for r in filas)
+    return sorted({c.categoria for c in await _visibles(sesion, usuario) if c.categoria})
 
 
 
@@ -414,8 +554,27 @@ async def _observadas(sesion: AsyncSession) -> tuple[Ajuste, list]:
     return fila, copy.deepcopy(list((fila.valor or {}).get("lista") or []))
 
 
-def _publica(o: dict) -> dict:
-    return {k: v for k, v in o.items() if k != "clave"}
+def es_de(o: dict, usuario: Usuario) -> bool:
+    """Quién ingresó. Las de antes del 2026-12-29 solo guardaron el nombre."""
+    return o["visto_por_id"] == usuario.id if o.get("visto_por_id") else o.get("visto_por") == usuario.nombre_completo
+
+
+def observada_del_equipo(o: dict, urls_equipo: list[str]) -> bool:
+    """La ve el equipo: lo que eligió quien ingresó o, si no eligió, si el sitio ya tiene una cuenta del equipo. Pura."""
+    if o.get("equipo") is not None:
+        return bool(o["equipo"])
+    return any(mismo_sitio(u, o["host"]) for u in urls_equipo)
+
+
+async def _urls_equipo(sesion: AsyncSession) -> list[str]:
+    return [c.url for c in await _visibles(sesion, None) if c.url]
+
+
+def _pendiente(lista: list, oid: str, usuario: Usuario, urls_equipo: list[str]) -> dict:
+    o = next((x for x in lista if x["id"] == oid and x["estado"] == "pendiente"), None)
+    if o is None or not (es_de(o, usuario) or observada_del_equipo(o, urls_equipo)):
+        raise HTTPException(404, "Esa observación ya no está pendiente.")
+    return o
 
 
 @router.post("/observadas")
@@ -425,7 +584,8 @@ async def observar(d: Observacion, usuario: Usuario = Depends(usuario_actual), s
     if usuario.rol == "invitado" or not d.clave.strip():
         return {"estado": "ignorado"}
     host = host_de(d.url or d.host) or d.host.lower()
-    for c in (await sesion.execute(select(Credencial))).scalars():
+    # Solo contra lo que esa persona ve: «igual» delataría la clave de una cuenta ajena «Solo para mí».
+    for c in await _visibles(sesion, usuario):
         if c.url and mismo_sitio(c.url, host):
             for ing in ingresos_de(c):
                 if (ing.get("usuario") or "").strip().lower() == d.usuario.strip().lower():
@@ -436,9 +596,10 @@ async def observar(d: Observacion, usuario: Usuario = Depends(usuario_actual), s
                         pass
                     break
     fila, lista = await _observadas(sesion)
-    # Una observación igual (host + usuario + clave) no se repite.
+    # Una observación igual (host + usuario + clave) no se repite entre las que esa persona ve.
+    urls = await _urls_equipo(sesion)
     for o in lista:
-        if o["host"] == host and o["usuario"] == d.usuario.strip() and o["estado"] == "pendiente":
+        if (es_de(o, usuario) or observada_del_equipo(o, urls)) and o["host"] == host and o["usuario"] == d.usuario.strip() and o["estado"] == "pendiente":
             try:
                 if _boveda.descifrar(o["clave"]) == d.clave:
                     return {"estado": "pendiente"}
@@ -446,7 +607,7 @@ async def observar(d: Observacion, usuario: Usuario = Depends(usuario_actual), s
                 pass
     lista.append({
         "id": _uuid.uuid4().hex[:12], "host": host, "url": d.url[:500], "usuario": d.usuario.strip(),
-        "clave": _boveda.cifrar(d.clave), "visto_por": usuario.nombre_completo,
+        "clave": _boveda.cifrar(d.clave), "visto_por": usuario.nombre_completo, "visto_por_id": usuario.id,
         "en": _dt.now(_tz.utc).isoformat(timespec="minutes"), "estado": "pendiente",
     })
     fila.valor = {"lista": lista[-100:]}
@@ -460,26 +621,51 @@ async def listar_observadas(usuario: Usuario = Depends(usuario_actual), sesion: 
     if usuario.rol == "invitado":
         return []
     _, lista = await _observadas(sesion)
-    return [_publica(o) for o in lista if o.get("estado") == "pendiente"]
+    urls = await _urls_equipo(sesion)
+    salida = []
+    for o in lista:
+        mia, equipo = es_de(o, usuario), observada_del_equipo(o, urls)
+        if o.get("estado") == "pendiente" and (mia or equipo):
+            salida.append({**{k: o.get(k, "") for k in ("id", "host", "url", "usuario", "visto_por", "en", "estado")}, "mia": mia, "equipo": equipo})
+    return salida
+
+
+class VisibilidadObservada(BaseModel):
+    equipo: bool
+
+
+@router.patch("/observadas/{oid}/visibilidad")
+async def visibilidad_observada(oid: str, d: VisibilidadObservada, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Mostrar al equipo u ocultar un ingreso visto: lo decide quien ingresó."""
+    no_invitado(usuario)
+    fila, lista = await _observadas(sesion)
+    o = _pendiente(lista, oid, usuario, await _urls_equipo(sesion))
+    if not es_de(o, usuario):
+        raise HTTPException(403, "Solo quien ingresó decide quién lo ve.")
+    o["equipo"] = d.equipo
+    fila.valor = {"lista": lista}
+    flag_modified(fila, "valor")
+    await sesion.commit()
+    return {"equipo": d.equipo}
 
 
 @router.post("/observadas/{oid}/aceptar")
 async def aceptar_observada(oid: str, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     """Guarda la clave observada: actualiza la forma de ingreso de la cuenta de ese sitio y
-    usuario, o crea la cuenta si no existía."""
+    usuario, o crea la cuenta si no existía. Un ingreso que solo ve quien entró se guarda «Solo para mí»."""
     no_invitado(usuario)
     fila, lista = await _observadas(sesion)
-    o = next((x for x in lista if x["id"] == oid and x["estado"] == "pendiente"), None)
-    if o is None:
-        raise HTTPException(404, "Esa observación ya no está pendiente.")
+    urls = await _urls_equipo(sesion)
+    o = _pendiente(lista, oid, usuario, urls)
+    dueno = None if observada_del_equipo(o, urls) else usuario.id
     clave = _boveda.descifrar(o["clave"])
     destino = None
-    for c in (await sesion.execute(select(Credencial))).scalars():
-        if c.url and mismo_sitio(c.url, o["host"]):
+    for c in await _visibles(sesion, usuario):
+        if c.privada_de == dueno and c.url and mismo_sitio(c.url, o["host"]):
             destino = c
             break
     if destino is None:
-        destino = Credencial(nombre=o["host"], url=o["url"] or f"https://{o['host']}", actualizado_por=usuario.id)
+        destino = Credencial(nombre=o["host"], url=o["url"] or f"https://{o['host']}", actualizado_por=usuario.id, creado_por=usuario.id, privada_de=dueno)
         sincronizar(destino, [{"id": nuevo_id(), "tipo": tipo_de(o["usuario"]), "usuario": o["usuario"], "cifrada": _boveda.cifrar(clave)}])
         sesion.add(destino)
         await sesion.flush()
@@ -504,9 +690,7 @@ async def aceptar_observada(oid: str, usuario: Usuario = Depends(usuario_actual)
 async def descartar_observada(oid: str, usuario: Usuario = Depends(usuario_actual), sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
     no_invitado(usuario)
     fila, lista = await _observadas(sesion)
-    for o in lista:
-        if o["id"] == oid:
-            o["estado"] = "descartada"
+    _pendiente(lista, oid, usuario, await _urls_equipo(sesion))["estado"] = "descartada"
     fila.valor = {"lista": lista}
     flag_modified(fila, "valor")
     await sesion.commit()

@@ -299,8 +299,43 @@ async def temas(_: Usuario = Depends(solo_administrador), sesion: AsyncSession =
     """Los temas del grupo con su sección, su propósito, su tema en Telegram y si están en uso."""
     leer = _chat("bot_temas")
     if leer is None:
-        return {"disponible": False, "motivo": cb.LLEGA_DESPUES, "temas": []}
-    return {"disponible": True, "motivo": "", "temas": cb.uso_de_temas(await leer(), await _reglas_del_bot(sesion))}
+        return {"disponible": False, "motivo": cb.LLEGA_DESPUES, "temas": [], "personas": []}
+    # A quién puede citar un tema (2026-12-31): las cuentas activas del equipo; sin su Telegram vinculado, la cita no sale.
+    cuentas = _chat("bot_cuentas")
+    con_telegram = {c.get("usuario") for c in (await cuentas() if cuentas else [])}
+    filas = (await sesion.execute(select(Usuario).where(Usuario.activo.is_(True), Usuario.rol != "invitado").order_by(Usuario.nombre_completo))).scalars()
+    personas = [{"usuario": u.nombre_usuario, "nombre": u.nombre_completo, "con_telegram": u.nombre_usuario in con_telegram} for u in filas]
+    return {"disponible": True, "motivo": "", "temas": cb.uso_de_temas(await leer(), await _reglas_del_bot(sesion)),
+            "personas": personas, "puede_citar": _chat("bot_fijar_citas") is not None}
+
+
+class Citas(BaseModel):
+    usuarios: list[str] = Field(default_factory=list, max_length=20)
+
+
+@router.put("/temas/{clave}/citas")
+async def fijar_citas(clave: str, datos: Citas, usuario: Usuario = Depends(solo_administrador),
+                      sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """A quién cita en Telegram el aviso de un tema; sin nadie, el aviso sale sin citar (2026-12-31, Edison: seguía citada
+    una persona que ya no trabaja en el despacho, y solo se cambiaba en el .env). Vale desde el aviso siguiente."""
+    fijar = _chat("bot_fijar_citas")
+    if fijar is None:
+        raise HTTPException(409, cb.LLEGA_DESPUES)
+    pedidos = list(dict.fromkeys(datos.usuarios))
+    por_usuario = {}
+    if pedidos:
+        filas = (await sesion.execute(select(Usuario).where(Usuario.nombre_usuario.in_(pedidos), Usuario.activo.is_(True)))).scalars()
+        por_usuario = {u.nombre_usuario: u for u in filas}
+        if faltan := [u for u in pedidos if u not in por_usuario]:
+            raise HTTPException(422, f"No hay cuentas activas con ese usuario: {', '.join(faltan)}.")
+    try:
+        citas = await fijar(clave, [{"usuario": u, "nombre": cb.nombre_de_pila(por_usuario[u])} for u in pedidos])
+    except KeyError as e:
+        raise HTTPException(404, "Ese tema no existe.") from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    log.info("Centro del bot: %s cambió a quién cita el tema %s (%s).", usuario.nombre_usuario, clave, ", ".join(pedidos) or "nadie")
+    return {"citas": citas}
 
 
 # --- Acciones -----------------------------------------------------------------------------------------------------------

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
+import shutil
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -25,6 +27,7 @@ from app.modelos_reuniones import Reunion, TrozoReunion
 from app.seguridad import usuario_actual
 from app.servicios import reuniones as svc
 from app.servicios import reuniones_union as union
+from app.servicios import reuniones_vivo as vivo
 
 router = APIRouter(prefix="/api/reuniones", tags=["reuniones"])
 
@@ -44,15 +47,51 @@ class DatosCorte(BaseModel):
     en_ms: int = Field(0, ge=0, le=7 * 24 * 3_600_000)
 
 
+class DatosMarca(BaseModel):
+    en_ms: int = Field(ge=0, le=7 * 24 * 3_600_000)
+    nota: str = Field("", max_length=200)
+
+
+class DatosLatido(BaseModel):
+    """Cómo va la grabación en el equipo que graba; `hecha`: la última orden de otro equipo que ya cumplió."""
+    fase: str = Field(max_length=12)
+    ms: int = Field(0, ge=0, le=7 * 24 * 3_600_000)
+    nivel: float = Field(0, ge=0, le=1)
+    saturado: bool = False
+    callado: bool = False
+    pendientes: int = Field(0, ge=0, le=svc.TOPE_TROZOS)
+    marcas: int = Field(0, ge=0, le=500)
+    problema: str = Field("", max_length=300)
+    equipo: str = Field("", max_length=40)
+    microfono: str = Field("", max_length=120)
+    hecha: int = Field(0, ge=0)
+
+
+class DatosOrden(BaseModel):
+    orden: str = Field(max_length=12)
+    nota: str = Field("", max_length=200)
+
+
 class DatosFin(BaseModel):
     trozos: int = Field(ge=1, le=svc.TOPE_TROZOS)
     duracion_ms: int = Field(ge=0, le=7 * 24 * 3_600_000)
     # Los ratos en que el teléfono detuvo la grabación: quien lea el texto tiene que saber que ahí falta algo.
     cortes: list[DatosCorte] = Field(default_factory=list, max_length=100)
+    marcas: list[DatosMarca] = Field(default_factory=list, max_length=500)
 
 
 class DatosTitulo(BaseModel):
     titulo: str = Field(min_length=1, max_length=200)
+
+
+class DatosSegmento(BaseModel):
+    d: float = Field(ge=0, le=7 * 24 * 3600)
+    h: float = Field(ge=0, le=7 * 24 * 3600)
+    t: str = Field("", max_length=20_000)
+
+
+class DatosTexto(BaseModel):
+    segmentos: list[DatosSegmento] = Field(max_length=20_000)
 
 
 def _equipo(u: Usuario) -> None:
@@ -187,6 +226,9 @@ async def terminar(clave: str, datos: DatosFin, usuario: Usuario = Depends(usuar
     recibidos = await svc.llegaron(sesion, r)
     if datos.cortes:
         r.cortes = [c.model_dump(mode="json") for c in datos.cortes]
+    if datos.marcas:
+        r.marcas = svc.limpiar_marcas([m.model_dump() for m in datos.marcas])
+    vivo.olvidar(r.clave)
     if r.audio_borrado_en is None and not r.audio:
         r.trozos_total, r.duracion_ms = max(datos.trozos, max(recibidos, default=0)), datos.duracion_ms
         r.estado = svc.revisar_estado(r, recibidos)
@@ -212,6 +254,89 @@ async def cerrar(clave: str, usuario: Usuario = Depends(usuario_que_graba), sesi
     await sesion.commit()
     svc.avisar_trabajo()
     return {"estado": r.estado, "faltan": union.faltan(recibidos, r.trozos_total or 0)}
+
+
+# --- verla y manejarla desde otro equipo mientras se graba (2026-12-24) ---------------------------------------------
+
+
+@router.post("/{clave}/latido")
+async def latir(clave: str, datos: DatosLatido, usuario: Usuario = Depends(usuario_actual),
+                sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """El equipo que graba dice cómo va y recibe las órdenes que le dejaron desde otro equipo."""
+    r = await _suya(sesion, clave, usuario)
+    if r.estado not in svc.SIN_CERRAR or datos.fase not in vivo.FASES:
+        vivo.olvidar(r.clave)
+        return {"ordenes": []}
+    return {"ordenes": vivo.latido(r.clave, datos.model_dump(exclude={"hecha"}), datos.hecha)}
+
+
+@router.post("/{clave}/orden")
+async def ordenar(clave: str, datos: DatosOrden, usuario: Usuario = Depends(usuario_actual),
+                  sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Pausar, seguir, marcar un momento o terminar la grabación que corre en otro equipo de la misma cuenta."""
+    r = await _suya(sesion, clave, usuario)
+    if datos.orden not in vivo.ORDENES:
+        raise HTTPException(422, "Esa orden no existe.")
+    numero = vivo.ordenar(r.clave, datos.orden, " ".join(datos.nota.split()))
+    if numero is None:
+        raise HTTPException(409, "El equipo que graba no responde ahora: puede estar sin señal o con la pantalla apagada.")
+    return {"orden": numero}
+
+
+# --- subir un audio ya grabado -------------------------------------------------------------------------------------
+
+
+@router.post("/{clave}/archivo")
+async def subir(clave: str, peticion: Request, nombre: str = "", titulo: str = "", inicio_en: datetime | None = None,
+                confirmado: bool = False, usuario: Usuario = Depends(usuario_actual),
+                sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """Un audio (o un video) grabado con otra cosa, entero en el cuerpo (2026-12-24). Se pasa al mismo audio que una
+    reunión grabada aquí y se transcribe igual. `confirmado`: la regla del aviso vale también para lo que se sube."""
+    _equipo(usuario)
+    clave = _clave(clave)
+    if not confirmado:
+        raise HTTPException(422, "Antes de subirlo, confirme que quienes se oyen sabían que se grababa.")
+    extension = nombre.rsplit(".", 1)[-1].lower() if "." in nombre else ""
+    if extension not in union.DE_ARCHIVO:
+        raise HTTPException(415, "Ese archivo no se admite. Suba un audio o un video: " + ", ".join(sorted(union.DE_ARCHIVO)) + ".")
+    anunciado = int(peticion.headers.get("content-length") or 0)
+    if anunciado > svc.TOPE_ARCHIVO:
+        raise HTTPException(413, "El archivo pasa de 1 GB.")
+    raiz = svc.raiz()
+    raiz.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if shutil.disk_usage(raiz).free < anunciado + svc.MARGEN_DISCO:
+        raise HTTPException(507, "No queda espacio en el disco del servidor para ese archivo.")
+    if await svc.buscar(sesion, clave) is not None:
+        raise HTTPException(409, "Ese audio ya se subió.")
+    await sesion.commit()                                     # la conexión vuelve al pool: subir puede tardar minutos
+
+    base = raiz / clave
+    base.mkdir(mode=0o700, exist_ok=True)
+    parcial, total = base / ".original.parcial", 0
+    try:
+        with parcial.open("wb") as f:
+            async for parte in peticion.stream():
+                total += len(parte)
+                if total > svc.TOPE_ARCHIVO:
+                    raise HTTPException(413, "El archivo pasa de 1 GB.")
+                await asyncio.to_thread(f.write, parte)
+        if not total:
+            raise HTTPException(422, "El archivo llegó vacío.")
+        os.replace(parcial, base / f"original.{extension}")
+        inicio = _con_zona(inicio_en) if inicio_en else svc.ahora()
+        propio = " ".join((titulo or nombre.rsplit(".", 1)[0]).split())[:200]
+        sesion.add(Reunion(clave=clave, usuario_id=usuario.id, titulo=propio or "Audio subido", estado="por_unir",
+                           inicio_en=min(inicio, svc.ahora()), aviso_texto=svc.FRASE_SUBIDA, aviso_confirmado_en=svc.ahora(),
+                           trozos_total=1, cerrada=True, ultimo_trozo_en=svc.ahora()))
+        await sesion.commit()
+    except IntegrityError:                                    # la misma subida por dos caminos: queda la primera
+        await sesion.rollback()
+        raise HTTPException(409, "Ese audio ya se subió.")
+    except BaseException:                                     # se cortó o no sirve: no queda nada a medias
+        shutil.rmtree(base, ignore_errors=True)
+        raise
+    svc.avisar_trabajo()
+    return {"clave": clave, "estado": "por_unir", "bytes": total}
 
 
 # --- leer ----------------------------------------------------------------------------------------------------------
@@ -262,6 +387,19 @@ async def renombrar(clave: str, datos: DatosTitulo, usuario: Usuario = Depends(u
     r.titulo = " ".join(datos.titulo.split()) or r.titulo
     await sesion.commit()
     return {"titulo": r.titulo}
+
+
+@router.put("/{clave}/texto")
+async def corregir(clave: str, datos: DatosTexto, usuario: Usuario = Depends(usuario_actual),
+                   sesion: AsyncSession = Depends(obtener_sesion)) -> dict:
+    """El texto, corregido a mano por quien grabó (nombres, cifras). Volver a transcribirla lo reemplaza."""
+    r = await _suya(sesion, clave, usuario)
+    if r.estado != "lista":
+        raise HTTPException(409, "Todavía no hay un texto que corregir.")
+    r.segmentos = svc.limpiar_segmentos([s.model_dump() for s in datos.segmentos])
+    r.texto = "\n".join(s["t"] for s in r.segmentos)
+    await sesion.commit()
+    return {"segmentos": r.segmentos}
 
 
 @router.post("/{clave}/transcribir")

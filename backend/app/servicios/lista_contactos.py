@@ -21,7 +21,8 @@ MAX_FILAS = 500
 MARCA_LISTA = "{{LISTA}}"
 
 # Los campos de una ficha que la lista puede traer, con el nombre que el asistente debe usar.
-CAMPOS = ("tratamiento", "nombres", "apellidos", "cargo", "institucion", "institucion_siglas", "area", "departamento",
+# `organo`: el id que el prompt de una entidad le dio al asistente (servicios/lista_entidad.py); fuera de ese camino no se usa.
+CAMPOS = ("organo", "tratamiento", "nombres", "apellidos", "cargo", "institucion", "institucion_siglas", "area", "departamento",
           "provincia", "distrito", "direccion", "celular", "celular2", "telefono", "anexo", "email", "email_alterno",
           "organizacion", "organizacion_siglas", "organizacion_cargo", "formacion", "dni", "notas", "fuente")
 # Otras formas de escribir la misma clave (sin tildes ni mayúsculas, con «_»).
@@ -34,9 +35,9 @@ SINONIMOS = {
     "correo_alterno": "email_alterno", "otro_correo": "email_alterno", "gremio": "organizacion",
     "siglas_organizacion": "organizacion_siglas", "cargo_organizacion": "organizacion_cargo", "profesion": "formacion",
     "carrera": "formacion", "documento": "dni", "documento_de_identidad": "dni", "nota": "notas", "observaciones": "notas", "fuentes": "fuente", "url": "fuente",
-    "etiqueta": "etiquetas", "grupos": "etiquetas", "confirmar": "por_confirmar", "pendiente": "por_confirmar",
+    "organo_id": "organo", "id_organo": "organo", "etiqueta": "etiquetas", "grupos": "etiquetas", "confirmar": "por_confirmar", "pendiente": "por_confirmar",
 }
-LARGOS = {"tratamiento": 40, "nombres": 100, "apellidos": 100, "nombre": 200, "cargo": 200, "institucion": 300,
+LARGOS = {"organo": 12, "tratamiento": 40, "nombres": 100, "apellidos": 100, "nombre": 200, "cargo": 200, "institucion": 300,
           "institucion_siglas": 40, "area": 200, "departamento": 60, "provincia": 60, "distrito": 80, "direccion": 200,
           "celular": 80, "celular2": 80, "telefono": 80, "anexo": 20, "email": 200, "email_alterno": 200,
           "organizacion": 200, "organizacion_siglas": 40, "organizacion_cargo": 120, "formacion": 200, "dni": 12, "notas": 2000,
@@ -114,56 +115,66 @@ def prompt(lista: str = "") -> str:
     return PROMPT.replace(MARCA_LISTA, lista.strip()) if lista.strip() else PROMPT
 
 
+def clave_llana(k: object) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", plano(str(k))).strip("_")
+
+
 def _clave(k: object) -> str:
-    c = re.sub(r"[^a-z0-9]+", "_", plano(str(k))).strip("_")
+    c = clave_llana(k)
     return SINONIMOS.get(c, c)
 
 
-def _texto(v: object) -> str:
+def texto(v: object) -> str:
     if v is None or isinstance(v, bool):
         return ""
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     if isinstance(v, (list, tuple)):
-        return ", ".join(x for x in (_texto(i) for i in v) if x)
+        return ", ".join(x for x in (texto(i) for i in v) if x)
     if isinstance(v, dict):
-        return ", ".join(f"{k}: {_texto(x)}" for k, x in v.items() if _texto(x))
+        return ", ".join(f"{k}: {texto(x)}" for k, x in v.items() if texto(x))
     return re.sub(r"[ \t]+", " ", str(v)).strip()
 
 
-def _lista(v: object) -> list[str]:
+def lista_de_textos(v: object) -> list[str]:
     if v is None or v == "":
         return []
     if isinstance(v, str):
         return [x.strip() for x in re.split(r"[,;\n]", v) if x.strip()]
     if isinstance(v, (list, tuple)):
-        return [x for x in (_texto(i) for i in v) if x]
-    return [_texto(v)]
+        return [x for x in (texto(i) for i in v) if x]
+    return [texto(v)]
 
 
-def sin_cerca(texto: str) -> str:
+def sin_cerca(pegado: str) -> str:
     """El YAML sin lo que el asistente le pone alrededor: la cerca ```yaml … ``` y el texto de antes y después."""
-    t = (texto or "").replace("\r\n", "\n").replace("﻿", "")
+    t = (pegado or "").replace("\r\n", "\n").replace("﻿", "")
     cercas = re.findall(r"```[a-zA-Z]*\n(.*?)```", t, flags=re.S)
     if cercas:
         return max(cercas, key=len)
     return re.sub(r"^```[a-zA-Z]*\n?|```\s*$", "", t.strip())
 
 
-def leer(texto: str) -> list[dict]:
-    """Las fichas que trae el texto pegado. ValueError (con un motivo que la persona entienda) si no es YAML, si no
-    trae una lista o si pasa del tope. Pura: no valida teléfonos ni lugares, eso lo hace el servicio del Directorio."""
-    if len(texto or "") > MAX_TEXTO:
+def abrir(pegado: str) -> object:
+    """El YAML pegado, ya abierto. ValueError con un motivo que la persona entienda."""
+    if len(pegado or "") > MAX_TEXTO:
         raise ValueError("El texto es demasiado largo: pegue la lista por partes.")
-    limpio = sin_cerca(texto)
+    limpio = sin_cerca(pegado)
     if not limpio.strip():
         raise ValueError("No hay nada pegado.")
     try:
-        datos = yaml.safe_load(limpio)
+        datos: object = yaml.safe_load(limpio)
     except yaml.YAMLError as e:
         linea = getattr(getattr(e, "problem_mark", None), "line", None)
         donde = f" (línea {linea + 1})" if linea is not None else ""
         raise ValueError(f"El texto no es un YAML válido{donde}: pida al asistente que lo devuelva de nuevo, completo.") from None
+    return datos
+
+
+def leer(pegado: str) -> list[dict]:
+    """Las fichas que trae el texto pegado. ValueError si no es YAML, si no trae una lista o si pasa del tope. Pura: no
+    valida teléfonos ni lugares, eso lo hace el servicio del Directorio."""
+    datos = abrir(pegado)
     if isinstance(datos, dict):
         lista = next((v for k, v in datos.items() if isinstance(v, list) and _clave(k) in ("contactos", "personas", "lista")), None)
         if lista is None:
@@ -190,15 +201,15 @@ def leer_ficha(item: dict) -> dict:
     """Una fila de la lista, saneada: claves reconocidas (con sus sinónimos), todo como texto y con su largo. Vale para
     lo que trae el YAML y para lo que la web devuelve al guardar (nunca se confía en lo que vuelve)."""
     crudo = {_clave(k): v for k, v in item.items()}
-    f = {c: _texto(crudo.get(c))[: LARGOS[c]] for c in CAMPOS}
-    nombre = _texto(crudo.get("nombre"))[:200]
+    f = {c: texto(crudo.get(c))[: LARGOS[c]] for c in CAMPOS}
+    nombre = texto(crudo.get("nombre"))[:200]
     # Con solo «nombre», nombres y apellidos quedan vacíos (no se adivina dónde se parte): el formulario los propone.
     f["nombre"] = " ".join(x for x in (f["nombres"], f["apellidos"]) if x) or nombre
     f["email"], f["email_alterno"] = f["email"].lower(), f["email_alterno"].lower()
     f["institucion_siglas"] = f["institucion_siglas"].upper()
     f["organizacion_siglas"] = f["organizacion_siglas"].upper()
-    f["etiquetas"] = limpiar_etiquetas(_lista(crudo.get("etiquetas")))
-    f["por_confirmar"] = _lista(crudo.get("por_confirmar"))[:20]
+    f["etiquetas"] = limpiar_etiquetas(lista_de_textos(crudo.get("etiquetas")))
+    f["por_confirmar"] = lista_de_textos(crudo.get("por_confirmar"))[:20]
     return f
 
 

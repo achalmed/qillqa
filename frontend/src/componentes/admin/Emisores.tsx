@@ -7,6 +7,7 @@
  * (`qillqasqa/servicios/emisores.py`); aquí solo se edita y se mira la vista previa.
  */
 import { useEffect, useState } from 'react'
+import { Link as RouterLink } from 'react-router'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -17,6 +18,7 @@ import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import Link from '@mui/material/Link'
 import MenuItem from '@mui/material/MenuItem'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
@@ -159,7 +161,8 @@ function Editor({ emisor, despacho, alCerrar, alGuardado, alAvisar }: {
       <DialogContent dividers>
         {principal && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} title="Vale para los documentos que se compilen desde ahora y para los emisores que no lo cambien.">
-            Vacío, sale del perfil de la entidad; lo que llene aquí rige en los próximos documentos.
+            Vacío, sale del perfil de la entidad; lo que llene aquí rige en los próximos documentos. El nombre del año, el contacto y el
+            logo del pie se cambian en <Link component={RouterLink} to="/documentos/membrete">Membrete y pie</Link>.
           </Typography>
         )}
         <Seccion titulo="Membrete">
@@ -172,7 +175,8 @@ function Editor({ emisor, despacho, alCerrar, alGuardado, alAvisar }: {
             <MenuItem value="congreso">Congreso (escudo y logo del Congreso)</MenuItem>
             <MenuItem value="despacho">Cámara de Diputados (logo de la Cámara)</MenuItem>
           </TextField>
-          {campo('lema', 'Lema del año', heredado('lema', 'El del perfil'))}
+          {/* Los de la entidad, por año, en Gestión documental → Membrete y pie (2026-12-29): cada dato en un solo sitio. */}
+          {!principal && campo('lema', 'Lema del año', 'El de la entidad')}
         </Seccion>
 
         <Seccion titulo="Numeración">
@@ -200,7 +204,7 @@ function Editor({ emisor, despacho, alCerrar, alGuardado, alAvisar }: {
         <Box sx={{ mb: 2.5 }}>
           <Typography variant="subtitle2" sx={{ mb: 1 }}>Imágenes</Typography>
           {!actual.id && <Typography variant="body2" color="text.secondary">Guarde primero el emisor para subir sus imágenes.</Typography>}
-          {actual.id > 0 && PIEZAS.map((p) => (
+          {actual.id > 0 && PIEZAS.filter((p) => !principal || p.clave !== 'sello').map((p) => (
             <Box key={p.clave} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', py: 1, borderTop: `1px solid ${PALETA.borde}` }}>
               <Box sx={{ flex: '1 1 180px', minWidth: 0 }}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>{p.titulo}</Typography>
@@ -230,11 +234,11 @@ function Editor({ emisor, despacho, alCerrar, alGuardado, alAvisar }: {
         <Seccion titulo="Pie de página">
           <TextField select size="small" fullWidth label="Pie" value={texto(d.pie)} onChange={(e) => poner('pie', e.target.value)}>
             <MenuItem value="">{principal ? 'El del perfil (dirección, correo, celular)' : 'El de la entidad'}</MenuItem>
-            <MenuItem value="propio">Propio</MenuItem>
+            <MenuItem value="propio">{principal ? 'El de «Membrete y pie»' : 'Propio'}</MenuItem>
             <MenuItem value="folio">Solo el número de página</MenuItem>
           </TextField>
           <Box />
-          {d.pie === 'propio' && (
+          {!principal && d.pie === 'propio' && (
             <>
               {campo('direccion', 'Dirección')}
               {campo('correo', 'Correo')}

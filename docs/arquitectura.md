@@ -253,6 +253,7 @@ Las tablas que existen (`backend/app/modelos.py`), por módulo:
 | cuentas y ajustes | `usuarios`, `solicitudes_clave`, `ajustes` |
 | documentos | `documentos`, `versiones_documento`, `contadores`, `eventos`, `adjuntos`, `documento_relaciones`, `comentarios`, `notificaciones`, `asignaciones_documento`, `reglas_copia` |
 | directorio institucional | `instituciones`, `personas`, `enlaces_institucionales` |
+| conocimiento institucional | `conocimiento_fuentes`, `conocimiento_hechos`, `conocimiento_importaciones`, `conocimiento_estructuras`, `conocimiento_organigramas`, `conocimiento_organigrama_pasos`, `conocimiento_organigrama_vistas`, `conocimiento_avance`, `conocimiento_seguimiento` (lo dicho a mano por entidad y documento), `conocimiento_novedades` (lo hallado en fuentes oficiales, por revisar) (`backend/app/modelos_conocimiento.py`; [`organigramas.md`](organigramas.md) §Conocimiento institucional) |
 | proyectos de ley | `proyectos`, `proyecto_miembros`, `proyecto_fases`, `proyecto_tareas`, `proyecto_secciones`, `proyecto_seccion_versiones`, `proyecto_fuentes`, `proyecto_documentos`, `proyecto_archivos`, `proyecto_actividad` |
 | edición simultánea | `colab_estado` (§14) |
 | OpenProject | `op_enlaces`, `op_asignaciones_vistas` |
@@ -271,12 +272,32 @@ cola simple es suficiente y predecible) y con un tiempo máximo (`tiempo_max_com
 nunca por tecla. La Semana de representación compila aparte, en segundo plano y con un candado por
 semana (`../qillqasqa/qillqasqa/servicios/generador_sr.py`).
 
+Cuando la compilación falla, el mensaje para la persona sale de un solo lector, `registro_tex` de Tiqsi
+(`../tiqsi/tiqsi/registro_tex.py`, fase 22.2): lee el `.log` en sus dos formatos (el clásico y el de
+`-file-line-error`) y el `.blg` de Biber, y devuelve el primer error con su línea, su causa y qué hacer. Lo usan
+documentos y proyectos, viáticos y los escritos de Yachay. La reparación automática de documentos
+(`../qillqasqa/qillqasqa/latex/reparacion.py`) sigue leyendo el registro crudo.
+
 ## 10. Seguridad
 
 - **Compilar LaTeX con contenido de usuarios es ejecutar código.** Lo que entra al `.tex` desde la
   web pasa por el serializador de lista blanca y `escapar()` (`../qillqasqa/qillqasqa/latex/`); `build.sh` llama a
-  LuaLaTeX sin `-shell-escape` (rige el modo restringido de TeX Live) y la API corta la compilación
-  al pasar el tiempo máximo. La compilación corre con el usuario del servicio, sin aislamiento de red.
+  LuaLaTeX con `-no-shell-escape` y la API corta la compilación al pasar el tiempo máximo.
+- **La compilación corre aislada** (fase 22.1, 2026-12-27). `-no-shell-escape` no basta: LuaLaTeX ejecuta Lua, y un
+  `\directlua` lee y escribe archivos y ve el entorno con los permisos de la API. Por eso documentos y proyectos
+  (`../qillqasqa/qillqasqa/latex/compilador.py`), viáticos (`../yupay/yupay/marco/__init__.py`) y escritos
+  (`../yachay/yachay/compilar_escritura.py`) compilan por `aislar` de Tiqsi (`../tiqsi/tiqsi/aislar.py`), que usa `bwrap`:
+  el sistema en solo lectura; la carpeta de inicio, los discos y los temporales, vacíos; dentro de ellos solo lo que
+  cada compilador declara (su marco y el perfil para leer, la carpeta del documento para escribir); sin red; el entorno
+  sin secretos; una caché de TeX propia (`$XDG_CACHE_HOME/tiqsi/texmf-var`), y al vencer el tiempo muere el grupo entero.
+  Ajuste manual en el `.env`: `TIQSI_AISLAR=no` lo apaga, `exigir` no compila sin `bwrap`, y `TIQSI_AISLAR_LECTURA`
+  abre carpetas de más (un `.tex` hecho a mano que incluye archivos de otra carpeta). Queda fuera el generador del
+  informe de la Semana (`generador_sr.py`), que corre un programa de Python entero y se aísla aparte.
+- **Una sola cola de compilación** (fase 22.1, 2026-12-27). Documentos, proyectos, viáticos, escritos y el informe de la
+  Semana piden turno en la misma cola de Tiqsi (`cola=True` de `aislar.correr`, o `aislar.turno()` para quien lanza su
+  proceso): entre todos corren a lo más dos a la vez, o lo que diga `TIQSI_COMPILAR_A_LA_VEZ` en el `.env`. Cada módulo
+  conserva su tope propio (los documentos siguen de uno en uno) y el tiempo límite cuenta desde que el proceso arranca,
+  no desde que espera. El generador de la Semana, al vencer, muere con su grupo entero.
 - **El marco no está protegido por el montaje**: en `docker-compose.yml` se monta en lectura-escritura
   (`/framework`), y en modo laptop la API lo lee del disco. Lo que impide tocarlo es que la API no
   tiene ningún endpoint que escriba en él; los documentos se escriben en `MDD_DOCUMENTOS`.
@@ -389,6 +410,14 @@ navegador C ─┘   (JWT de Qillqa)                  └─ PUT /api/colab/esta
   `../qillqasqa/tests/test_colab.py`, `../qillqasqa/web/colab/prueba_dos_clientes.ts`. La conexión del navegador
   (recarga, caída, quién está, cursores) es una sola para los dos editores:
   `../qillqasqa/web/src/componentes/textoCompartido.ts`.
+- **Salas de código** (2026-12-27, la mesa LaTeX): un archivo `.tex` o `.bib` abierto por varios se llama
+  `tex:<clase>:<clave>:<ruta codificada>` (`doc:<id>` en Gestión documental, `inf:<carpeta>` en Yachay) y lleva un texto `codigo` y
+  un mapa `meta` (`huella`, `marca`). A diferencia de las salas de un documento, **no tienen estado guardado**: el servidor las
+  siembra del disco al entrar el primero (`<puerta del módulo>/codigo`, con la sesión de quien entra) y las olvida al vaciarse. El
+  archivo lo guarda un solo navegador (el de menor número en la sala) por la puerta de siempre, con su huella, y anuncia la nueva
+  en `meta`; así no hay dos escritores ni un estado viejo que se una al nuevo. Sin conexión, la mesa suelta la sala y sigue por
+  turnos; al volver entra a una sala nueva con lo ya guardado. Un módulo nuevo se suma con una entrada en `PUERTAS` del servidor y
+  sus dos rutas `acceso` y `codigo`. Ensayo: `../qillqasqa/web/colab/prueba_codigo_compartido.ts`.
 
 ## 15. Consumidores
 
@@ -398,7 +427,7 @@ cambiar los dos lados a la vez.
 | consumidor | qué lee | dónde lo usa |
 |---|---|---|
 | `openproject/` (puente antiguo, sin uso desde que el reflejo vive en la API) | la tabla `documentos` —`id`, `tipo`, `serie`, `numero`, `periodo`, `estado`, `campos->>'asunto'`, `campos->>'destinatario_nombre'`, `pdf_archivo`, `actualizado_en`— del contenedor `qillqa-db-1`, y la clave `qillqa:doc:<id>` | `openproject/bridges/sync_documentos.py` |
-| el despacho (cliente) | `.env.example` (las variables que `<despacho>/operaciones/qillqa/.env` debe declarar) y `respaldar.sh` (escribe en `$RESPALDOS_DIR/cliente/qillqa/`, el SSD externo, por `QILLQA_RESPALDOS`; sin el SSD no respalda, nunca en la laptop; lo programa `respaldo-qillqa.timer` a diario y poda en el SSD lo de más de 14 días) | `<despacho>/operaciones/qillqa/` y su `README.md` |
+| el despacho (cliente) | `.env.example` (las variables que `<despacho>/operaciones/qillqa/.env` debe declarar) y `respaldar.sh` (escribe en `$RESPALDOS_DIR/cliente/qillqa/`, el SSD externo, por `QILLQA_RESPALDOS`; sin el SSD no respalda, nunca en la laptop; lo programa `respaldo-qillqa.timer` a diario y poda en el SSD lo de 6 días o más) | `<despacho>/operaciones/qillqa/` y su `README.md` |
 | el despacho (cliente) | el marco por `MDD_RUTA`: `../qillqasqa/marco_documental/generadores/informe-sr/main.py` | `<despacho>/representacion/generar.sh` |
 | el despacho (cliente) | el contrato del perfil que espera `MDD_PERFIL` | `perfil.ejemplo/README.md` |
 | el despacho (cliente) | el **token de carga** de sus cargadores del Directorio: `Authorization: Bearer <token>` sobre `/api/directorio/*` (fuera de ahí, 401), leído de `QILLQA_TOKEN` o del archivo `token-carga` de `QILLQA_OPERACIONES` (600) con `scripts/token_carga.py` (`token(BASE)`); vence y se revoca en Qillqa (`docs/decisiones.md` §Tokens de carga) | `<despacho>/operaciones/qillqa/siembra/` |
@@ -410,6 +439,8 @@ cambiar los dos lados a la vez.
 | Rimay (cliente; 2026-11-10) | `plataforma.v1` (lo que Qillqa cuenta de sí misma; todas son corrutinas): `anuncios()`, `publicar_anuncio(texto, usuario_id, accion="entendido", horas=24, chat=False)` (solo quien administra: `PermissionError`; texto o acción que no valen: `ValueError`; no va al chat salvo `chat=True`), `novedades()` → `{version, items}`, `version()` → `{version, commit, fecha_commit, arranque}` y `manual(tema, limite=5)` → `[{titulo, texto, ancla, parte}]` de `docs/manual-de-uso.md` | `backend/app/servicios/plataforma_contrato.py`, `backend/app/servicios/manual_de_uso.py` |
 | Qillqasqa, Minka y Punku (oyentes; 2026-11-12) | el evento **«directorio.unidas»** {`clase`: `persona` \| `institucion`, `viejos`: [ids], `nuevo`: id}, que el Directorio deja en su bandeja de salida al unir fichas repetidas y sale tras el commit (`backend/app/servicios/unidas.py`); cada uno pasa sus números de los viejos al nuevo sin repetir (las reglas de copia y los envíos; los participantes y los vínculos «persona:N»/«inst:N»; el remitente, los recibidos y los casos). Va junto a un «referencias.reapuntar» con las claves («persona:5» → «persona:3»), que reapuntan la campana y el chat. Idempotente; lo unido antes se avisa con `POST /api/directorio/repetidos/reavisar` | `../qillqasqa/qillqasqa/servicios/unidas.py`, `../minka/minka/unidas.py`, `../punku/punku/unidas.py` |
 | Qillqasqa (cliente; 2026-11-12) | `directorio.v1.reconocer(nombre, institucion, persona_id=None, institucion_id=None)` → {persona, institucion, motivo: {persona, institucion}} («elegida», «nombre», «persona» o None): el reconocedor único del destinatario con el criterio del Directorio; los números los da quien llama, ya comprobados contra el texto (`destinatario_vinculo.py`) | `../qillqasqa/qillqasqa/servicios/verificacion.py` (por `puertos.reconocer`) |
+| Qillqasqa (cliente; 2026-12-24) | `conocimiento.v1.quien_ve(asunto, institucion_id=None)` → {estado, destinatario, suyas, otras, entidades}: las funciones vigentes que hablan del asunto, del destinatario (hasta 3 órganos) y de otras entidades (la mejor de cada una, hasta 3), cada una con órgano, texto, cita, página, norma y `ruta` a su ficha. `estado`: «con_funcion», «sin_funcion», «sin_datos» (su reglamento no está cargado), «sin_destinatario» o «sin_tema». Nunca dice que alguien no es competente | `../qillqasqa/qillqasqa/servicios/competencia.py` |
+| Yachay (cliente; 2026-12-27) | `conocimiento.v1.planes()` → las cabeceras de los PEI y PESEM vigentes (`clave` «<entidad>.<fuente>», `tipo`, `titulo`, período, `entidad`, `sector`, norma y cuántos objetivos, acciones e indicadores); `plan(clave)` → el árbol entero (objetivo, acción, indicador con base y metas, página y `responsables` con el id de su órgano) o `None`; `buscar_planes(q, limite=60)` → los pasajes que dicen todas las palabras, por plan. El lugar de cada pieza sale de su código, nunca se infiere; un informe de seguimiento no es un plan y el mismo documento en dos entidades es uno. Se arma en `backend/app/servicios/conocimiento/planes.py` | `../yachay/yachay/politicas/planes.py` |
 | el Mapa de relaciones (2026-11-12) | `proyectos.v1.mapa` con `numero_oficial` en cada proyecto y `normas.v1.proyecto(numero)` para el que falte; la arista «presentado como» entre `pl:N` y `congreso:<número>` | `backend/app/servicios/grafo.py::unir_con_el_congreso` |
 | quien pida `directorio.v1.fichas` o `personas.v1.nombres` (2026-11-12) | una persona unida a otra se responde, bajo su número, con la ficha (o el nombre) de la que quedó, siguiendo `unido_a` | Punku, Qillqasqa, Rimay; Minka (`nombres`) |
 | `chaski`, la app de Android «Qillqa» (cliente; 2026-12-16) | abre la web como Trusted Web Activity: Chrome solo le quita la barra de direcciones y le delega los avisos Web Push si `/.well-known/assetlinks.json` (en `frontend/public/`, servido tal cual por `vite preview`) nombra el paquete `qillqa.chaski` y la huella SHA-256 de su firma (`$XDG_DATA_HOME/chaski`; otra firma exige cambiar la huella aquí); su «Compartir» entrega a `POST /compartir` con el `share_target` del manifiesto copiado en `Lanzador.destino` (campos `titulo`, `texto`, `archivos` y sus tipos: si cambian en `manifest.webmanifest`, cambian allá). Desde el 2026-12-21 (0.4.0) escanea a la Mesa de Partes: la app abre la web con `?telefono=escaner,recorrido,hoy,grabadora` (`frontend/src/telefono.ts`: qué sabe hacer; sin la palabra no hay botón), la web abre `qillqa://escanear?cuenta=…&codigo=…` (`abrirTelefono.ts`), la app cambia el código por su token en `POST /api/cuenta/tokens-studios/canje` (`{codigo, nombre}` → `{token, alcance, cuenta, vence_en}`), sube el PDF a `POST /api/entradas/escaneos/subir` (campo `archivo` → `{id, estado}`: `nuevo`, `repetido` o `registrado`) y vuelve a `/recibidos?subir=1&escaneo=<id>`. Desde la 0.5.0, el recorrido de la Semana: la web abre `qillqa://recorrido?semana=…&cuenta=…&codigo=…`, el canje es el mismo, la app lee `GET /api/semanas/recorrido?semana=<id>` (`{semana, zona, tramos: [{fecha, desde, hasta, actividad, titulo}]}`, horas «HH:MM» inclusivas y sin traslape; 410 si la Semana terminó: se apaga) y sube cada foto con `POST /api/fototeca/subir` (`archivos`, `semana_id`, `actividad`, y `lat` y `lon` si los tiene). Lo que ya estaba en la Mediateca se cita en la Semana sin duplicarse. Desde la 0.6.0, el widget «Hoy»: la web abre `qillqa://hoy?cuenta=…&codigo=…`, el canje es el mismo y la app lee `GET /api/telefono/hoy` (`{fecha, generado, documentos: {por_firmar, por_enviar}, agenda: {n, actividades: [{hora, titulo}]}, recibidos: {asignados, vencidos, por_vencer}}`; `null` en la parte de un módulo apagado; 401 o 403 desconectan el widget). Sus líneas abren `/documentos?estado=APROBADO` y `=FIRMADO`, `/agenda?vista=dia` y `/recibidos?estado=abiertas&responsable=yo`: si esas direcciones cambian en la web, cambian en `Destino` (`Hoy.kt`). Desde el 2026-12-21 la misma respuesta alimenta los demás widgets de la app (`Widgets.kt`) y trae además `semana: {dias: [{fecha, n, actividades: [{hora, titulo}]}]}` (hoy y los seis días siguientes, con la regla de lo publicado de la agenda), `tareas: {abiertas, vencidas, hoy}` (las propias, sin las automáticas) y `representacion: {vigente: {codigo, inicio, fin, dia, dias} | null}`; una app anterior no las lee y una Qillqa anterior no las manda (la app dice que falta actualizarla). Esos widgets abren además `/agenda?vista=semana`, `/tareas`, `/documentos`, `/recibidos` e `/informes`. Desde la 0.7.0, la grabadora: la fila siguiente | `../chaski/app/src/main/kotlin/qillqa/chaski/Lanzador.kt`, `PantallaEscaner.kt`, `Escaneos.kt`, `Recorrido.kt` y `Hoy.kt`; `backend/app/api/telefono.py`; `../qillqasqa/qillqasqa/servicios/recorrido.py`, `../chaski/app/src/main/AndroidManifest.xml` |
@@ -1470,14 +1501,15 @@ corrigieron.
   de esa versión, comprobado (debe nombrar la entrada de la versión). Si algo del núcleo falla, no se
   activa y sigue la anterior. Lo que no cambió de una versión a otra se copia, no se baja.
 - El resto (las páginas) se guarda al usarse y, además, se **completa** de fondo cuando la
-  aplicación lo pide (`registrarServiceWorker` de `src/sinconexion.ts`, un minuto después de abrir,
-  de una versión nueva o de volver, con la pantalla a la vista): de a dos peticiones y solo con red
-  holgada (`redHolgada`: sin «ahorro de datos» ni 2G/3G; la misma regla en la página y en el worker).
-  Ver «Red lenta», abajo.
+  aplicación lo pide (`registrarServiceWorker` de `src/sinconexion.ts`, quince segundos después de abrir,
+  de una versión nueva o de volver, con la pantalla a la vista): de a tres peticiones, sin «ahorro de datos»
+  ni 2G (`redParaCopia` de `src/red.ts`, la misma regla en la página y en el worker; un «3g» no lo impide
+  desde 2026-12-25, porque Chrome lo estima por la demora). Ver «La copia del equipo», abajo.
 - `/assets/`: lo guardado (en cualquiera de las dos versiones conservadas) y, si no, la red; solo
   se guarda lo que es lo que dice ser (nunca HTML en lugar de JS).
 - Navegación: la red con plazo de 4 s; si no contesta, contesta mal o tarda, el `index.html`
-  guardado. El de la red no se guarda nunca encima (nombraría archivos que esa versión no tiene).
+  guardado de la **última versión completa** (desde 2026-12-25; una recién instalada solo tiene su
+  núcleo y dejaría casi todas las pantallas sin código). Esa versión se conserva hasta que haya otra. El de la red no se guarda nunca encima (nombraría archivos que esa versión no tiene).
 - **La API no pasa por el worker.** Antes guardaba `/api` sin separar por cuenta; desde 2026-10-13
   «lo último visto» lo lleva la aplicación (abajo) y el worker borra el caché viejo (`qillqa-v1-*`).
 
@@ -1497,6 +1529,27 @@ marco y la página abierta. Medido con Chrome sin ventana, perfil limpio y red �
 150 ms): Inicio pasó de 825 kB y 4,6 s a 228 kB y 1,7 s; la bandeja, de 825 kB y 4,6 s a 314 kB y
 2,4 s; el inicio de sesión, de 825 kB y 4,4 s a 166 kB y 1,2 s.
 
+**La copia del equipo** (2026-12-25, `src/copia/`): lo que las pantallas necesitan se trae por adelantado.
+
+- `plan.ts` (puro) dice qué lecturas pide cada pantalla, con sus parámetros en el mismo orden, y qué fichas salen de cada lista.
+  **Si una pantalla cambia su consulta, se cambia ahí**, o sin servidor no la encontrará. `copiaEquipo.ts` hace la pasada: listas,
+  fichas que faltan, cambiaron (sello de su fila) o vencieron (de tres a cinco días), lo ya usado en el equipo y, al final, los PDF
+  de `/api/sync/manifest` dentro de un tope. Una pestaña a la vez, con la pantalla a la vista, cada veinte minutos.
+- El orden lo da `prioridadDe` (el marco y Gestión documental, las demás listas, los rangos por fecha) y ninguna lista tiene
+  vigencia 0: se midió en un teléfono que cada apertura repetía las sesenta primeras lecturas y nunca llegaba a las fichas.
+  El avance se guarda también cuando la pasada se corta.
+- `modulos.ts` dice de qué módulo es cada ruta y recuerda los apagados (por equipo y cuenta, en `localStorage`). Una ruta nueva
+  en el plan que no caiga en ninguna regla va siempre, como el marco: si es de un módulo, se agrega ahí.
+- `POST /api/copia/lote` (`backend/app/api/copia.py`) contesta hasta 80 lecturas juntas llamando a la propia API con la sesión de
+  quien pide (mismos permisos). Con la huella de lo que el equipo ya tiene, lo que no cambió no viaja. Un lote a la vez. Si la API
+  aún no lo tiene (404), la web las pide sueltas.
+- Escribe donde ya lee `api()` (`cachelecturas.ts`), sin pisar lo guardado después de pedir el lote. Lo que se sabe de cada ruta va
+  en otra base, `qillqa-copia`: subir la versión de la primera la bloquearía mientras haya una pestaña vieja abierta.
+- `escrituras.ts` (puro) dice qué cambios esperan en la cola, cómo se juntan y qué se cambia en lo guardado para verlos hechos. Tras
+  subir se recuerda el salto de versión, para que la pantalla abierta no choque con su propio cambio. Cada cambio viaja con
+  `X-Qillqa-Cambio` y el servidor lo hace una sola vez (`backend/app/cambios_repetidos.py`).
+- Con la sesión vencida, `sesion.ts` pregunta por `/api/health` antes de pintar; si no hay servidor, vale para lo guardado hasta 30 días.
+
 **«Lo último visto»** (`src/cachelecturas.ts`, usado por `src/api.ts`):
 
 - Cada GET de la API que sale bien se guarda en IndexedDB (`qillqa-sin-conexion`), con la cuenta en la
@@ -1507,12 +1560,12 @@ marco y la página abierta. Medido con Chrome sin ventana, perfil limpio y red �
   servidor sube la cola desde cualquier pantalla. Desde 2026-10-18 la franja (y la barra
   «Numerar y cambiar de estado esperan» del editor y la bandeja) la ve **solo el administrador**
   (abajo, «Continuidad para el equipo»); el sondeo y la subida corren para todos.
-- Los PDF abiertos (`apiPdf`) y los archivos del chat se guardan igual, como Blob: 40 archivos o
-  120 MB como mucho, 30 MB cada uno; las descargas a carpeta, no (son siempre las del servidor).
+- Los PDF abiertos (`apiPdf`) y los archivos del chat se guardan igual, como Blob: 5000 archivos o
+  1,8 GB como mucho, 30 MB cada uno; las descargas a carpeta, no (son siempre las del servidor).
   Lo que ya está en la carpeta sincronizada no se guarda aquí (abajo, «Carpeta sincronizada»).
 - Nunca se guarda: `/api/publico/` (mesa de partes pública), `/api/auth/`, Contraseñas, la presencia,
   el pulso, tokens, sesiones, claves ni accesos, ni los sondeos incrementales del chat. Límite de
-  600 lecturas de hasta 3 MB; al pasarse, se va lo usado hace más tiempo.
+  15 000 lecturas; al pasarse, se va lo usado hace más tiempo.
 - **Cuentas:** al usar el equipo con otra cuenta se borra lo de las demás; al cerrar sesión (y al
   abrir sin sesión) se borra todo. Las copias de antes (`qillqa_lectura:*` en localStorage) se retiran.
 
@@ -2330,7 +2383,7 @@ cómo funciona por dentro. Todo vive en Punku (`../punku`) salvo la ruta de lo e
 | I. Ruta de lo enviado | recepción, registro, derivación, atención con oficina, funcionario, código y enlace; el flujograma con los días por etapa | `../qillqasqa/qillqasqa/servicios/actuaciones.py::ruta`, `GET /api/actuaciones/ruta` |
 | J. Canales | la vía `telegram`/`whatsapp`; el puente con remitentes autorizados (`TELEGRAM_CUENTAS`) y consultas de solo lectura | `../rimay/rimay/telegram.py`; `recibidos.v1.resumen`, `caso_por_clave` |
 | K. La colección de prompts especializados | veintiséis perfiles de análisis, uno por materia (`prompts/06 legislativo/analisis/`), con el `prompt_26` como motor que elige; cada perfil dice qué establece, qué necesita del contexto y qué ficha alimenta; un documento admite varios análisis | `punku/tipologia.yml` (`perfiles`), `analisis-documental.yml` (`variantes`) |
-| L. El catálogo de prompts (el generador) | una sola lista de todos los prompts del despacho, por categoría: lo del anfitrión sale de los esquemas de pegado y lo de cada módulo lo aporta su capacidad con `prompts()` (la Mesa de Partes sus perfiles; Inteligencia Legislativa sus 44 miradas); versión y disponibilidad del archivo; recomendados por tipo documental y por código; la página «Generador de prompts», con el panel común de filtros de Tiqsi, los favoritos de cada cuenta (`prompts_favoritos`) y los prompts del equipo guardados en la base (`prompts_propios`, «Del equipo», con aviso de parecidos), 2026-11-10 | `backend/app/esquemas/catalogo.yml`, `servicios/pegado/catalogo.py`, `GET /api/pegar/catalogo`; `frontend/src/paginas/Prompts.tsx` |
+| L. El catálogo de prompts (el generador) | una sola lista de todos los prompts del despacho, por categoría: lo del anfitrión sale de los esquemas de pegado y lo de cada módulo lo aporta su capacidad con `prompts()` (la Mesa de Partes sus perfiles; Inteligencia Legislativa sus 44 miradas); versión y disponibilidad del archivo; recomendados por tipo documental y por código. La biblioteca entera se administra en PromptLab (2026-12-31), que reemplazó la página «Generador de prompts» | `backend/app/esquemas/catalogo.yml`, `servicios/pegado/catalogo.py`, `GET /api/pegar/catalogo`; `promptlab/docs/arquitectura.md` |
 | M. Mesa de Partes ⇄ Inteligencia Legislativa | «normas.v1» ofrece `acervo(clave)` (el recibido en el acervo, su clase, las normas que cita con su vigencia), `proyecto(valor)` (la ficha del Congreso de un número de proyecto) y `prompts()`; la Mesa lo muestra en «Casos», lo pone en el contexto del análisis y, para los estudios de fondo, lleva al laboratorio de Inteligencia Legislativa con el documento (`?estudiar=1&mirada=`); un caso de proyecto de ley enlaza la ficha del Congreso en vez de duplicarla | `../yachay/yachay/contrato.py`; `punku/api_analisis.py::inteligencia_de`, `GET /api/entradas/{id}/inteligencia`; `../yachay/web/src/paginas/Documento.tsx` |
 | N. Pedidos y respuestas | cada respuesta vinculada a un documento propio lleva el número de ese pedido como código `pedido` y entra por la regla al caso «Pedido de información» de ese oficio (las respuestas a un oficio múltiple se juntan en una ficha); la clave empieza en la primera cifra | `punku/api_entradas.py::codigo_del_pedido`, `identificadores.normalizar` |
 | O. Exportación | toda tabla de la plataforma se copia con columnas (HTML + TSV: Excel, Calc, Word), en Markdown, o se descarga en CSV, Markdown o Excel (`POST /api/exportar/tabla`, openpyxl, con hoja «Acerca de»); el análisis se copia entero o por secciones | `../tiqsi/web/src/tabla.tsx` (`MenuTabla`), `backend/app/api/exportar.py`, `punku/web/.../exportarAnalisis.tsx` |
@@ -2713,6 +2766,26 @@ repetidos, pone silencio donde falta un trozo y une con ffmpeg en un `.m4a`; un 
 reunión. Si uno que faltaba llega tarde, se vuelve a unir y a transcribir. Lo que quedó abierto se cierra solo a las 24
 horas. La transcripción la pide a Raphi (`pdf.v1`), de a una, con prioridad baja; Raphi purga lo suyo a las 24 horas, así
 que aquí se guarda lo que queda.
+
+**Un audio ya grabado** (2026-12-24). `POST /api/reuniones/{clave}/archivo?nombre=&titulo=&inicio_en=&confirmado=` recibe
+el archivo entero en el cuerpo (hasta 1 GB; la extensión decide el lector de ffmpeg, `DE_ARCHIVO`, y lo que no esté ahí da
+415). Queda como `original.<ext>` en la carpeta de la reunión, que nace `por_unir`: la misma unión lo pasa al `.m4a` y borra
+el original. Si no trae audio, la reunión queda `fallida` sin nada guardado. `confirmado` es obligatorio, como el aviso al
+grabar. `PUT …/texto` guarda el texto corregido a mano por quien la grabó o la subió; volver a transcribir lo reemplaza. Un
+audio sin voz termina `lista` con el texto vacío (Raphi ya no lo cuenta como salida sin escribir).
+
+**Desde la laptop, con su micrófono** (2026-12-24). La misma grabadora de la web elige el micrófono (`ElegirMicrofono.tsx`;
+la elección queda en el equipo, `qillqa_microfono`) y, con «Micrófono externo o de sala», pide el audio sin cancelación de
+eco, supresión de ruido ni ganancia automática (`restriccionesDe`). El medidor avisa si la señal se recorta. Cambiar de
+micrófono a media grabación cierra el trozo y abre el siguiente con el nuevo. «Marcar» anota el instante (`marcas`, columna
+JSON de `reuniones`; viajan en `POST …/fin`).
+
+**Verla y manejarla desde otro equipo** (2026-12-24, `servicios/reuniones_vivo.py`). El equipo que graba late cada 3
+segundos (`POST …/latido`: fase, cuánto lleva, nivel, micrófono) y recibe en la respuesta las órdenes pendientes. Otro
+equipo de la misma cuenta deja una con `POST …/orden` (`pausar`, `seguir`, `marcar`, `terminar`); el resto del equipo solo ve
+cómo va (`vivo` en la ficha). El estado vive en la memoria de la API, no en la base. Una orden se repite en cada latido
+hasta que el equipo dice el número de la última que cumplió, y caduca a los 20 segundos. La grabadora nativa de `chaski`
+todavía no late: se ve como «Grabándose», sin control.
 
 **Dónde vive.** Tablas `reuniones` y `reunion_trozos` en la base de Qillqa; el audio, en `REUNIONES_DIR` (por defecto,
 `$XDG_DATA_HOME/qillqa/reuniones`), fuera del respaldo a propósito. Whisper, en su entorno aparte (`RAPHI_WHISPER_DIR`);

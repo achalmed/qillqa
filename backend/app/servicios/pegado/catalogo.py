@@ -11,13 +11,10 @@ Una sola lista, armada de cuatro fuentes sin repetirlas:
    `prompts()`, sus entradas reemplazan a las del esquema (la Mesa de Partes trae sus perfiles desde su tipología;
    Inteligencia Legislativa, sus miradas desde su catálogo). Sin el módulo, valen las variantes del esquema;
 3. la versión y la disponibilidad de cada prompt, leídas del archivo del repositorio de prompts (frontmatter);
-4. los prompts DEL EQUIPO (2026-11-10; tabla `prompts_propios`): los que alguien agregó desde la pantalla, con su texto en
-   la base de Qillqa y no en el repositorio (Edison eligió así); clave `propio:<id>`, módulo `equipo`. Antes de guardar uno,
-   `parecidos` avisa si ya hay uno que se le parece, para no duplicar.
 
 Qillqa no llama a ningún modelo: el catálogo dice qué prompt hay, para qué sirve y qué necesita; el texto lo sirve
 `GET /api/pegar/prompt/{tipo}?variante=`, y el contexto lo arma el módulo dueño. Lo puro (`fusionar`, `filtrar`,
-`recomendar`, `version_de`, `entrada_propia`, `parecidos`) se prueba en tests/test_catalogo_prompts.py.
+`recomendar`, `version_de`) se prueba en tests/test_catalogo_prompts.py.
 """
 from __future__ import annotations
 
@@ -36,7 +33,6 @@ ARCHIVO = CARPETA.parent / "catalogo.yml"   # fuera de pegado/: esa carpeta son 
 POR_IDENTIFICADOR = {"cui": ("inversion",), "snip": ("inversion",), "pl": ("legislativo",), "norma": ("legislativo",),
                      "expediente": ("fiscalizacion", "pedidos")}
 # La clave de una entrada: el formato y, si es una variante o un perfil, «:variante» («analisis-documental:pedido_informacion»).
-_RE_CLAVE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,59}(:[a-z0-9][a-z0-9_.-]{0,59})?$")
 _RE_VERSION = re.compile(r"^version:\s*['\"]?([0-9][^'\"\n]*)['\"]?\s*$", re.M)
 _RE_ESTADO = re.compile(r"^estado:\s*['\"]?([a-z_]+)['\"]?\s*$", re.M)
 
@@ -46,11 +42,6 @@ def definicion() -> dict:
     with ARCHIVO.open(encoding="utf-8") as f:
         d = yaml.safe_load(f) or {}
     return {"categorias": d.get("categorias") or {}, "formatos": d.get("formatos") or {}}
-
-
-def clave_valida(clave: str) -> bool:
-    """¿Tiene la forma de la clave de una entrada del catálogo? (para los favoritos; cabe en `prompts_favoritos.clave`)."""
-    return bool(_RE_CLAVE.match(clave or ""))
 
 
 def raiz_prompts() -> Path:
@@ -262,107 +253,14 @@ async def ruta_aportada(capacidades, tipo: str, variante: str) -> str | None:
 
 
 def _con_version(e: dict) -> dict:
-    if e.get("fuente") == "propio":   # su versión es la de la base; está siempre en este equipo
-        return e
     return {**e, **version_de(e.get("prompt") or "")}
 
 
-MODULO_EQUIPO = "equipo"
-
-
-def entrada_propia(p: dict) -> dict:
-    """Un prompt del equipo (una fila de `prompts_propios` como dict) como entrada del catálogo (puro). Sin el texto: se sirve
-    aparte (`GET /api/pegar/propios/{id}`)."""
-    return {"clave": f"propio:{p['id']}", "nombre": p.get("nombre") or "", "categoria": p.get("categoria") or "",
-            "finalidad": p.get("finalidad") or "", "objeto": "", "tipos_documentales": [], "necesita": [], "ficha": "",
-            "formato": "propio", "variante": "", "prompt": "", "modulo": MODULO_EQUIPO, "fuente": "propio",
-            "ruta": p.get("ruta") or "", "version": str(p.get("version") or 1), "estado": "", "disponible": True,
-            "propio_id": p["id"], "autor": p.get("autor") or "", "puede_cambiar": bool(p.get("puede_cambiar"))}
-
-
-# Las palabras que no distinguen un prompt de otro (para comparar nombres y finalidades).
-_VACIAS = frozenset("""a al ante con de del desde el en entre la las lo los o para por que se sin sobre su sus u un una uno unos
-unas y e es son como mas muy este esta estos estas ese esa eso cual cada otro otra prompt prompts""".split())
-
-
-def _plano(t: str) -> str:
-    import unicodedata
-
-    return unicodedata.normalize("NFKD", (t or "").lower()).encode("ascii", "ignore").decode()
-
-
-def _palabras(t: str) -> set[str]:
-    """Las palabras con sentido (sin tildes, de tres letras o más, sin las vacías y sin el plural en -s)."""
-    salida = set()
-    for p in re.findall(r"[a-z0-9]+", _plano(t)):
-        if len(p) < 3 or p in _VACIAS:
-            continue
-        salida.add(p[:-1] if len(p) > 4 and p.endswith("s") else p)
-    return salida
-
-
-def _tejas(t: str, n: int = 5) -> set[str]:
-    """Los grupos de `n` palabras seguidas del texto (para saber si dos textos son casi el mismo)."""
-    ps = re.findall(r"[a-z0-9]+", _plano(t))
-    return {" ".join(ps[i:i + n]) for i in range(max(len(ps) - n + 1, 0))}
-
-
-def _jaccard(a: set, b: set) -> float:
-    return len(a & b) / len(a | b) if a and b else 0.0
-
-
-def parecidos(borrador: dict, entradas: list[dict], textos: dict[str, str] | None = None, excepto: str = "",
-              limite: int = 5) -> list[dict]:
-    """Las entradas que se parecen a un prompt que se quiere agregar (puro), de la más parecida a la menos, para avisar
-    antes de duplicar. Se parece si: el nombre es el mismo (sin tildes ni mayúsculas); los nombres comparten el 60 % de sus
-    palabras con sentido o el nombre nuevo (de dos palabras o más) está dentro del otro («Pedido de información» en
-    «Respuesta a un pedido de información»); nombre y finalidad comparten la mitad de sus palabras o más; o el texto repite
-    al menos el 60 % de sus grupos de cinco palabras (solo contra los textos dados en `textos`, clave → texto: los del
-    equipo). `excepto`: la clave del que se está editando.
-    Cada resultado: {clave, nombre, categoria, modulo, motivo, parecido (0 a 1)}."""
-    nombre = _plano(" ".join((borrador.get("nombre") or "").split()))
-    mi_nombre = _palabras(borrador.get("nombre") or "")
-    mias = _palabras(f"{borrador.get('nombre', '')} {borrador.get('finalidad', '')}")
-    tejas = _tejas(borrador.get("texto") or "")
-    salida = []
-    for e in entradas:
-        if e.get("clave") == excepto:
-            continue
-        motivos, valor = [], 0.0
-        if nombre and _plano(" ".join((e.get("nombre") or "").split())) == nombre:
-            motivos.append("el mismo nombre")
-            valor = 1.0
-        else:
-            su_nombre = _palabras(e.get("nombre") or "")
-            jn = _jaccard(mi_nombre, su_nombre)
-            dentro = len(mi_nombre) >= 2 and mi_nombre <= su_nombre
-            if jn >= 0.6 or dentro:
-                motivos.append("nombre parecido")
-                valor = max(valor, jn, 0.75 if dentro else 0.0)
-        j = _jaccard(mias, _palabras(f"{e.get('nombre', '')} {e.get('finalidad', '')}"))
-        if j >= 0.5:
-            motivos.append("nombre y finalidad parecidos")
-            valor = max(valor, j)
-        texto = (textos or {}).get(e.get("clave", ""))
-        if texto and tejas:
-            jt = _jaccard(tejas, _tejas(texto))
-            if jt >= 0.6:
-                motivos.append("casi el mismo texto")
-                valor = max(valor, jt)
-        if motivos:
-            salida.append({"clave": e["clave"], "nombre": e.get("nombre", ""), "categoria": e.get("categoria", ""),
-                           "modulo": e.get("modulo", ""), "motivo": " y ".join(motivos), "parecido": round(valor, 2)})
-    salida.sort(key=lambda x: -x["parecido"])
-    return salida[:limite]
-
-
 async def catalogo(capacidades=None, objeto: str = "", categoria: str = "", tipo_documental: str = "", q: str = "",
-                   formato: str = "", identificadores: tuple[str, ...] = (), perfil_sugerido: str = "",
-                   propias: list[dict] | None = None) -> dict:
-    """El catálogo entero o filtrado: {categorias: [{clave, nombre, descripcion, entradas}], total, recomendadas}.
-    `propias`: los prompts del equipo ya como entradas (`entrada_propia`), que van al final de su categoría."""
+                   formato: str = "", identificadores: tuple[str, ...] = (), perfil_sugerido: str = "") -> dict:
+    """El catálogo entero o filtrado: {categorias: [{clave, nombre, descripcion, entradas}], total, recomendadas}."""
     d = definicion()
-    todas = fusionar(entradas_del_anfitrion(cargar(), d["formatos"]), await _aportadas(capacidades, d["formatos"])) + list(propias or [])
+    todas = fusionar(entradas_del_anfitrion(cargar(), d["formatos"]), await _aportadas(capacidades, d["formatos"]))
     todas = [_con_version(e) for e in todas]
     # El tipo documental y los códigos RECOMIENDAN, no recortan: un pedido de información con un CUI también admite los
     # análisis de inversión (Edison: «tampoco quiero que el sistema limite artificialmente los documentos a una sola categoría»).

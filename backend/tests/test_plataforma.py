@@ -16,7 +16,7 @@ import app.api as paquete_api  # noqa: E402
 from app import plataforma  # noqa: E402
 from app.servicios import modulos as svc_modulos  # noqa: E402
 
-PROYECTOS = {"qillqa", "qillqasqa", "punku", "rimay", "minka", "yupay", "rikchay", "qhawana", "wayra", "tullpu", "kuyuy", "awana", "raphi", "yachay"}
+PROYECTOS = {"qillqa", "qillqasqa", "punku", "rimay", "minka", "yupay", "rikchay", "qhawana", "wayra", "tullpu", "kuyuy", "awana", "raphi", "yachay", "bookmarks", "promptlab"}
 
 
 def _routers_de_app_api() -> dict[int, str]:
@@ -53,7 +53,7 @@ def test_el_anfitrion_registra_todo_y_sabe_a_donde_va_cada_modulo():
     assert set(plataforma.PROYECTO.values()) <= PROYECTOS
     assert plataforma.PROYECTO["chat"] == "rimay" and plataforma.PROYECTO["proyectos"] == "qillqasqa"
     tareas = {m.id: [t.__name__ for t in m.tareas] for m in a.modulos if m.tareas}
-    assert tareas == {"tareas": ["_recordatorios", "_programacion"], "chat": ["_telegram", "_vencidas"], "openproject": ["_openproject"],
+    assert tareas == {"directorio": ["_novedades_directorio"], "tareas": ["_recordatorios", "_programacion"], "chat": ["_telegram", "_vencidas"], "openproject": ["_openproject"],
                       "documentos": ["_saludos_aniversario"], "raphi": ["repartidor", "purga"],
                       # La sincronía automática de Inteligencia Legislativa (Yachay Y1): las fuentes baratas, cada pocas horas.
                       # La etiqueta de la Semana por la fecha y la actividad de cada foto (rikchay, 2026-12-21).
